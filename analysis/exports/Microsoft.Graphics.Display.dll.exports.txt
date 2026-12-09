@@ -1,0 +1,3 @@
+module: MicrosoftGraphics.dll
+DllCanUnloadNow @1 rva 0x9d00
+DllGetActivationFactory @2 rva 0x9db0

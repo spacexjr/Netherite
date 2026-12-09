@@ -1,0 +1,9 @@
+{
+  "module": "libgomp-1.dll",
+  "imports": [
+    { "library": "KERNEL32.dll", "functions": 20, "delay_load": false },
+    { "library": "msvcrt.dll", "functions": 48, "delay_load": false },
+    { "library": "libwinpthread-1.dll", "functions": 24, "delay_load": false }
+  ],
+  "exports": 766
+}

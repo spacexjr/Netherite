@@ -1,0 +1,22 @@
+{
+  "module": "Microsoft.Xbox.Services.C.Thunks.dll",
+  "imports": [
+    { "library": "ADVAPI32.dll", "functions": 3, "delay_load": false },
+    { "library": "MSVCP140.dll", "functions": 98, "delay_load": false },
+    { "library": "KERNEL32.dll", "functions": 42, "delay_load": false },
+    { "library": "VCRUNTIME140.dll", "functions": 18, "delay_load": false },
+    { "library": "VCRUNTIME140_1.dll", "functions": 1, "delay_load": false },
+    { "library": "api-ms-win-crt-string-l1-1-0.dll", "functions": 6, "delay_load": false },
+    { "library": "api-ms-win-crt-heap-l1-1-0.dll", "functions": 3, "delay_load": false },
+    { "library": "api-ms-win-crt-runtime-l1-1-0.dll", "functions": 13, "delay_load": false },
+    { "library": "api-ms-win-crt-stdio-l1-1-0.dll", "functions": 15, "delay_load": false },
+    { "library": "api-ms-win-crt-filesystem-l1-1-0.dll", "functions": 3, "delay_load": false },
+    { "library": "api-ms-win-crt-time-l1-1-0.dll", "functions": 3, "delay_load": false },
+    { "library": "api-ms-win-crt-math-l1-1-0.dll", "functions": 3, "delay_load": false },
+    { "library": "api-ms-win-crt-convert-l1-1-0.dll", "functions": 4, "delay_load": false },
+    { "library": "api-ms-win-core-psm-appnotify-l1-1-0.dll", "functions": 2, "delay_load": false },
+    { "library": "ole32.dll", "functions": 2, "delay_load": false },
+    { "library": "libHttpClient.dll", "functions": 49, "delay_load": false }
+  ],
+  "exports": 419
+}

@@ -1,0 +1,1042 @@
+//! `netherite` CLI — Phase 1/3 prototype.
+//!
+//! Commands: doctor, analyze [--deep], report, build, test, launch.
+//! No external crates: only std + the in-repo analyzers.
+
+use dependency_analyzer::{build_graph, classify, file_name, priority, Category};
+use pe_analyzer::{parse_file, PeInfo};
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const DEFAULT_TARGET: &str = "./Minecraft26.63GDK";
+const ANALYSIS_DIR: &str = "analysis";
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let code = match args.first().map(String::as_str) {
+        Some("doctor") => doctor(),
+        Some("analyze") => {
+            let deep = args.iter().any(|a| a == "--deep");
+            let path = args
+                .iter()
+                .skip(1)
+                .find(|a| !a.starts_with("--"))
+                .cloned()
+                .unwrap_or_else(|| DEFAULT_TARGET.to_string());
+            analyze(Path::new(&path), deep)
+        }
+        Some("report") => report(),
+        Some("build") => build(),
+        Some("test") => test(),
+        Some("launch") => launch(),
+        Some("help") | Some("-h") | Some("--help") | None => {
+            usage();
+            0
+        }
+        Some(other) => {
+            eprintln!("unknown command: {other}\n");
+            usage();
+            2
+        }
+    };
+    std::process::exit(code);
+}
+
+fn usage() {
+    println!(
+        "netherite — native Linux port tooling for Minecraft 26.63 GDK\n\n\
+         USAGE:\n  netherite <COMMAND> [ARGS]\n\n\
+         COMMANDS:\n\
+           doctor                     Check toolchain, Ghidra and dependencies\n\
+           analyze [--deep] [DIR]     Parse PE/COFF modules and write reports\n\
+           report                     Show the current compatibility summary\n\
+           build                      Build native components / check dist\n\
+           test                       Run the workspace test suite\n\
+           launch                     Run dist/Minecraft when available\n"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// doctor
+// ---------------------------------------------------------------------------
+
+struct Tool {
+    name: &'static str,
+    required: bool,
+}
+
+fn doctor() -> i32 {
+    println!("netherite doctor\n");
+    let tools = [
+        Tool {
+            name: "cargo",
+            required: true,
+        },
+        Tool {
+            name: "rustc",
+            required: true,
+        },
+        Tool {
+            name: "gcc",
+            required: false,
+        },
+        Tool {
+            name: "clang",
+            required: false,
+        },
+        Tool {
+            name: "cmake",
+            required: false,
+        },
+        Tool {
+            name: "python3",
+            required: false,
+        },
+        Tool {
+            name: "java",
+            required: false,
+        },
+        Tool {
+            name: "readelf",
+            required: false,
+        },
+        Tool {
+            name: "objdump",
+            required: false,
+        },
+        Tool {
+            name: "nm",
+            required: false,
+        },
+        Tool {
+            name: "strings",
+            required: false,
+        },
+        Tool {
+            name: "xxd",
+            required: false,
+        },
+        Tool {
+            name: "file",
+            required: false,
+        },
+        Tool {
+            name: "sha256sum",
+            required: true,
+        },
+        Tool {
+            name: "patchelf",
+            required: false,
+        },
+        Tool {
+            name: "r2",
+            required: false,
+        },
+        Tool {
+            name: "rizin",
+            required: false,
+        },
+        Tool {
+            name: "llvm-objdump",
+            required: false,
+        },
+        Tool {
+            name: "llvm-readobj",
+            required: false,
+        },
+    ];
+
+    let mut missing_required = 0;
+    for t in &tools {
+        match which(t.name) {
+            Some(p) => println!("  [ok]      {:<14} {}", t.name, p.display()),
+            None => {
+                let mark = if t.required { "MISSING*" } else { "missing " };
+                if t.required {
+                    missing_required += 1;
+                }
+                println!("  [{mark}] {:<14} not found", t.name);
+            }
+        }
+    }
+
+    println!();
+    let ghidra = Path::new("/opt/ghidra");
+    if ghidra.is_dir() {
+        println!("  [ok]      ghidra         {}", ghidra.display());
+    } else {
+        println!("  [missing ] ghidra         /opt/ghidra not present");
+    }
+    let headless = Path::new("/opt/ghidra/support/analyzeHeadless");
+    println!(
+        "  [{}] analyzeHeadless {}",
+        if headless.is_file() { "ok" } else { "missing" },
+        headless.display()
+    );
+
+    println!("\n  REA: available through the harness MCP server `rea` (not a PATH binary).");
+
+    println!("\n  target: {}", Path::new(DEFAULT_TARGET).display());
+    if Path::new(DEFAULT_TARGET).is_dir() {
+        let (exe, dll, bytes) = count_binaries(Path::new(DEFAULT_TARGET));
+        println!("  target inventory: {exe} exe, {dll} dll, {} bytes", bytes);
+    } else {
+        println!("  target: NOT FOUND");
+    }
+
+    if missing_required > 0 {
+        println!("\nresult: {missing_required} required tool(s) missing");
+        1
+    } else {
+        println!("\nresult: required toolchain present");
+        0
+    }
+}
+
+fn which(name: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path) {
+        let candidate = dir.join(name);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+// ---------------------------------------------------------------------------
+// analyze
+// ---------------------------------------------------------------------------
+
+fn analyze(target: &Path, deep: bool) -> i32 {
+    if !target.is_dir() {
+        eprintln!("error: target directory not found: {}", target.display());
+        return 1;
+    }
+    println!("netherite analyze — {}", target.display());
+    if !deep {
+        println!("(use --deep for the GDK surface scan)\n");
+    }
+
+    let binaries = list_binaries(target);
+    if binaries.is_empty() {
+        eprintln!("error: no .exe/.dll files found in {}", target.display());
+        return 1;
+    }
+    println!("found {} PE module(s)\n", binaries.len());
+
+    for dir in [
+        "reports",
+        "imports",
+        "exports",
+        "dependencies",
+        "hashes",
+        "functions",
+        "structures",
+    ] {
+        let _ = fs::create_dir_all(Path::new(ANALYSIS_DIR).join(dir));
+    }
+
+    let mut parsed: Vec<PeInfo> = Vec::new();
+    let mut failures: Vec<(String, String)> = Vec::new();
+    for path in &binaries {
+        match parse_file(path) {
+            Ok(info) => {
+                let name = file_name(path);
+                write_module_artifacts(&info);
+                println!(
+                    "  {:<42} {:>5} imports  {:>4} exports  {}",
+                    truncate(&name, 42),
+                    info.imports.len(),
+                    info.exports.len(),
+                    info.machine_name()
+                );
+                parsed.push(info);
+            }
+            Err(e) => {
+                let name = file_name(path);
+                eprintln!("  {:<42} ERROR: {e}", truncate(&name, 42));
+                failures.push((name, e.to_string()));
+            }
+        }
+    }
+
+    let graph = build_graph(&parsed);
+    write_graph(&graph, &parsed);
+    write_hashes(&parsed);
+    write_summary(target, &parsed, &graph, &failures);
+
+    if deep {
+        write_deep_scan(target, &parsed);
+    }
+
+    println!(
+        "\nwrote reports to {ANALYSIS_DIR}/reports/ ({} module(s), {} failure(s))",
+        parsed.len(),
+        failures.len()
+    );
+    if deep {
+        println!("deep scan: {ANALYSIS_DIR}/reports/gdk-surface.md");
+    }
+    if failures.is_empty() {
+        0
+    } else {
+        1
+    }
+}
+
+fn list_binaries(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    if let Ok(rd) = fs::read_dir(dir) {
+        for entry in rd.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let is_bin = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.eq_ignore_ascii_case("exe") || e.eq_ignore_ascii_case("dll"))
+                .unwrap_or(false);
+            if is_bin {
+                out.push(path);
+            }
+        }
+    }
+    out.sort_by(|a, b| {
+        file_name(a)
+            .to_ascii_lowercase()
+            .cmp(&file_name(b).to_ascii_lowercase())
+    });
+    out
+}
+
+fn count_binaries(dir: &Path) -> (usize, usize, u64) {
+    let mut exe = 0;
+    let mut dll = 0;
+    let mut bytes = 0u64;
+    for p in list_binaries(dir) {
+        if p.extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.eq_ignore_ascii_case("exe"))
+            .unwrap_or(false)
+        {
+            exe += 1;
+        } else {
+            dll += 1;
+        }
+        bytes += fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+    }
+    (exe, dll, bytes)
+}
+
+fn write_module_artifacts(info: &PeInfo) {
+    let name = file_name(&info.path);
+    let stem = sanitize(&name);
+
+    let mut imports = String::new();
+    for lib in &info.imports {
+        let tag = if lib.delay_load { " (delay)" } else { "" };
+        imports.push_str(&format!("{} {}{}\n", lib.name, lib.functions.len(), tag));
+        for f in &lib.functions {
+            imports.push_str(&format!("\t{}\n", f.display()));
+        }
+    }
+    let _ = fs::write(
+        Path::new(ANALYSIS_DIR)
+            .join("imports")
+            .join(format!("{stem}.imports.txt")),
+        imports,
+    );
+
+    let mut exports = String::new();
+    if let Some(n) = &info.export_name {
+        exports.push_str(&format!("module: {n}\n"));
+    }
+    for e in &info.exports {
+        match (&e.name, &e.forwarder) {
+            (Some(n), Some(f)) => exports.push_str(&format!("{n} @{} -> {f}\n", e.ordinal)),
+            (Some(n), None) => exports.push_str(&format!("{n} @{} rva {:#x}\n", e.ordinal, e.rva)),
+            (None, _) => exports.push_str(&format!("@{} rva {:#x}\n", e.ordinal, e.rva)),
+        }
+    }
+    let _ = fs::write(
+        Path::new(ANALYSIS_DIR)
+            .join("exports")
+            .join(format!("{stem}.exports.txt")),
+        exports,
+    );
+
+    let deps = serde_like_deps(info);
+    let _ = fs::write(
+        Path::new(ANALYSIS_DIR)
+            .join("dependencies")
+            .join(format!("{stem}.deps.json")),
+        deps,
+    );
+
+    if !info.exception_functions.is_empty() {
+        let path = Path::new(ANALYSIS_DIR)
+            .join("functions")
+            .join(format!("{stem}.pdata.tsv"));
+        if let Ok(file) = fs::File::create(&path) {
+            use std::io::Write;
+            let mut w = std::io::BufWriter::new(file);
+            let _ = writeln!(w, "# begin_rva\tend_rva\tsize");
+            for r in &info.exception_functions {
+                let _ = writeln!(
+                    w,
+                    "{:#x}\t{:#x}\t{}",
+                    r.begin,
+                    r.end,
+                    r.end.saturating_sub(r.begin)
+                );
+            }
+        }
+    }
+
+    let _ = fs::write(
+        Path::new(ANALYSIS_DIR)
+            .join("reports")
+            .join(format!("{stem}.md")),
+        module_report(info),
+    );
+}
+
+fn module_report(info: &PeInfo) -> String {
+    let name = file_name(&info.path);
+    let mut s = String::new();
+    s.push_str(&format!("# {name}\n\n"));
+    s.push_str("## Identity\n\n");
+    s.push_str(&format!("- path: `{}`\n", info.path.display()));
+    s.push_str(&format!("- size: {} bytes\n", info.file_size));
+    s.push_str(&format!(
+        "- sha256: `{}`\n",
+        info.sha256.as_deref().unwrap_or("unavailable")
+    ));
+    s.push_str(&format!(
+        "- format: PE32{} / {} / {}\n",
+        if info.is_64 { "+" } else { "" },
+        info.machine_name(),
+        if info.dll { "DLL" } else { "EXE" }
+    ));
+    s.push_str(&format!("- subsystem: {}\n", info.subsystem_name()));
+    s.push_str(&format!("- image base: {:#x}\n", info.image_base));
+    s.push_str(&format!("- entry point RVA: {:#x}\n", info.entry_point_rva));
+    s.push_str(&format!(
+        "- alignment: section {:#x}, file {:#x}\n",
+        info.section_alignment, info.file_alignment
+    ));
+    s.push_str(&format!("- timestamp: {}\n", info.timestamp));
+    s.push_str(&format!("- TLS: {}\n", info.tls_present));
+    if !info.tls_callbacks.is_empty() {
+        let cbs: Vec<String> = info
+            .tls_callbacks
+            .iter()
+            .map(|r| format!("{r:#x}"))
+            .collect();
+        s.push_str(&format!("- TLS callbacks: {}\n", cbs.join(", ")));
+    }
+    s.push_str(&format!(
+        "- x64 exception-directory functions: {}\n",
+        info.exception_functions.len()
+    ));
+    s.push_str(&format!(
+        "- relocation blocks (approx): {}\n",
+        info.relocation_count
+    ));
+
+    s.push_str("\n## Sections\n\n| name | RVA | vsize | raw off | raw size | flags |\n|---|---|---|---|---|---|\n");
+    for sec in &info.sections {
+        let mut flags = Vec::new();
+        if sec.is_executable() {
+            flags.push("X");
+        }
+        if sec.is_readable() {
+            flags.push("R");
+        }
+        if sec.is_writable() {
+            flags.push("W");
+        }
+        s.push_str(&format!(
+            "| {} | {:#x} | {:#x} | {:#x} | {:#x} | {} |\n",
+            sec.name,
+            sec.virtual_address,
+            sec.virtual_size,
+            sec.raw_offset,
+            sec.raw_size,
+            flags.join("")
+        ));
+    }
+
+    s.push_str("\n## Imports\n\n");
+    if info.imports.is_empty() {
+        s.push_str("_none_\n");
+    } else {
+        s.push_str("| library | functions | delay |\n|---|---|---|\n");
+        for lib in &info.imports {
+            s.push_str(&format!(
+                "| {} | {} | {} |\n",
+                lib.name,
+                lib.functions.len(),
+                if lib.delay_load { "yes" } else { "no" }
+            ));
+        }
+        let notable: Vec<&str> = info
+            .imports
+            .iter()
+            .flat_map(|l| l.functions.iter())
+            .filter_map(|f| f.name.as_deref())
+            .filter(|n| looks_notable(n))
+            .take(80)
+            .collect();
+        if !notable.is_empty() {
+            s.push_str("\nNotable imported symbols:\n\n");
+            for n in notable {
+                s.push_str(&format!("- `{n}`\n"));
+            }
+        }
+    }
+
+    s.push_str("\n## Exports\n\n");
+    if info.exports.is_empty() {
+        s.push_str("_none_\n");
+    } else {
+        for e in info.exports.iter().take(200) {
+            s.push_str(&format!(
+                "- {} @{} rva {:#x}{}\n",
+                e.name.as_deref().unwrap_or("<ordinal-only>"),
+                e.ordinal,
+                e.rva,
+                e.forwarder
+                    .as_ref()
+                    .map(|f| format!(" -> {f}"))
+                    .unwrap_or_default()
+            ));
+        }
+    }
+
+    let class = classify(&name);
+    s.push_str("\n## Portability\n\n");
+    s.push_str(&format!(
+        "- category: **{}** ({:?})\n",
+        class.category.letter(),
+        class.category
+    ));
+    s.push_str(&format!("- rationale: {}\n", class.rationale));
+    s.push_str(&format!("- priority: {}\n", priority(info)));
+    s.push_str(
+        "\n## Status\n\n- analysis: parsed\n- implementation: not started\n- validation: none\n",
+    );
+    s
+}
+
+fn looks_notable(name: &str) -> bool {
+    const NEEDLES: &[&str] = &[
+        "XGame",
+        "XTaskQueue",
+        "XUser",
+        "XStore",
+        "XGameSave",
+        "XGameInvite",
+        "XNetworking",
+        "Xbl",
+        "Xal",
+        "PlayFab",
+        "GameInput",
+        "D3D",
+        "DXGI",
+        "CreateDXGIFactory",
+        "D3D11CreateDevice",
+        "CoCreateInstance",
+        "Direct3D",
+        "XInput",
+        "fmod",
+        "FMOD",
+    ];
+    NEEDLES.iter().any(|n| name.contains(n))
+}
+
+fn serde_like_deps(info: &PeInfo) -> String {
+    let mut s = String::from("{\n");
+    s.push_str(&format!(
+        "  \"module\": {},\n",
+        json_str(&file_name(&info.path))
+    ));
+    s.push_str("  \"imports\": [\n");
+    for (i, lib) in info.imports.iter().enumerate() {
+        let comma = if i + 1 == info.imports.len() { "" } else { "," };
+        s.push_str(&format!(
+            "    {{ \"library\": {}, \"functions\": {}, \"delay_load\": {} }}{}\n",
+            json_str(&lib.name),
+            lib.functions.len(),
+            lib.delay_load,
+            comma
+        ));
+    }
+    s.push_str("  ],\n");
+    s.push_str(&format!("  \"exports\": {}\n", info.exports.len()));
+    s.push_str("}\n");
+    s
+}
+
+fn write_graph(graph: &dependency_analyzer::Graph, modules: &[PeInfo]) {
+    let mut s = String::from("{\n  \"edges\": [\n");
+    for (i, e) in graph.edges.iter().enumerate() {
+        let comma = if i + 1 == graph.edges.len() { "" } else { "," };
+        s.push_str(&format!(
+            "    {{ \"from\": {}, \"to\": {}, \"functions\": {}, \"delay_load\": {} }}{}\n",
+            json_str(&e.from),
+            json_str(&e.to),
+            e.functions,
+            e.delay_load,
+            comma
+        ));
+    }
+    s.push_str("  ],\n  \"unresolved\": [\n");
+    for (i, u) in graph.unresolved.iter().enumerate() {
+        let comma = if i + 1 == graph.unresolved.len() {
+            ""
+        } else {
+            ","
+        };
+        s.push_str(&format!("    {}{}\n", json_str(u), comma));
+    }
+    s.push_str("  ],\n  \"fan_in\": {\n");
+    for (i, (k, v)) in graph.fan_in.iter().enumerate() {
+        let comma = if i + 1 == graph.fan_in.len() { "" } else { "," };
+        s.push_str(&format!("    {}: {}{}\n", json_str(k), v, comma));
+    }
+    s.push_str("  }\n}\n");
+    let _ = fs::write(
+        Path::new(ANALYSIS_DIR)
+            .join("dependencies")
+            .join("graph.json"),
+        s,
+    );
+    write_module_classes(modules);
+}
+
+fn write_module_classes(modules: &[PeInfo]) {
+    let mut s = String::from("module,category,rationale,priority\n");
+    let mut sorted: Vec<&PeInfo> = modules.iter().collect();
+    sorted.sort_by_key(|m| (priority(m), file_name(&m.path).to_ascii_lowercase()));
+    for m in sorted {
+        let name = file_name(&m.path);
+        let c = classify(&name);
+        s.push_str(&format!(
+            "\"{}\",{},\"{}\",{}\n",
+            name,
+            c.category.letter(),
+            c.rationale.replace('"', "'"),
+            priority(m)
+        ));
+    }
+    let _ = fs::write(
+        Path::new(ANALYSIS_DIR)
+            .join("dependencies")
+            .join("classes.csv"),
+        s,
+    );
+}
+
+fn write_hashes(modules: &[PeInfo]) {
+    let mut s = String::new();
+    for m in modules {
+        s.push_str(&format!(
+            "{}  {}\n",
+            m.sha256.as_deref().unwrap_or("unavailable"),
+            m.path.display()
+        ));
+    }
+    let stamp = epoch();
+    let _ = fs::write(
+        Path::new(ANALYSIS_DIR)
+            .join("hashes")
+            .join(format!("sha256-binaries-{stamp}.txt")),
+        s,
+    );
+}
+
+fn write_summary(
+    target: &Path,
+    modules: &[PeInfo],
+    graph: &dependency_analyzer::Graph,
+    failures: &[(String, String)],
+) {
+    let (exe, dll, _) = count_binaries(target);
+    let mut by_cat: BTreeMap<char, usize> = BTreeMap::new();
+    let mut total_functions = 0usize;
+    let mut total_ranges = 0usize;
+    for m in modules {
+        let c = classify(&file_name(&m.path));
+        *by_cat.entry(c.category.letter()).or_insert(0) += 1;
+        total_functions += m.total_imported_functions();
+        total_ranges += m.exception_functions.len();
+    }
+
+    let mut json = String::from("{\n");
+    json.push_str(&format!(
+        "  \"target\": {},\n",
+        json_str(&target.display().to_string())
+    ));
+    json.push_str(&format!("  \"generated_unix\": {},\n", epoch()));
+    json.push_str(&format!("  \"exe\": {exe},\n  \"dll\": {dll},\n"));
+    json.push_str(&format!("  \"parsed\": {},\n", modules.len()));
+    json.push_str(&format!("  \"failures\": {},\n", failures.len()));
+    json.push_str(&format!("  \"imported_functions\": {total_functions},\n"));
+    json.push_str(&format!("  \"exception_functions\": {total_ranges},\n"));
+    json.push_str(&format!("  \"edges\": {},\n", graph.edges.len()));
+    json.push_str(&format!("  \"unresolved\": {},\n", graph.unresolved.len()));
+    json.push_str("  \"categories\": {");
+    let cats: Vec<String> = by_cat
+        .iter()
+        .map(|(k, v)| format!("\"{k}\": {v}"))
+        .collect();
+    json.push_str(&cats.join(", "));
+    json.push_str("},\n  \"failures_detail\": [");
+    let detail: Vec<String> = failures
+        .iter()
+        .map(|(n, e)| {
+            format!(
+                "{{ \"module\": {}, \"error\": {} }}",
+                json_str(n),
+                json_str(e)
+            )
+        })
+        .collect();
+    json.push_str(&detail.join(", "));
+    json.push_str("]\n}\n");
+    let _ = fs::write(
+        Path::new(ANALYSIS_DIR).join("reports").join("summary.json"),
+        &json,
+    );
+
+    let mut md = String::from("# Netherite — analysis summary\n\n");
+    md.push_str(&format!("- target: `{}`\n", target.display()));
+    md.push_str(&format!("- executables: {exe}\n- DLLs: {dll}\n"));
+    md.push_str(&format!("- parsed modules: {}\n", modules.len()));
+    md.push_str(&format!("- parse failures: {}\n", failures.len()));
+    md.push_str(&format!("- imported functions: {total_functions}\n"));
+    md.push_str(&format!(
+        "- x64 exception-directory functions: {total_ranges}\n"
+    ));
+    md.push_str(&format!("- dependency edges: {}\n", graph.edges.len()));
+    md.push_str(&format!(
+        "- unresolved imports: {}\n\n",
+        graph.unresolved.len()
+    ));
+    md.push_str("## Classification\n\n| category | modules |\n|---|---|\n");
+    let labels = [
+        ('A', "A — compatible"),
+        ('B', "B — reimplementable"),
+        ('C', "C — native C/C++"),
+        ('D', "D — GDK dependent"),
+        ('E', "E — external service"),
+        ('F', "F — unportable/blocked"),
+    ];
+    for (k, label) in labels {
+        md.push_str(&format!("| {label} | {} |\n", by_cat.get(&k).unwrap_or(&0)));
+    }
+    md.push_str("\n## Next analysis targets (by priority)\n\n");
+    let mut sorted: Vec<&PeInfo> = modules.iter().collect();
+    sorted.sort_by_key(|m| (priority(m), file_name(&m.path).to_ascii_lowercase()));
+    for m in sorted.iter().take(15) {
+        md.push_str(&format!(
+            "- `{}` — priority {}, category {}\n",
+            file_name(&m.path),
+            priority(m),
+            classify(&file_name(&m.path)).category.letter()
+        ));
+    }
+    if !failures.is_empty() {
+        md.push_str("\n## Failures\n\n");
+        for (n, e) in failures {
+            md.push_str(&format!("- `{n}`: {e}\n"));
+        }
+    }
+    let _ = fs::write(
+        Path::new(ANALYSIS_DIR).join("reports").join("summary.md"),
+        md,
+    );
+}
+
+// ---------------------------------------------------------------------------
+// deep scan
+// ---------------------------------------------------------------------------
+
+const GDK_TOKENS: &[&str] = &[
+    "XGameRuntime",
+    "XGameActivation",
+    "XTaskQueue",
+    "XUser",
+    "XStore",
+    "XGameSave",
+    "XGameInvite",
+    "XNetworking",
+    "Xbl",
+    "Xal",
+    "PlayFab",
+    "GameInput",
+    "D3D11CreateDevice",
+    "D3D12CreateDevice",
+    "CreateDXGIFactory",
+    "IDXGIFactory",
+    "ID3D11Device",
+    "ID3D12Device",
+    "Vulkan",
+    "XInput",
+    "Direct3D",
+    "FMOD",
+    "fmod",
+];
+
+fn write_deep_scan(target: &Path, modules: &[PeInfo]) {
+    let exe = modules
+        .iter()
+        .find(|m| file_name(&m.path).to_ascii_lowercase().ends_with(".exe"));
+    let Some(exe) = exe else {
+        return;
+    };
+    println!(
+        "\ndeep scan: {} ({} bytes)",
+        file_name(&exe.path),
+        exe.file_size
+    );
+    let bytes = match fs::read(&exe.path) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("deep scan failed: {e}");
+            return;
+        }
+    };
+    let counts = count_tokens(&bytes, GDK_TOKENS);
+
+    let mut md = String::from("# GDK / graphics surface scan\n\n");
+    md.push_str(&format!(
+        "Target: `{}` ({} bytes, sha256 `{}`)\n\n",
+        exe.path.display(),
+        exe.file_size,
+        exe.sha256.as_deref().unwrap_or("unavailable")
+    ));
+    md.push_str("Search for ASCII token occurrences. This is a presence/absence signal, not proof of a call site; confirm with Ghidra/REA.\n\n");
+    md.push_str(&format!(
+        "\nException-directory functions: {}\n",
+        exe.exception_functions.len()
+    ));
+    md.push_str(&format!("TLS callbacks: {:?}\n\n", exe.tls_callbacks));
+    md.push_str("| token | occurrences |\n|---|---|\n");
+    for (tok, n) in &counts {
+        md.push_str(&format!("| `{tok}` | {n} |\n"));
+    }
+
+    md.push_str("\n## Ghidra import plan\n\n");
+    md.push_str("```bash\n");
+    for name in ["Minecraft.Windows.exe", "libHttpClient.GDK.dll", "fmod.dll"] {
+        md.push_str(&format!(
+            "/opt/ghidra/support/analyzeHeadless \"$PWD/analysis/ghidra\" netherite \\\n  -import \"$PWD/{}/{name}\" \\\n  -scriptPath \"$PWD/scripts/ghidra\" -postScript ExportFunctions.java\n",
+            target.display()
+        ));
+    }
+    md.push_str("```\n\n");
+    md.push_str("## Observed component signals\n\n");
+    for (tok, n) in &counts {
+        if *n > 0 {
+            let verdict = match tok.as_str() {
+                "Vulkan" => "graphics: native Linux target referenced in binary",
+                "XGameRuntime" | "XTaskQueue" | "XUser" | "XStore" | "XGameSave"
+                | "XGameInvite" | "XNetworking" => "GDK runtime surface present",
+                "Xbl" | "Xal" | "PlayFab" => "Xbox/PlayFab service surface present",
+                "GameInput" => "input API surface present",
+                "D3D11CreateDevice" | "D3D12CreateDevice" | "CreateDXGIFactory"
+                | "IDXGIFactory" | "ID3D11Device" | "ID3D12Device" | "Direct3D" => {
+                    "Direct3D/DXGI surface present"
+                }
+                _ => "audio/other surface present",
+            };
+            md.push_str(&format!("- `{tok}` × {n} — {verdict}\n"));
+        }
+    }
+    let _ = fs::write(
+        Path::new(ANALYSIS_DIR)
+            .join("reports")
+            .join("gdk-surface.md"),
+        md,
+    );
+}
+
+fn count_tokens(hay: &[u8], tokens: &[&str]) -> Vec<(String, usize)> {
+    // Index patterns by first byte so the scan does one table lookup per byte
+    // instead of comparing against every pattern.
+    let mut by_first: Vec<Vec<usize>> = vec![Vec::new(); 256];
+    let pats: Vec<&[u8]> = tokens.iter().map(|t| t.as_bytes()).collect();
+    for (idx, pat) in pats.iter().enumerate() {
+        if let Some(&first) = pat.first() {
+            by_first[first as usize].push(idx);
+        }
+    }
+    let mut counts = vec![0usize; tokens.len()];
+    for (i, &b) in hay.iter().enumerate() {
+        let candidates = &by_first[b as usize];
+        if candidates.is_empty() {
+            continue;
+        }
+        for &idx in candidates {
+            let pat = pats[idx];
+            if hay.len() - i >= pat.len() && &hay[i..i + pat.len()] == pat {
+                counts[idx] += 1;
+            }
+        }
+    }
+    tokens
+        .iter()
+        .zip(counts)
+        .map(|(t, n)| (t.to_string(), n))
+        .collect()
+}
+
+// ---------------------------------------------------------------------------
+// report / build / test / launch
+// ---------------------------------------------------------------------------
+
+fn report() -> i32 {
+    let path = Path::new(ANALYSIS_DIR).join("reports").join("summary.md");
+    match fs::read_to_string(&path) {
+        Ok(text) => {
+            print!("{text}");
+            0
+        }
+        Err(_) => {
+            eprintln!(
+                "no report yet: {} is missing\nrun: netherite analyze {}",
+                path.display(),
+                DEFAULT_TARGET
+            );
+            1
+        }
+    }
+}
+
+fn build() -> i32 {
+    println!("netherite build\n");
+    let mut ok = true;
+    let native = Path::new("native").join("CMakeLists.txt");
+    if native.is_file() {
+        println!("  building native components...");
+        let status = Command::new("cmake")
+            .args(["-S", "native", "-B", "build/native"])
+            .status();
+        if !matches!(status, Ok(s) if s.success()) {
+            ok = false;
+        }
+    } else {
+        println!("  native/CMakeLists.txt not present — skipping native build");
+    }
+    println!("  checking workspace...");
+    let status = Command::new("cargo")
+        .args(["build", "--workspace"])
+        .status();
+    if !matches!(status, Ok(s) if s.success()) {
+        ok = false;
+    }
+    let dist = Path::new("dist").join("Minecraft");
+    if dist.is_file() {
+        println!("  dist/Minecraft: present");
+    } else {
+        println!("  dist/Minecraft: not built yet (expected at this phase)");
+    }
+    if ok {
+        0
+    } else {
+        1
+    }
+}
+
+fn test() -> i32 {
+    println!("netherite test — cargo test --workspace\n");
+    match Command::new("cargo").args(["test", "--workspace"]).status() {
+        Ok(s) if s.success() => 0,
+        Ok(s) => s.code().unwrap_or(1),
+        Err(e) => {
+            eprintln!("failed to run cargo: {e}");
+            1
+        }
+    }
+}
+
+fn launch() -> i32 {
+    let dist = Path::new("dist").join("Minecraft");
+    if !dist.is_file() {
+        eprintln!(
+            "dist/Minecraft is not available yet.\nThis is expected: the ELF is produced in phase 6, after the GDK runtime and graphics/audio/input layers exist."
+        );
+        return 1;
+    }
+    let out = Command::new(&dist).status();
+    match out {
+        Ok(s) => s.code().unwrap_or(0),
+        Err(e) => {
+            eprintln!("failed to launch {}: {e}", dist.display());
+            1
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// helpers
+// ---------------------------------------------------------------------------
+
+fn epoch() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn sanitize(name: &str) -> String {
+    name.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+fn truncate(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        s.to_string()
+    } else {
+        let mut out: String = s.chars().take(max.saturating_sub(1)).collect();
+        out.push('…');
+        out
+    }
+}
+
+fn json_str(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+#[allow(dead_code)]
+fn _category_order(c: Category) -> char {
+    c.letter()
+}

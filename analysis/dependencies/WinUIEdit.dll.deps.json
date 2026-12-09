@@ -1,0 +1,33 @@
+{
+  "module": "WinUIEdit.dll",
+  "imports": [
+    { "library": "GDI32.dll", "functions": 75, "delay_load": false },
+    { "library": "USER32.dll", "functions": 102, "delay_load": false },
+    { "library": "KERNEL32.dll", "functions": 113, "delay_load": false },
+    { "library": "ole32.dll", "functions": 10, "delay_load": false },
+    { "library": "api-ms-win-core-winrt-error-l1-1-0.dll", "functions": 2, "delay_load": false },
+    { "library": "OLEAUT32.dll", "functions": 4, "delay_load": false },
+    { "library": "ADVAPI32.dll", "functions": 12, "delay_load": false },
+    { "library": "USP10.dll", "functions": 14, "delay_load": false },
+    { "library": "api-ms-win-crt-stdio-l1-1-0.dll", "functions": 4, "delay_load": false },
+    { "library": "api-ms-win-crt-string-l1-1-0.dll", "functions": 15, "delay_load": false },
+    { "library": "api-ms-win-crt-runtime-l1-1-0.dll", "functions": 16, "delay_load": false },
+    { "library": "api-ms-win-crt-heap-l1-1-0.dll", "functions": 5, "delay_load": false },
+    { "library": "api-ms-win-crt-utility-l1-1-0.dll", "functions": 1, "delay_load": false },
+    { "library": "api-ms-win-crt-convert-l1-1-0.dll", "functions": 2, "delay_load": false },
+    { "library": "api-ms-win-core-path-l1-1-0.dll", "functions": 1, "delay_load": false },
+    { "library": "elscore.dll", "functions": 4, "delay_load": false },
+    { "library": "api-ms-win-crt-math-l1-1-0.dll", "functions": 3, "delay_load": false },
+    { "library": "api-ms-win-core-winrt-string-l1-1-0.dll", "functions": 6, "delay_load": true },
+    { "library": "api-ms-win-core-winrt-l1-1-0.dll", "functions": 2, "delay_load": true },
+    { "library": "DWrite.dll", "functions": 1, "delay_load": true },
+    { "library": "d2d1.dll", "functions": 1, "delay_load": true },
+    { "library": "api-ms-win-shcore-stream-winrt-l1-1-0.dll", "functions": 1, "delay_load": true },
+    { "library": "api-ms-win-shcore-scaling-l1-1-0.dll", "functions": 1, "delay_load": true },
+    { "library": "IMM32.dll", "functions": 19, "delay_load": true },
+    { "library": "UxTheme.dll", "functions": 8, "delay_load": true },
+    { "library": "NInput.dll", "functions": 7, "delay_load": true },
+    { "library": "SHLWAPI.dll", "functions": 1, "delay_load": true }
+  ],
+  "exports": 24
+}

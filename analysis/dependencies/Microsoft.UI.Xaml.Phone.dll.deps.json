@@ -1,0 +1,21 @@
+{
+  "module": "Microsoft.UI.Xaml.Phone.dll",
+  "imports": [
+    { "library": "KERNEL32.dll", "functions": 74, "delay_load": false },
+    { "library": "ADVAPI32.dll", "functions": 9, "delay_load": false },
+    { "library": "ole32.dll", "functions": 5, "delay_load": false },
+    { "library": "api-ms-win-core-winrt-error-l1-1-0.dll", "functions": 4, "delay_load": false },
+    { "library": "api-ms-win-core-winrt-string-l1-1-0.dll", "functions": 9, "delay_load": false },
+    { "library": "api-ms-win-core-winrt-l1-1-0.dll", "functions": 2, "delay_load": false },
+    { "library": "api-ms-win-crt-runtime-l1-1-0.dll", "functions": 15, "delay_load": false },
+    { "library": "api-ms-win-crt-stdio-l1-1-0.dll", "functions": 2, "delay_load": false },
+    { "library": "api-ms-win-crt-heap-l1-1-0.dll", "functions": 4, "delay_load": false },
+    { "library": "api-ms-win-crt-math-l1-1-0.dll", "functions": 3, "delay_load": false },
+    { "library": "api-ms-win-crt-string-l1-1-0.dll", "functions": 7, "delay_load": false },
+    { "library": "api-ms-win-crt-locale-l1-1-0.dll", "functions": 8, "delay_load": false },
+    { "library": "OLEAUT32.dll", "functions": 2, "delay_load": false },
+    { "library": "api-ms-win-core-winrt-error-l1-1-1.dll", "functions": 1, "delay_load": false },
+    { "library": "Microsoft.Internal.FrameworkUdk.dll", "functions": 1, "delay_load": false }
+  ],
+  "exports": 10
+}

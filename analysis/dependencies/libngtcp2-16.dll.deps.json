@@ -1,0 +1,8 @@
+{
+  "module": "libngtcp2-16.dll",
+  "imports": [
+    { "library": "KERNEL32.dll", "functions": 18, "delay_load": false },
+    { "library": "msvcrt.dll", "functions": 31, "delay_load": false }
+  ],
+  "exports": 168
+}

@@ -1,0 +1,11 @@
+{
+  "module": "libgmpxx-4.dll",
+  "imports": [
+    { "library": "libgmp-10.dll", "functions": 12, "delay_load": false },
+    { "library": "libgcc_s_seh-1.dll", "functions": 1, "delay_load": false },
+    { "library": "KERNEL32.dll", "functions": 9, "delay_load": false },
+    { "library": "msvcrt.dll", "functions": 15, "delay_load": false },
+    { "library": "libstdc++-6.dll", "functions": 18, "delay_load": false }
+  ],
+  "exports": 82
+}

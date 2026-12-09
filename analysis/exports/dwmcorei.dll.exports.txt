@@ -1,0 +1,3 @@
+module: dwmcorei.dll
+LiftedCompositionEngine_Initialize @1 rva 0x11e780
+LiftedCompositionEngine_Uninitialize @2 rva 0x11e8c0

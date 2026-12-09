@@ -1,0 +1,5 @@
+module: MICROSOFT.DIRECTMANIPULATION.DLL
+?InitializeDManipHook@@YAHKPEAX@Z @1 rva 0x97e0
+DllCanUnloadNow @2 rva 0xa620
+DllGetActivationFactory @3 rva 0xa6a0
+DllGetClassObject @4 rva 0xa8b0

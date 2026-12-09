@@ -1,0 +1,8 @@
+{
+  "module": "libnghttp2-14.dll",
+  "imports": [
+    { "library": "KERNEL32.dll", "functions": 19, "delay_load": false },
+    { "library": "msvcrt.dll", "functions": 32, "delay_load": false }
+  ],
+  "exports": 181
+}

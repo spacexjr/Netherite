@@ -1,0 +1,3 @@
+module: Microsoft.Windows.ApplicationModel.Background.UniversalBGTask.dll
+DllCanUnloadNow @1 rva 0x5d20
+DllGetActivationFactory @2 rva 0x5df0

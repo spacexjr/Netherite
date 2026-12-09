@@ -1,0 +1,4 @@
+module: Microsoft.UI.Designer.dll
+DllCanUnloadNow @1 rva 0xadc0
+DllGetActivationFactory @2 rva 0xae20
+DllGetClassObject @3 rva 0xb010

@@ -1,0 +1,9 @@
+{
+  "module": "libunistring-5.dll",
+  "imports": [
+    { "library": "libiconv-2.dll", "functions": 3, "delay_load": false },
+    { "library": "KERNEL32.dll", "functions": 28, "delay_load": false },
+    { "library": "msvcrt.dll", "functions": 48, "delay_load": false }
+  ],
+  "exports": 785
+}

@@ -1,0 +1,14 @@
+{
+  "target": "./Minecraft26.63GDK",
+  "generated_unix": 1796830126,
+  "exe": 1,
+  "dll": 88,
+  "parsed": 89,
+  "failures": 0,
+  "imported_functions": 14697,
+  "exception_functions": 1286793,
+  "edges": 1301,
+  "unresolved": 180,
+  "categories": {"A": 40, "B": 4, "C": 38, "D": 4, "E": 2, "F": 1},
+  "failures_detail": []
+}

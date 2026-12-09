@@ -1,0 +1,14 @@
+module: libbrotlienc.dll
+BrotliEncoderAttachPreparedDictionary @1 rva 0x6eaeb
+BrotliEncoderCompress @2 rva 0x63cd0
+BrotliEncoderCompressStream @3 rva 0x62490
+BrotliEncoderCreateInstance @4 rva 0x62280
+BrotliEncoderDestroyInstance @5 rva 0x62430
+BrotliEncoderDestroyPreparedDictionary @6 rva 0x6ea80
+BrotliEncoderHasMoreOutput @7 rva 0x64010
+BrotliEncoderIsFinished @8 rva 0x63ff0
+BrotliEncoderMaxCompressedSize @9 rva 0x62470
+BrotliEncoderPrepareDictionary @10 rva 0x640b0
+BrotliEncoderSetParameter @11 rva 0x621b0
+BrotliEncoderTakeOutput @12 rva 0x64020
+BrotliEncoderVersion @13 rva 0x640a0

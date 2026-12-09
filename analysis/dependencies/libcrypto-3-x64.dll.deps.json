@@ -1,0 +1,12 @@
+{
+  "module": "libcrypto-3-x64.dll",
+  "imports": [
+    { "library": "ADVAPI32.dll", "functions": 8, "delay_load": false },
+    { "library": "CRYPT32.dll", "functions": 4, "delay_load": false },
+    { "library": "KERNEL32.dll", "functions": 71, "delay_load": false },
+    { "library": "msvcrt.dll", "functions": 89, "delay_load": false },
+    { "library": "USER32.dll", "functions": 3, "delay_load": false },
+    { "library": "WS2_32.dll", "functions": 30, "delay_load": false }
+  ],
+  "exports": 5906
+}

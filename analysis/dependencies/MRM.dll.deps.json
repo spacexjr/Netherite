@@ -1,0 +1,13 @@
+{
+  "module": "MRM.dll",
+  "imports": [
+    { "library": "KERNEL32.dll", "functions": 80, "delay_load": false },
+    { "library": "ole32.dll", "functions": 2, "delay_load": false },
+    { "library": "ADVAPI32.dll", "functions": 5, "delay_load": false },
+    { "library": "api-ms-win-core-path-l1-1-0.dll", "functions": 3, "delay_load": false },
+    { "library": "USER32.dll", "functions": 1, "delay_load": false },
+    { "library": "api-ms-win-crt-private-l1-1-0.dll", "functions": 31, "delay_load": false },
+    { "library": "api-ms-win-crt-runtime-l1-1-0.dll", "functions": 2, "delay_load": false }
+  ],
+  "exports": 22
+}

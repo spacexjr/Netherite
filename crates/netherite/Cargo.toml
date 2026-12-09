@@ -1,0 +1,14 @@
+[package]
+name = "netherite"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "netherite"
+path = "src/main.rs"
+
+[dependencies]
+pe-analyzer.workspace = true
+dependency-analyzer.workspace = true

@@ -1,0 +1,10 @@
+{
+  "module": "libngtcp2_crypto_gnutls-8.dll",
+  "imports": [
+    { "library": "KERNEL32.dll", "functions": 15, "delay_load": false },
+    { "library": "msvcrt.dll", "functions": 20, "delay_load": false },
+    { "library": "libgnutls-30.dll", "functions": 29, "delay_load": false },
+    { "library": "libngtcp2-16.dll", "functions": 32, "delay_load": false }
+  ],
+  "exports": 48
+}

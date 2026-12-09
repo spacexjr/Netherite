@@ -1,0 +1,9 @@
+{
+  "module": "WebView2Loader.dll",
+  "imports": [
+    { "library": "KERNEL32.dll", "functions": 85, "delay_load": false },
+    { "library": "ADVAPI32.dll", "functions": 8, "delay_load": true },
+    { "library": "ole32.dll", "functions": 2, "delay_load": true }
+  ],
+  "exports": 5
+}

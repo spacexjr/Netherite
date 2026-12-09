@@ -1,0 +1,11 @@
+{
+  "module": "libidn2-0.dll",
+  "imports": [
+    { "library": "libiconv-2.dll", "functions": 3, "delay_load": false },
+    { "library": "libintl-8.dll", "functions": 4, "delay_load": false },
+    { "library": "KERNEL32.dll", "functions": 28, "delay_load": false },
+    { "library": "msvcrt.dll", "functions": 49, "delay_load": false },
+    { "library": "libunistring-5.dll", "functions": 22, "delay_load": false }
+  ],
+  "exports": 23
+}

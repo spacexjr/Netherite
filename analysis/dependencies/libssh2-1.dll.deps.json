@@ -1,0 +1,12 @@
+{
+  "module": "libssh2-1.dll",
+  "imports": [
+    { "library": "libcrypto-3-x64.dll", "functions": 97, "delay_load": false },
+    { "library": "KERNEL32.dll", "functions": 33, "delay_load": false },
+    { "library": "msvcrt.dll", "functions": 49, "delay_load": false },
+    { "library": "USER32.dll", "functions": 2, "delay_load": false },
+    { "library": "WS2_32.dll", "functions": 7, "delay_load": false },
+    { "library": "zlib1.dll", "functions": 6, "delay_load": false }
+  ],
+  "exports": 141
+}

@@ -1,0 +1,14 @@
+{
+  "module": "WinPixEventRuntime.dll",
+  "imports": [
+    { "library": "KERNEL32.dll", "functions": 35, "delay_load": false },
+    { "library": "ADVAPI32.dll", "functions": 3, "delay_load": false },
+    { "library": "MSVCP140.dll", "functions": 5, "delay_load": false },
+    { "library": "VCRUNTIME140_1.dll", "functions": 1, "delay_load": false },
+    { "library": "VCRUNTIME140.dll", "functions": 9, "delay_load": false },
+    { "library": "api-ms-win-crt-runtime-l1-1-0.dll", "functions": 15, "delay_load": false },
+    { "library": "api-ms-win-crt-stdio-l1-1-0.dll", "functions": 2, "delay_load": false },
+    { "library": "api-ms-win-crt-heap-l1-1-0.dll", "functions": 3, "delay_load": false }
+  ],
+  "exports": 15
+}

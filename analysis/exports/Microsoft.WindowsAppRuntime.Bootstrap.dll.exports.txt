@@ -1,0 +1,5 @@
+module: Microsoft.WindowsAppRuntime.Bootstrap.dll
+MddBootstrapInitialize @1 rva 0x81a0
+MddBootstrapInitialize2 @2 rva 0x81b0
+MddBootstrapShutdown @3 rva 0x8980
+MddBootstrapTestInitialize @4 rva 0x8dc0

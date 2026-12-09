@@ -1,0 +1,13 @@
+[package]
+name = "dependency-analyzer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+name = "dependency_analyzer"
+path = "src/lib.rs"
+
+[dependencies]
+pe-analyzer.workspace = true

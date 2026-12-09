@@ -1,0 +1,15 @@
+module: libbrotlidec.dll
+BrotliDecoderAttachDictionary @1 rva 0x7160
+BrotliDecoderCreateInstance @2 rva 0x7050
+BrotliDecoderDecompress @3 rva 0x8990
+BrotliDecoderDecompressStream @4 rva 0x7340
+BrotliDecoderDestroyInstance @5 rva 0x7110
+BrotliDecoderErrorString @6 rva 0x8c00
+BrotliDecoderGetErrorCode @7 rva 0x8bf0
+BrotliDecoderHasMoreOutput @8 rva 0x8a70
+BrotliDecoderIsFinished @9 rva 0x8ba0
+BrotliDecoderIsUsed @10 rva 0x8b80
+BrotliDecoderSetMetadataCallbacks @11 rva 0x8e20
+BrotliDecoderSetParameter @12 rva 0x6ff0
+BrotliDecoderTakeOutput @13 rva 0x8ab0
+BrotliDecoderVersion @14 rva 0x8e10

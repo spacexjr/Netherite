@@ -1,0 +1,11 @@
+{
+  "module": "libgnutlsxx-30.dll",
+  "imports": [
+    { "library": "libgnutls-30.dll", "functions": 128, "delay_load": false },
+    { "library": "libgcc_s_seh-1.dll", "functions": 1, "delay_load": false },
+    { "library": "KERNEL32.dll", "functions": 15, "delay_load": false },
+    { "library": "msvcrt.dll", "functions": 15, "delay_load": false },
+    { "library": "libstdc++-6.dll", "functions": 13, "delay_load": false }
+  ],
+  "exports": 222
+}

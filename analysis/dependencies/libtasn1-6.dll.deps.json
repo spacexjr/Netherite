@@ -1,0 +1,8 @@
+{
+  "module": "libtasn1-6.dll",
+  "imports": [
+    { "library": "KERNEL32.dll", "functions": 17, "delay_load": false },
+    { "library": "msvcrt.dll", "functions": 44, "delay_load": false }
+  ],
+  "exports": 41
+}

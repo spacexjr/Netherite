@@ -1,0 +1,21 @@
+module: Microsoft.InputStateManager.dll
+@8 rva 0x7070
+AttachSystemInputSink @9 rva 0x6b20
+CreateInProcInputHost @10 rva 0x6ce0
+CreateIslandInputConnection @11 rva 0x6ea0
+DelegateCapturePointersInProc @12 rva 0x7370
+DelegateInputInProc @13 rva 0x73d0
+DelegateReleasePointerCaptureInProc @14 rva 0x7500
+DestroyInProcInputHost @15 rva 0x6fc0
+HandleDelegatedInputInProc @16 rva 0x75c0
+InitDManipHookInProc @17 rva 0x7700
+LiftedDragStartAsync @18 rva 0x70a0
+LiftedDragStartAsync_OnInputThread @19 rva 0x7200
+NotifyInputSinkParented @20 rva 0x2ff10
+NotifyInputSinkRemoved @21 rva 0x2ff70
+NotifyInputSinkTransformChanged @22 rva 0x30110
+RegisterManipulationThread @23 rva 0x79c0
+SendMessageCallbackInProc @24 rva 0x7720
+SetManipulationInputTarget @25 rva 0x7a30
+StopAndEndInertia @26 rva 0x7a90
+UndelegateInputInProc @27 rva 0x7840

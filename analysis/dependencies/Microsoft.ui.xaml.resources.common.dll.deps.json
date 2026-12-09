@@ -1,0 +1,6 @@
+{
+  "module": "Microsoft.ui.xaml.resources.common.dll",
+  "imports": [
+  ],
+  "exports": 0
+}

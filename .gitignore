@@ -1,0 +1,17 @@
+/target/
+/build/
+/tmp/
+/data/worlds/
+/data/logs/
+/data/screenshots/
+/dist/Minecraft
+/runtime/config/*
+!runtime/config/.gitkeep
+# Original target: proprietary, read-only, ~2.3 GB. Never committed.
+/Minecraft26.63GDK/
+
+# Generated analysis artifacts (reproducible via scripts/analyze-ghidra.sh).
+/analysis/ghidra/
+/analysis/functions/
+/logs/
+*.log

@@ -1,0 +1,11 @@
+module: libiconv-2.dll
+_libiconv_version @1 rva 0x26010
+iconv_canonicalize @2 rva 0x1d820
+libiconv @3 rva 0x1cd90
+libiconv_close @4 rva 0x1cdd0
+libiconv_open @5 rva 0x1c750
+libiconv_open_into @6 rva 0x1cde0
+libiconv_set_relocation_prefix @7 rva 0x1db80
+libiconvctl @8 rva 0x1d400
+libiconvlist @9 rva 0x1d650
+locale_charset @10 rva 0x1d9c0

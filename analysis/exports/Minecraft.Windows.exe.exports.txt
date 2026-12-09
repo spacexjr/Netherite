@@ -1,0 +1,9 @@
+module: Minecraft.Windows.exe
+?BUILD_ID@stamp@@3QEBDEB @1 rva 0xeffef80
+?GIT_BRANCH@stamp@@3QEBDEB @2 rva 0xeffef88
+?GIT_COMMIT_TIME@stamp@@3_JB @3 rva 0xeffef98
+?GIT_SHA@stamp@@3QEBDEB @4 rva 0xeffef90
+?MERGE_BASE_SHA@stamp@@3QEBDEB @5 rva 0xeffefa0
+AmdPowerXpressRequestHighPerformance @6 rva 0x127ca1cc
+NvOptimusEnablement @7 rva 0x127ca1c8
+initMallocRedirect @8 rva 0x9bc360

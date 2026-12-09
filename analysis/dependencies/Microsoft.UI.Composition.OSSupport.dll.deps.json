@@ -1,0 +1,12 @@
+{
+  "module": "Microsoft.UI.Composition.OSSupport.dll",
+  "imports": [
+    { "library": "api-ms-win-crt-runtime-l1-1-0.dll", "functions": 14, "delay_load": false },
+    { "library": "api-ms-win-crt-stdio-l1-1-0.dll", "functions": 1, "delay_load": false },
+    { "library": "KERNEL32.dll", "functions": 47, "delay_load": false },
+    { "library": "ntdll.dll", "functions": 10, "delay_load": false },
+    { "library": "api-ms-win-core-com-l1-1-0.dll", "functions": 1, "delay_load": false },
+    { "library": "api-ms-win-crt-heap-l1-1-0.dll", "functions": 2, "delay_load": false }
+  ],
+  "exports": 35
+}

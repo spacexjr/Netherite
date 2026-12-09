@@ -1,0 +1,22 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/pe-analyzer",
+    "crates/dependency-analyzer",
+    "crates/netherite",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+license = "MIT OR Apache-2.0"
+authors = ["Netherite contributors"]
+
+[workspace.dependencies]
+pe-analyzer = { path = "crates/pe-analyzer" }
+dependency-analyzer = { path = "crates/dependency-analyzer" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

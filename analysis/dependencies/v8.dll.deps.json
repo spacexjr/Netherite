@@ -1,0 +1,21 @@
+{
+  "module": "v8.dll",
+  "imports": [
+    { "library": "ADVAPI32.dll", "functions": 3, "delay_load": false },
+    { "library": "KERNEL32.dll", "functions": 42, "delay_load": false },
+    { "library": "v8_libbase.dll", "functions": 163, "delay_load": false },
+    { "library": "v8_libplatform.dll", "functions": 1, "delay_load": false },
+    { "library": "v8_zlib.dll", "functions": 9, "delay_load": false },
+    { "library": "MSVCP140.dll", "functions": 76, "delay_load": false },
+    { "library": "VCRUNTIME140.dll", "functions": 15, "delay_load": false },
+    { "library": "VCRUNTIME140_1.dll", "functions": 1, "delay_load": false },
+    { "library": "api-ms-win-crt-runtime-l1-1-0.dll", "functions": 17, "delay_load": false },
+    { "library": "api-ms-win-crt-math-l1-1-0.dll", "functions": 18, "delay_load": false },
+    { "library": "api-ms-win-crt-string-l1-1-0.dll", "functions": 4, "delay_load": false },
+    { "library": "api-ms-win-crt-stdio-l1-1-0.dll", "functions": 23, "delay_load": false },
+    { "library": "api-ms-win-crt-heap-l1-1-0.dll", "functions": 5, "delay_load": false },
+    { "library": "api-ms-win-crt-filesystem-l1-1-0.dll", "functions": 2, "delay_load": false },
+    { "library": "api-ms-win-crt-convert-l1-1-0.dll", "functions": 3, "delay_load": false }
+  ],
+  "exports": 21132
+}

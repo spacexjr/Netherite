@@ -1,0 +1,3 @@
+module: PushNotificationsLongRunningTask.ProxyStub.dll
+DllCanUnloadNow @1 rva 0x1050
+DllGetClassObject @2 rva 0x1010

@@ -1,0 +1,8 @@
+{
+  "module": "Xcurl.dll",
+  "imports": [
+    { "library": "KERNEL32.dll", "functions": 17, "delay_load": false },
+    { "library": "msvcrt.dll", "functions": 28, "delay_load": false }
+  ],
+  "exports": 17
+}

@@ -1,0 +1,10 @@
+{
+  "module": "libgnutls-openssl-27.dll",
+  "imports": [
+    { "library": "libgnutls-30.dll", "functions": 41, "delay_load": false },
+    { "library": "KERNEL32.dll", "functions": 38, "delay_load": false },
+    { "library": "msvcrt.dll", "functions": 62, "delay_load": false },
+    { "library": "WS2_32.dll", "functions": 4, "delay_load": false }
+  ],
+  "exports": 74
+}

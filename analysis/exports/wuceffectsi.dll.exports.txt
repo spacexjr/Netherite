@@ -1,0 +1,8 @@
+module: wuceffectsi.dll
+CompileEffectDescription @1 rva 0xafc0
+CreateEffectDescription @2 rva 0xb010
+DeserializeEffectDescription @3 rva 0xb0a0
+DllCanUnloadNow @4 rva 0xa960
+DllGetActivationFactory @5 rva 0xaa50
+DllGetClassObject @6 rva 0xab00
+SerializeEffectDescription @7 rva 0xb160

@@ -1,0 +1,26 @@
+{
+  "module": "libcurl-4.dll",
+  "imports": [
+    { "library": "bcrypt.dll", "functions": 1, "delay_load": false },
+    { "library": "libbrotlidec.dll", "functions": 5, "delay_load": false },
+    { "library": "CRYPT32.dll", "functions": 6, "delay_load": false },
+    { "library": "libidn2-0.dll", "functions": 4, "delay_load": false },
+    { "library": "IPHLPAPI.DLL", "functions": 1, "delay_load": false },
+    { "library": "KERNEL32.dll", "functions": 48, "delay_load": false },
+    { "library": "msvcrt.dll", "functions": 82, "delay_load": false },
+    { "library": "libnghttp2-14.dll", "functions": 47, "delay_load": false },
+    { "library": "libnghttp3-9.dll", "functions": 21, "delay_load": false },
+    { "library": "libngtcp2-16.dll", "functions": 42, "delay_load": false },
+    { "library": "libngtcp2_crypto_ossl-0.dll", "functions": 15, "delay_load": false },
+    { "library": "libpsl-5.dll", "functions": 5, "delay_load": false },
+    { "library": "Secur32.dll", "functions": 1, "delay_load": false },
+    { "library": "libssh2-1.dll", "functions": 63, "delay_load": false },
+    { "library": "WLDAP32.dll", "functions": 18, "delay_load": false },
+    { "library": "WS2_32.dll", "functions": 36, "delay_load": false },
+    { "library": "libzstd.dll", "functions": 5, "delay_load": false },
+    { "library": "libcrypto-3-x64.dll", "functions": 181, "delay_load": false },
+    { "library": "libssl-3-x64.dll", "functions": 66, "delay_load": false },
+    { "library": "zlib1.dll", "functions": 6, "delay_load": false }
+  ],
+  "exports": 100
+}

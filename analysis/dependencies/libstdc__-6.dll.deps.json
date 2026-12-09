@@ -1,0 +1,10 @@
+{
+  "module": "libstdc++-6.dll",
+  "imports": [
+    { "library": "libgcc_s_seh-1.dll", "functions": 14, "delay_load": false },
+    { "library": "KERNEL32.dll", "functions": 41, "delay_load": false },
+    { "library": "msvcrt.dll", "functions": 90, "delay_load": false },
+    { "library": "libwinpthread-1.dll", "functions": 24, "delay_load": false }
+  ],
+  "exports": 7052
+}

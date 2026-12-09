@@ -1,0 +1,3 @@
+module: libcharset-1.dll
+libcharset_set_relocation_prefix @1 rva 0x1520
+locale_charset @2 rva 0x1360

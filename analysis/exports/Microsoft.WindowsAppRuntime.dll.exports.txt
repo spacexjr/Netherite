@@ -1,0 +1,23 @@
+module: Microsoft.WindowsAppRuntime.dll
+@1 rva 0x114a00
+DllCanUnloadNow @2 rva 0x10fc50
+DllGetActivationFactory @3 rva 0x10fd20
+DllGetClassObject @4 rva 0x10d270
+GetSecurityDescriptorForAppContainerNames @5 rva 0x6600
+MddAddPackageDependency @6 rva 0x715a0
+MddDeletePackageDependency @7 rva 0x71520
+MddGetGenerationId @8 rva 0x72020
+MddGetIdForPackageDependencyContext @9 rva 0x71c60
+MddGetPackageGraphRevisionId @10 rva 0x71f50
+MddGetResolvedPackageFullNameForPackageDependency @11 rva 0x718c0
+MddGetResolvedPackageFullNameForPackageDependency2 @12 rva 0x71a90
+MddLifetimeManagementGC @13 rva 0x6e670
+MddLifetimeManagementTestInitialize @14 rva 0x6de70
+MddRemovePackageDependency @15 rva 0x71860
+MddTryCreatePackageDependency @16 rva 0x71400
+MsixInstallLicenses @17 rva 0x99150
+WindowsAppRuntime_EnsureIsLoaded @18 rva 0x9290
+WindowsAppRuntime_IsSelfContained @19 rva 0x7fd00
+WindowsAppRuntime_VersionInfo_MSIX_Framework_PackageFamilyName_Get @20 rva 0x801f0
+WindowsAppRuntime_VersionInfo_MSIX_Main_PackageFamilyName_Get @21 rva 0x80300
+WindowsAppRuntime_VersionInfo_TestInitialize @22 rva 0x80410

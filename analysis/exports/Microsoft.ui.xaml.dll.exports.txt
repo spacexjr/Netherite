@@ -1,0 +1,9 @@
+module: Microsoft.ui.xaml.dll
+DllCanUnloadNow @1 rva 0x27b130
+DllGetActivationFactory @2 rva 0x18c960
+DllMain @3 rva 0x28b3c0
+GetErrorContextIndex @4 rva 0x27ab70
+GetHeapHandle @5 rva 0x27af60
+OverrideXamlMetadataProvider @6 rva 0x39d3a0
+OverrideXamlResourcePropertyBag @7 rva 0x39d3b0
+XamlCheckProcessRequirements @8 rva 0x27aff0

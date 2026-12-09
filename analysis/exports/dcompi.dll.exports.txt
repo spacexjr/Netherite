@@ -1,0 +1,5 @@
+module: dcompi.dll
+DllCanUnloadNow @1 rva 0x493f0
+DllGetActivationFactory @2 rva 0x4a390
+DllGetClassObject @3 rva 0x49450
+WinUIDCompositionCreateDevice3 @4 rva 0x59d0

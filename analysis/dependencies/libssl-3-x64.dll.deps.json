@@ -1,0 +1,10 @@
+{
+  "module": "libssl-3-x64.dll",
+  "imports": [
+    { "library": "libcrypto-3-x64.dll", "functions": 573, "delay_load": false },
+    { "library": "KERNEL32.dll", "functions": 32, "delay_load": false },
+    { "library": "msvcrt.dll", "functions": 31, "delay_load": false },
+    { "library": "WS2_32.dll", "functions": 15, "delay_load": false }
+  ],
+  "exports": 603
+}

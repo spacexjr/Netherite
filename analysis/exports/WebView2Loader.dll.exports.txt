@@ -1,0 +1,6 @@
+module: WebView2Loader.dll
+CompareBrowserVersions @1 rva 0x2850
+CreateCoreWebView2Environment @2 rva 0x29c0
+CreateCoreWebView2EnvironmentWithOptions @3 rva 0x21e0
+GetAvailableCoreWebView2BrowserVersionString @4 rva 0x26f0
+GetAvailableCoreWebView2BrowserVersionStringWithOptions @5 rva 0x2700

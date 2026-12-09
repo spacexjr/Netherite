@@ -1,0 +1,9 @@
+{
+  "module": "libquadmath-0.dll",
+  "imports": [
+    { "library": "libgcc_s_seh-1.dll", "functions": 18, "delay_load": false },
+    { "library": "KERNEL32.dll", "functions": 15, "delay_load": false },
+    { "library": "msvcrt.dll", "functions": 29, "delay_load": false }
+  ],
+  "exports": 127
+}

@@ -1,0 +1,3 @@
+module: Microsoft.Windows.ApplicationModel.Resources.dll
+DllCanUnloadNow @1 rva 0x6a40
+DllGetActivationFactory @2 rva 0x6b10

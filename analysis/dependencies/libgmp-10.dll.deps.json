@@ -1,0 +1,8 @@
+{
+  "module": "libgmp-10.dll",
+  "imports": [
+    { "library": "KERNEL32.dll", "functions": 18, "delay_load": false },
+    { "library": "msvcrt.dll", "functions": 43, "delay_load": false }
+  ],
+  "exports": 900
+}

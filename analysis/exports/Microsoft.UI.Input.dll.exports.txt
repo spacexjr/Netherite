@@ -1,0 +1,6 @@
+module: Microsoft.UI.Input.dll
+LiftedInputCapturePointerIdForDragAndDrop @1 rva 0x10de0
+DllCanUnloadNow @2 rva 0x160e0
+DllGetActivationFactory @3 rva 0x16170
+DllGetClassObject @4 rva 0x16250
+InitializeDirectManipulationHookInProc @5 rva 0x16a80

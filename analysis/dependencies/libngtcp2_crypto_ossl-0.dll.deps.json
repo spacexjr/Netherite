@@ -1,0 +1,11 @@
+{
+  "module": "libngtcp2_crypto_ossl-0.dll",
+  "imports": [
+    { "library": "KERNEL32.dll", "functions": 15, "delay_load": false },
+    { "library": "msvcrt.dll", "functions": 21, "delay_load": false },
+    { "library": "libcrypto-3-x64.dll", "functions": 40, "delay_load": false },
+    { "library": "libssl-3-x64.dll", "functions": 8, "delay_load": false },
+    { "library": "libngtcp2-16.dll", "functions": 32, "delay_load": false }
+  ],
+  "exports": 54
+}

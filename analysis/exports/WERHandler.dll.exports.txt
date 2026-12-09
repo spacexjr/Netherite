@@ -1,0 +1,5 @@
+module: WERHandler.dll
+OutOfProcessExceptionEventCallback @1 rva 0x1000
+OutOfProcessExceptionEventDebuggerLaunchCallback @2 rva 0x2660
+OutOfProcessExceptionEventSignatureCallback @3 rva 0x2660
+initWERHandler @4 rva 0x2670

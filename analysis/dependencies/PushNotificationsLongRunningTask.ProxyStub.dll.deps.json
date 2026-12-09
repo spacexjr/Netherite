@@ -1,0 +1,10 @@
+{
+  "module": "PushNotificationsLongRunningTask.ProxyStub.dll",
+  "imports": [
+    { "library": "RPCRT4.dll", "functions": 17, "delay_load": false },
+    { "library": "KERNEL32.dll", "functions": 24, "delay_load": false },
+    { "library": "api-ms-win-crt-runtime-l1-1-0.dll", "functions": 2, "delay_load": false },
+    { "library": "api-ms-win-crt-private-l1-1-0.dll", "functions": 10, "delay_load": false }
+  ],
+  "exports": 2
+}

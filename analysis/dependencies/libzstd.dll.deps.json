@@ -1,0 +1,8 @@
+{
+  "module": "libzstd.dll",
+  "imports": [
+    { "library": "KERNEL32.dll", "functions": 24, "delay_load": false },
+    { "library": "msvcrt.dll", "functions": 31, "delay_load": false }
+  ],
+  "exports": 598
+}

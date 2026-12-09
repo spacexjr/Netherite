@@ -1,0 +1,11 @@
+{
+  "module": "libp11-kit-0.dll",
+  "imports": [
+    { "library": "libffi-8.dll", "functions": 6, "delay_load": false },
+    { "library": "libintl-8.dll", "functions": 2, "delay_load": false },
+    { "library": "KERNEL32.dll", "functions": 44, "delay_load": false },
+    { "library": "msvcrt.dll", "functions": 74, "delay_load": false },
+    { "library": "SHELL32.dll", "functions": 1, "delay_load": false }
+  ],
+  "exports": 103
+}

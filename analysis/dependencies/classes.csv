@@ -1,0 +1,90 @@
+module,category,rationale,priority
+"Minecraft.Windows.exe",B,"no known direct Linux equivalent; candidate for Rust reconstruction",0
+"libHttpClient.GDK.dll",D,"GDK/Xbox runtime surface; semantics must be reconstructed",10
+"Xcurl.dll",D,"GDK/Xbox runtime surface; semantics must be reconstructed",10
+"XCurl.dll",D,"GDK/Xbox runtime surface; semantics must be reconstructed",10
+"xcurl_real.dll",B,"no known direct Linux equivalent; candidate for Rust reconstruction",10
+"cohtml.WindowsDesktop.dll",C,"COM/C++ ABI, WinRT or Chromium/UI stack; needs C/C++ compatibility work",20
+"cohtml_icuuc.dll",C,"COM/C++ ABI, WinRT or Chromium/UI stack; needs C/C++ compatibility work",20
+"fmod.dll",C,"third-party C++ audio engine; decide between port and native reimplementation",20
+"v8.dll",C,"COM/C++ ABI, WinRT or Chromium/UI stack; needs C/C++ compatibility work",20
+"v8_libbase.dll",C,"COM/C++ ABI, WinRT or Chromium/UI stack; needs C/C++ compatibility work",20
+"v8_libplatform.dll",C,"COM/C++ ABI, WinRT or Chromium/UI stack; needs C/C++ compatibility work",20
+"v8_zlib.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",20
+"Microsoft.UI.Composition.OSSupport.dll",C,"COM/C++ ABI, WinRT or Chromium/UI stack; needs C/C++ compatibility work",30
+"Microsoft.UI.Designer.dll",C,"COM/C++ ABI, WinRT or Chromium/UI stack; needs C/C++ compatibility work",30
+"Microsoft.UI.dll",C,"COM/C++ ABI, WinRT or Chromium/UI stack; needs C/C++ compatibility work",30
+"Microsoft.UI.Input.dll",C,"COM/C++ ABI, WinRT or Chromium/UI stack; needs C/C++ compatibility work",30
+"Microsoft.UI.Windowing.Core.dll",C,"COM/C++ ABI, WinRT or Chromium/UI stack; needs C/C++ compatibility work",30
+"Microsoft.UI.Windowing.dll",C,"COM/C++ ABI, WinRT or Chromium/UI stack; needs C/C++ compatibility work",30
+"Microsoft.UI.Xaml.Controls.dll",C,"COM/C++ ABI, WinRT or Chromium/UI stack; needs C/C++ compatibility work",30
+"Microsoft.ui.xaml.dll",C,"COM/C++ ABI, WinRT or Chromium/UI stack; needs C/C++ compatibility work",30
+"Microsoft.UI.Xaml.Internal.dll",C,"COM/C++ ABI, WinRT or Chromium/UI stack; needs C/C++ compatibility work",30
+"Microsoft.UI.Xaml.Phone.dll",C,"COM/C++ ABI, WinRT or Chromium/UI stack; needs C/C++ compatibility work",30
+"Microsoft.ui.xaml.resources.19h1.dll",C,"COM/C++ ABI, WinRT or Chromium/UI stack; needs C/C++ compatibility work",30
+"Microsoft.ui.xaml.resources.common.dll",C,"COM/C++ ABI, WinRT or Chromium/UI stack; needs C/C++ compatibility work",30
+"libasprintf-0.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",40
+"libatomic-1.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",40
+"libbrotlicommon.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",40
+"libbrotlidec.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",40
+"libbrotlienc.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",40
+"libcares-2.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",40
+"libcharset-1.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",40
+"libcrypto-3-x64.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",40
+"libcurl-4.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",40
+"libffi-8.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",40
+"libgcc_s_seh-1.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",40
+"libgmp-10.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",40
+"libgmpxx-4.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",40
+"libgnutls-30.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",40
+"libgnutls-openssl-27.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",40
+"libgnutlsxx-30.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",40
+"libgomp-1.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",40
+"libhogweed-7.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",40
+"libHttpClient.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",40
+"libiconv-2.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",40
+"libidn2-0.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",40
+"libintl-8.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",40
+"libnettle-9.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",40
+"libnghttp2-14.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",40
+"libnghttp3-9.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",40
+"libngtcp2-16.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",40
+"libngtcp2_crypto_gnutls-8.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",40
+"libngtcp2_crypto_ossl-0.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",40
+"libp11-kit-0.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",40
+"libpsl-5.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",40
+"libquadmath-0.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",40
+"libssh2-1.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",40
+"libssl-3-x64.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",40
+"libstdc++-6.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",40
+"libtasn1-6.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",40
+"libunistring-5.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",40
+"libwinpthread-1.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",40
+"libzstd.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",40
+"CoreMessagingXP.dll",C,"COM/C++ ABI, WinRT or Chromium/UI stack; needs C/C++ compatibility work",100
+"dcompi.dll",C,"COM/C++ ABI, WinRT or Chromium/UI stack; needs C/C++ compatibility work",100
+"dwmcorei.dll",C,"COM/C++ ABI, WinRT or Chromium/UI stack; needs C/C++ compatibility work",100
+"DwmSceneI.dll",C,"COM/C++ ABI, WinRT or Chromium/UI stack; needs C/C++ compatibility work",100
+"MallocRedirect.dll",C,"COM/C++ ABI, WinRT or Chromium/UI stack; needs C/C++ compatibility work",100
+"marshal.dll",C,"COM/C++ ABI, WinRT or Chromium/UI stack; needs C/C++ compatibility work",100
+"MediaDecoders.WindowsDesktop.dll",C,"COM/C++ ABI, WinRT or Chromium/UI stack; needs C/C++ compatibility work",100
+"Microsoft.DirectManipulation.dll",C,"COM/C++ ABI, WinRT or Chromium/UI stack; needs C/C++ compatibility work",100
+"Microsoft.Graphics.Display.dll",C,"COM/C++ ABI, WinRT or Chromium/UI stack; needs C/C++ compatibility work",100
+"Microsoft.InputStateManager.dll",C,"COM/C++ ABI, WinRT or Chromium/UI stack; needs C/C++ compatibility work",100
+"Microsoft.Internal.FrameworkUdk.dll",D,"GDK/Xbox runtime surface; semantics must be reconstructed",100
+"Microsoft.Windows.ApplicationModel.Background.UniversalBGTask.dll",C,"COM/C++ ABI, WinRT or Chromium/UI stack; needs C/C++ compatibility work",100
+"Microsoft.Windows.ApplicationModel.Resources.dll",C,"COM/C++ ABI, WinRT or Chromium/UI stack; needs C/C++ compatibility work",100
+"Microsoft.WindowsAppRuntime.Bootstrap.dll",C,"COM/C++ ABI, WinRT or Chromium/UI stack; needs C/C++ compatibility work",100
+"Microsoft.WindowsAppRuntime.dll",C,"COM/C++ ABI, WinRT or Chromium/UI stack; needs C/C++ compatibility work",100
+"Microsoft.Xbox.Services.C.Thunks.dll",E,"talks to Microsoft/Xbox/PlayFab online services; needs official API access",100
+"MRM.dll",C,"COM/C++ ABI, WinRT or Chromium/UI stack; needs C/C++ compatibility work",100
+"nvngx_dlss.dll",F,"vendor GPU upscaler; optional, needs investigation for Linux",100
+"PlayFabMultiplayerGDK.dll",E,"talks to Microsoft/Xbox/PlayFab online services; needs official API access",100
+"PushNotificationsLongRunningTask.ProxyStub.dll",C,"COM/C++ ABI, WinRT or Chromium/UI stack; needs C/C++ compatibility work",100
+"RenoirCore.WindowsDesktop.dll",B,"no known direct Linux equivalent; candidate for Rust reconstruction",100
+"WebView2Loader.dll",C,"COM/C++ ABI, WinRT or Chromium/UI stack; needs C/C++ compatibility work",100
+"WERHandler.dll",C,"COM/C++ ABI, WinRT or Chromium/UI stack; needs C/C++ compatibility work",100
+"WinPixEventRuntime.dll",B,"no known direct Linux equivalent; candidate for Rust reconstruction",100
+"WinUIEdit.dll",C,"COM/C++ ABI, WinRT or Chromium/UI stack; needs C/C++ compatibility work",100
+"wuceffectsi.dll",C,"COM/C++ ABI, WinRT or Chromium/UI stack; needs C/C++ compatibility work",100
+"zlib1.dll",A,"bundled open-source runtime (MinGW/MSYS2); native Linux build exists",100

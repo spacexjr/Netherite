@@ -1,0 +1,16 @@
+{
+  "module": "MediaDecoders.WindowsDesktop.dll",
+  "imports": [
+    { "library": "KERNEL32.dll", "functions": 31, "delay_load": false },
+    { "library": "MSVCP140.dll", "functions": 1, "delay_load": false },
+    { "library": "VCRUNTIME140_1.dll", "functions": 1, "delay_load": false },
+    { "library": "VCRUNTIME140.dll", "functions": 11, "delay_load": false },
+    { "library": "api-ms-win-crt-stdio-l1-1-0.dll", "functions": 1, "delay_load": false },
+    { "library": "api-ms-win-crt-runtime-l1-1-0.dll", "functions": 12, "delay_load": false },
+    { "library": "api-ms-win-crt-string-l1-1-0.dll", "functions": 2, "delay_load": false },
+    { "library": "api-ms-win-crt-utility-l1-1-0.dll", "functions": 2, "delay_load": false },
+    { "library": "api-ms-win-crt-math-l1-1-0.dll", "functions": 11, "delay_load": false },
+    { "library": "api-ms-win-crt-heap-l1-1-0.dll", "functions": 1, "delay_load": false }
+  ],
+  "exports": 32
+}

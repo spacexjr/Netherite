@@ -1,0 +1,2 @@
+module: DwmSceneI.dll
+CreateDwmSceneRenderer @1 rva 0x1cbe0

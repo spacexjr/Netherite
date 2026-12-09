@@ -1,0 +1,12 @@
+module: libbrotlicommon.dll
+BrotliDefaultAllocFunc @1 rva 0x1380
+BrotliDefaultFreeFunc @2 rva 0x1390
+BrotliGetDictionary @3 rva 0x1360
+BrotliGetTransforms @4 rva 0x16f0
+BrotliSetDictionaryData @5 rva 0x1370
+BrotliSharedDictionaryAttach @6 rva 0x1400
+BrotliSharedDictionaryCreateInstance @7 rva 0x1440
+BrotliSharedDictionaryDestroyInstance @8 rva 0x13a0
+BrotliTransformDictionaryWord @9 rva 0x1700
+_kBrotliContextLookupTable @10 rva 0x4080
+_kBrotliPrefixCodeRanges @11 rva 0x4000

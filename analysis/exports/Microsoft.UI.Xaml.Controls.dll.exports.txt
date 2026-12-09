@@ -1,0 +1,6 @@
+module: Microsoft.UI.Xaml.Controls.dll
+DllGetActivationFactory @1 rva 0x55dc0
+DeinitializeMUXC @2 rva 0x4458f0
+DllCanUnloadNow @3 rva 0x445970
+DllMain @4 rva 0x125da0
+SendTelemetryOnSuspend @5 rva 0x266c10

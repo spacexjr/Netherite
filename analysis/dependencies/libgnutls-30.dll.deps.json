@@ -1,0 +1,25 @@
+{
+  "module": "libgnutls-30.dll",
+  "imports": [
+    { "library": "ADVAPI32.dll", "functions": 10, "delay_load": false },
+    { "library": "libbrotlidec.dll", "functions": 1, "delay_load": false },
+    { "library": "libbrotlienc.dll", "functions": 2, "delay_load": false },
+    { "library": "CRYPT32.dll", "functions": 9, "delay_load": false },
+    { "library": "libgmp-10.dll", "functions": 42, "delay_load": false },
+    { "library": "libhogweed-7.dll", "functions": 76, "delay_load": false },
+    { "library": "libidn2-0.dll", "functions": 4, "delay_load": false },
+    { "library": "libintl-8.dll", "functions": 5, "delay_load": false },
+    { "library": "KERNEL32.dll", "functions": 41, "delay_load": false },
+    { "library": "msvcrt.dll", "functions": 87, "delay_load": false },
+    { "library": "ncrypt.dll", "functions": 10, "delay_load": false },
+    { "library": "libnettle-9.dll", "functions": 205, "delay_load": false },
+    { "library": "libp11-kit-0.dll", "functions": 39, "delay_load": false },
+    { "library": "libwinpthread-1.dll", "functions": 1, "delay_load": false },
+    { "library": "libtasn1-6.dll", "functions": 24, "delay_load": false },
+    { "library": "libunistring-5.dll", "functions": 39, "delay_load": false },
+    { "library": "WS2_32.dll", "functions": 10, "delay_load": false },
+    { "library": "zlib1.dll", "functions": 3, "delay_load": false },
+    { "library": "libzstd.dll", "functions": 4, "delay_load": false }
+  ],
+  "exports": 1373
+}

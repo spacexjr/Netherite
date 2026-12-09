@@ -1,0 +1,16 @@
+module: WinPixEventRuntime.dll
+PIXBeginEventOnCommandList @1 rva 0x4190
+PIXBeginEventOnCommandQueue @2 rva 0x4270
+PIXEndEventOnCommandList @3 rva 0x4130
+PIXEndEventOnCommandQueue @4 rva 0x4160
+PIXSetMarkerOnCommandList @5 rva 0x4350
+PIXSetMarkerOnCommandQueue @6 rva 0x4430
+PIXBeginCapture2 @7 rva 0x1070
+PIXEndCapture @8 rva 0x1120
+PIXEventsReplaceBlock @9 rva 0x3cc0
+PIXGetCaptureState @10 rva 0x4120
+PIXGetThreadInfo @11 rva 0x2620
+PIXNotifyWakeFromFenceSignal @12 rva 0x3f50
+PIXRecordMemoryAllocationEvent @13 rva 0x3fc0
+PIXRecordMemoryFreeEvent @14 rva 0x4070
+PIXReportCounter @15 rva 0x3ea0

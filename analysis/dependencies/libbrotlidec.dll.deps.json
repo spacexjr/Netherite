@@ -1,0 +1,9 @@
+{
+  "module": "libbrotlidec.dll",
+  "imports": [
+    { "library": "KERNEL32.dll", "functions": 15, "delay_load": false },
+    { "library": "msvcrt.dll", "functions": 18, "delay_load": false },
+    { "library": "libbrotlicommon.dll", "functions": 8, "delay_load": false }
+  ],
+  "exports": 14
+}

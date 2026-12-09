@@ -1,0 +1,16 @@
+{
+  "module": "MallocRedirect.dll",
+  "imports": [
+    { "library": "KERNEL32.dll", "functions": 36, "delay_load": false },
+    { "library": "MSVCP140.dll", "functions": 1, "delay_load": false },
+    { "library": "ADVAPI32.dll", "functions": 3, "delay_load": false },
+    { "library": "VCRUNTIME140.dll", "functions": 7, "delay_load": false },
+    { "library": "VCRUNTIME140_1.dll", "functions": 1, "delay_load": false },
+    { "library": "api-ms-win-crt-stdio-l1-1-0.dll", "functions": 3, "delay_load": false },
+    { "library": "api-ms-win-crt-runtime-l1-1-0.dll", "functions": 11, "delay_load": false },
+    { "library": "api-ms-win-crt-environment-l1-1-0.dll", "functions": 2, "delay_load": false },
+    { "library": "api-ms-win-crt-convert-l1-1-0.dll", "functions": 1, "delay_load": false },
+    { "library": "api-ms-win-crt-string-l1-1-0.dll", "functions": 2, "delay_load": false }
+  ],
+  "exports": 19
+}

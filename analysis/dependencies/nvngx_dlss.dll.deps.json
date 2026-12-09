@@ -1,0 +1,10 @@
+{
+  "module": "nvngx_dlss.dll",
+  "imports": [
+    { "library": "VERSION.dll", "functions": 3, "delay_load": false },
+    { "library": "ADVAPI32.dll", "functions": 3, "delay_load": false },
+    { "library": "USER32.dll", "functions": 1, "delay_load": false },
+    { "library": "KERNEL32.dll", "functions": 114, "delay_load": false }
+  ],
+  "exports": 60
+}

@@ -1,0 +1,12 @@
+{
+  "module": "v8_zlib.dll",
+  "imports": [
+    { "library": "KERNEL32.dll", "functions": 18, "delay_load": false },
+    { "library": "VCRUNTIME140.dll", "functions": 7, "delay_load": false },
+    { "library": "api-ms-win-crt-stdio-l1-1-0.dll", "functions": 7, "delay_load": false },
+    { "library": "api-ms-win-crt-heap-l1-1-0.dll", "functions": 2, "delay_load": false },
+    { "library": "api-ms-win-crt-convert-l1-1-0.dll", "functions": 1, "delay_load": false },
+    { "library": "api-ms-win-crt-runtime-l1-1-0.dll", "functions": 14, "delay_load": false }
+  ],
+  "exports": 84
+}

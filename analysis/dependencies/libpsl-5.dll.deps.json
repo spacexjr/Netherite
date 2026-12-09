@@ -1,0 +1,12 @@
+{
+  "module": "libpsl-5.dll",
+  "imports": [
+    { "library": "libiconv-2.dll", "functions": 3, "delay_load": false },
+    { "library": "KERNEL32.dll", "functions": 19, "delay_load": false },
+    { "library": "msvcrt.dll", "functions": 38, "delay_load": false },
+    { "library": "libunistring-5.dll", "functions": 3, "delay_load": false },
+    { "library": "WS2_32.dll", "functions": 1, "delay_load": false },
+    { "library": "libidn2-0.dll", "functions": 1, "delay_load": false }
+  ],
+  "exports": 24
+}

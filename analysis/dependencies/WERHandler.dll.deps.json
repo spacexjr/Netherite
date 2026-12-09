@@ -1,0 +1,16 @@
+{
+  "module": "WERHandler.dll",
+  "imports": [
+    { "library": "KERNEL32.dll", "functions": 30, "delay_load": false },
+    { "library": "ADVAPI32.dll", "functions": 3, "delay_load": false },
+    { "library": "MSVCP140.dll", "functions": 23, "delay_load": false },
+    { "library": "VCRUNTIME140.dll", "functions": 10, "delay_load": false },
+    { "library": "api-ms-win-crt-locale-l1-1-0.dll", "functions": 1, "delay_load": false },
+    { "library": "api-ms-win-crt-stdio-l1-1-0.dll", "functions": 12, "delay_load": false },
+    { "library": "api-ms-win-crt-runtime-l1-1-0.dll", "functions": 11, "delay_load": false },
+    { "library": "api-ms-win-crt-filesystem-l1-1-0.dll", "functions": 2, "delay_load": false },
+    { "library": "api-ms-win-crt-heap-l1-1-0.dll", "functions": 4, "delay_load": false },
+    { "library": "api-ms-win-crt-string-l1-1-0.dll", "functions": 2, "delay_load": false }
+  ],
+  "exports": 4
+}
