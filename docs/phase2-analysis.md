@@ -83,14 +83,18 @@ O diretório de exceção x64 contém `RUNTIME_FUNCTION {BeginAddress, EndAddres
 
 Isso dá o mapa de funções necessário para análise direcionada posterior (por endereço), sem exigir a descoberta completa.
 
-## 6. Confirmação sobre o GDK estático
+## 6. GDK estático — confirmado
 
-Evidência atual (forte, ainda não definitiva):
+Evidência (detalhes em `analysis/reports/exe-gdk-decompilation.md` e ADR 0002):
 
 - O EXE **não importa** `XGameRuntime.dll`, `XTaskQueue`, `XUser` ou `XStore`.
-- Tokens GDK existem no EXE: `XGameRuntime` (3), `XTaskQueue` (5), `XUser` (42), `XStore` (9), `Xbl` (322), `Xal` (44), `GameInput` (10).
-- Os exports GDK reais aparecem em `Microsoft.Xbox.Services.C.Thunks.dll` (`Xbl*`), não no EXE.
-- Conclusão provisória: parte do runtime GDK/Xbox está **linkada estaticamente** no EXE ou atrás de thunks; a estratégia de "substituir DLL" não cobre tudo. Confirmar por descompilação direcionada antes de implementar `gdk-runtime`.
+- Descompilação de `0x1454de630` mostra submit de callback e a construção/lançamento de `Failed to submit callback to XTaskQueue!`.
+- `0x140079f20`, `0x14007a0a0` e `0x14007a220` tratam erro/duplicacão de `XUserHandle` dentro do binário.
+- Símbolos MSVC mangled no `.data` incluem `XalApiWrapper@Social`, `XblApiWrapper@Social`, `XTaskQueueObject`, `XUser`, `XUserLocalId`, `XalGsdkArgs`, `XalRegistrationToken`.
+
+Conclusão: **o runtime GDK/Xbox está compilado dentro do EXE**. Substituir DLL não cobre `XTaskQueue`/`XUser`; a estratégia é substituir o símbolo interno (endereço→assinatura) — ver `docs/adr/0002-gdk-static-vs-dll.md`.
+
+Pendente: resolver o entry point `0x140eea6340` e o caminho de `XGameRuntimeInitialize` (3 strings, 0 xrefs diretas).
 
 ## 7. Próximos passos
 

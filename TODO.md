@@ -20,7 +20,7 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 
 **Concluído:** análise completa do `Minecraft.Windows.exe` via REA/Ghidra (heap 8G, 19 analisadores caros desabilitados, ~20 min): **1.051.502 procedimentos**, **95.365 strings**, 10 segmentos em `analysis/reports/exe-overview.json`. Detalhes em `docs/phase2-analysis.md` §4.1.
 
-**Pausado:** o levantamento de xrefs GDK no EXE foi interrompido a pedido. Já confirmado por strings/RTTI (`analysis/reports/gdk-surface.md`); falta rodar a passada única `scripts/ghidra/ExportGdkSurface.java` para gerar `analysis/reports/exe-gdk-surface.tsv` (funções que referenciam os símbolos). Medido: `rea search --snapshot` reimporta o EXE a cada consulta (~20 min), então a via correta é a passada única com Ghidra headless (`DisableAnalyzers.java` + `ExportGdkSurface.java`).
+**Concluído (xrefs):** passada única gerou `analysis/reports/exe-gdk-surface.tsv` — 374 linhas, 26 refs diretas, 19 funções. `Failed to submit callback to XTaskQueue!` é referenciada por código em `0x1454de630`. Próximo: descompilar as funções candidatas e seguir vftables/RTTI (as strings `Xbl`/`Xal` são type descriptors, sem ref direta).
 
 **Alvo intocado:** 12.952 arquivos, hash em `analysis/hashes/sha256-tree-20261209T150513Z.txt`.
 
@@ -57,8 +57,10 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
   - [x] Listar e classificar nomes de analisadores (`scripts/ghidra/ListAnalyzers.java`)
   - [x] Rodar com 8G + 19 analisadores desabilitados (~20 min, sem OOM)
 - [ ] Analisar entry point (`0xeea6340`) e callbacks TLS por descompilação direcionada
-- [ ] Localizar xrefs para tokens `XGameRuntime`, `XTaskQueue`, `XUser`, `XStore`, `Xbl`, `Xal`
-- [ ] Confirmar definitivamente se GDK está estático no EXE (hoje: provável)
+- [x] Localizar xrefs para tokens `XGameRuntime`, `XTaskQueue`, `XUser`, `XStore`, `Xbl`, `Xal` (`analysis/reports/exe-gdk-surface.tsv`)
+- [x] Descompilar as 19 funções com refs diretas + callbacks TLS (`analysis/reports/exe-gdk-decompilation.md`)
+- [ ] Resolver o entry point `0x140eea6340` e o bootstrap GDK (`XGameRuntimeInitialize`)
+- [x] Confirmar GDK estático no EXE: **confirmado** por descompilação (`0x1454de630`, `0x14007*`); ver ADR 0002
 - [ ] Determinar quem inicializa o jogo (main/WinMain, bootstrap UWP/GDK)
 - [ ] Mapear uso real de `GameInput`, `D3D11/D3D12`, `DXGI`, `fmod`
 - [ ] Extrair estruturas RTTI: `XUser`, `XTaskQueueObject`, `XStoreContext`, `XAsyncBlock`
@@ -77,7 +79,7 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 
 - [ ] Relatório individual revisado para cada DLL de categoria D/E
 - [ ] `analysis/structures/` preenchido para as structs confirmadas
-- [ ] `docs/adr/0002-gdk-static-vs-dll.md` após confirmação
+- [x] `docs/adr/0002-gdk-static-vs-dll.md`
 
 ---
 
