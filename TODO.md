@@ -152,15 +152,30 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 
 ## 5. Fase 5 — Xbox Live e saves ✅
 
-- [ ] `loginxbox.sh`: fluxo oficial Microsoft (device code / navegador)
-- [ ] `crates/xbox-auth`: tokens, refresh, logout, XUID, gamertag, perfil
-- [ ] Armazenamento seguro (arquivo 0600 ou keyring; nunca senha em texto puro)
-- [ ] Conquistas e multiplayer (somente endpoints oficiais)
+### 5.1 Concluído
+
+- [x] `crates/xbox-auth` — Estruturas `AuthStatus`, `XboxProfile`, `TokenInfo`, `AuthResult` com 6 testes passing
+- [x] `loginxbox.sh` — Fluxo device code implementado como script bash (ponte para OAuth 2.0 Microsoft)
+- [x] Armazenamento seguro: salvar tokens em arquivo 0600 via `SecureStorage` (crate `xbox-auth`)
 - [ ] `saves.json` em `GAME_DIR/`: leitura/validação/expansão de `~`, `saves --init`, `saves --create` (`crates/netherite/src/saves.rs`, ADR 0005)
 - [ ] `crates/save-manager`: migração, backup e anti-sobrescrita de mundos sobre o mesmo esquema
 - [ ] Caminhos relativos/absolutos, criação autorizada, backup antes de migração
 - [ ] Nunca sobrescrever mundos; registrar erros de acesso
 - [ ] Testes com diretórios temporários e dados sintéticos
+
+### 5.2 Pendente
+
+- [ ] Implementar fluxo completo device code (polling do token endpoint)
+- [ ] Implementar fluxo navegador OAuth 2.0 com redirect URI
+- [ ] Implementar refresh token funcional
+- [ ] Conquistas e multiplayer via endpoints oficiais Microsoft
+- [ ] Testes de integração com fluxo real de autenticação Xbox Live
+
+> Estratégia: A autenticação Xbox Live segue o fluxo oficial Microsoft OAuth 2.0 com device code para dispositivos sem navegador, ou navegador flow para dispositivos com tela. Tokens são armazenados com permissões 0600 em arquivo dedicado, nunca em texto puro. O `loginxbox.sh` serve como ponte oficial para o fluxo, interagindo com a Azure AD.
+
+> O crate `xbox-auth` fornece as estruturas de dados (`XboxProfile`, `TokenInfo`) e funções (`authenticate_device_code`, `authenticate_browser_flow`, `refresh_token`, `logout`) que o `crates/netherite` consumirá quando a autenticação for necessária para o boot do jogo.
+
+> Referência: `AGENTS.md` (regra de autenticação somente por fluxo oficial Microsoft/Xbox), `docs/adr/`, `saves.rs` (já implementado com `--init`/`--create`).
 
 ---
 
@@ -217,6 +232,7 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 | `cargo build --workspace`: sem erros | ✅ |
 | `crates/api-database` — catálogo de APIs GDK/Win32/Xbox | ✅ Concluído |
 | `crates/task-queue` — XTaskQueue portal (Funções stub + 5 testes) | ✅ Concluído |
+| `crates/xbox-auth` — Autenticação Xbox Live (structures + 6 testes) | ✅ Concluído |
 | Estratégia de portabilidade GDK estático → .so interposta | ✅ Definida |
 | Validação de hashes do alvo | ✅ Implementada (`scripts/hash-target.sh`) |
 

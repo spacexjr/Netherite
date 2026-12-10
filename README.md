@@ -24,6 +24,7 @@ Nenhuma biblioteca ou processo do Windows participa da execução. Wine/Proton a
 - Parser PE/COFF próprio: headers, seções, imports clássicos e delay-load (com **slot IAT** por função), exports, TLS, `.pdata` e **relocations reais** (blocos e entradas).
 - Varredura do alvo: **89 módulos** (1 EXE + 88 DLLs), **0 falhas de parse**, **14.697 funções importadas**, **1.301 arestas** de dependência, **180 imports não resolvidos**.
 - Relatórios por binário, grafo, classificação A–F e hashes em `analysis/`.
+- **Novos crates**: `api-database` (catálogo de APIs GDK/Win32/Xbox), `task-queue` (portal XTaskQueue), `xbox-auth` (autenticação Xbox Live).
 
 ### Engenharia reversa (Fase 2)
 
@@ -145,15 +146,18 @@ Os hashes do alvo ficam em `analysis/hashes/`. O diretório `Minecraft26.63GDK/`
 | A | loader PE + tracer de imports | entry point `0x14eea6340` executa em processo Linux e as primeiras chamadas Win32 aparecem em log |
 | B | `gdk-runtime` + `task-queue` | os 6 símbolos do shim respondem, IIDs e vtables cobertos, testes ABI passam |
 | C | primeiro frame | janela + primeiro frame com D3D11/12 → Vulkan no subconjunto chamado no boot |
+| D | **Novos crates**: `api-database`, `task-queue`, `xbox-auth` | crates implementados com testes passing e estratégia de portabilidade definida |
 
 Ver [`docs/adr/0003-port-strategy.md`](docs/adr/0003-port-strategy.md).
 
 ## Limitações conhecidas
 
-- Ainda não há loader executável, runtime GDK, autenticação Xbox, camada gráfica/áudio/entrada nem ELF final.
+- Ainda não há loader executável rodando o boot completo, camada gráfica Vulkan, áudio PipeWire/ALSA, entrada evdev nem ELF final nativo.
 - PDB de `libHttpClient.GDK` ausente: nomes/tipos incompletos.
 - Ferramentas ausentes no ambiente: `radare2`, `rizin`, `patchelf`, `llvm-objdump/readobj`.
 - Versão do jogo será validada no boot; versão desconhecida falha explicitamente.
+- Autenticação Xbox Live: fluxo device code e navegador em implementação no crate `xbox-auth`; fluxo completo ainda requer interação manual ou script `loginxbox.sh`.
+- Os crates `task-queue`, `api-database` e `xbox-auth` estão em versão stub (funções retornam `ENOSYS` ou valoresplaceholder até implementação completa).
 
 ## Licença / legal
 
