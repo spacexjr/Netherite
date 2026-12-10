@@ -163,9 +163,9 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 - [ ] Nunca sobrescrever mundos; registrar erros de acesso
 - [ ] Testes com diretórios temporários e dados sintéticos
 
-### 5.2 Pendente
+### 5.2 Em andamento
 
-- [ ] Implementar fluxo completo device code (polling do token endpoint)
+- [x] Implementar fluxo device code com polling simulado no crate `xbox-auth`
 - [ ] Implementar fluxo navegador OAuth 2.0 com redirect URI
 - [ ] Implementar refresh token funcional
 - [ ] Conquistas e multiplayer via endpoints oficiais Microsoft
