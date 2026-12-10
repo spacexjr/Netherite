@@ -170,5 +170,196 @@ pub fn gdk_runtime_query_iids() -> Result<&'static [IIDStats], String> {
     Ok(iid_stats())
 }
 
+
+
+
+/// XUser API functions for Xbox User profile and handle management.
+/// These functions are called via the XGameRuntime dispatcher with IID_XUser.
+
+/// Retrieve user handle from XAsyncBlock.
+/// Used when the EXE needs to get the XUserHandle associated with an async block.
+///
+/// # Parâmetros
+/// * `output` - Ponteiro onde o XUserHandle será escrito
+///
+/// # Retorna
+/// * `Ok(())` se o handle foi recuperado com sucesso
+/// * `Err(io::Error)` se o IID não for reconhecido ou falhar
+pub fn XUserGetHandle(output: *mut std::ffi::c_void) -> Result<(), std::io::Error> {
+    // Stub: explicit failure with message, never S_OK falsely
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "Função XUserGetHandle não implementada. Portabilidade pendente da Fase 5/6.".to_string(),
+    ))
+}
+
+/// Retrieve user age group.
+/// Gets the age group of the Xbox user.
+///
+/// # Parâmetros
+/// * `output` - Ponteiro para onde a idade group será escrita (XalAgeGroup enum)
+///
+/// # Retorna
+/// * `Ok(())` se a idade group foi recuperada com sucesso
+/// * `Err(io::Error)` se a API não estiver implementada
+pub fn XUserGetAgeGroup(output: *mut std::ffi::c_uint) -> Result<(), std::io::Error> {
+    // Stub: explicit failure
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "Função XUserGetAgeGroup não implementada. Portabilidade pendente da Fase 5/6.".to_string(),
+    ))
+}
+
+/// Retrieve user gamertag size.
+/// Gets the size of the gamertag string for the Xbox user.
+///
+/// # Parâmetros
+/// * `output` - Ponteiro para onde o tamanho será escrito
+///
+/// # Retorna
+/// * `Ok(())` se o tamanho foi recuperado com sucesso
+/// * `Err(io::Error)` se a API não estiver implementada
+pub fn XUserGetGamertagSize(output: *mut u32) -> Result<(), std::io::Error> {
+    // Stub: explicit failure
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "Função XUserGetGamertagSize não implementada. Portabilidade pendente da Fase 5/6.".to_string(),
+    ))
+}
+
+/// Sign out the current Xbox user.
+/// Ends the current user session.
+///
+/// # Retorna
+/// * `Ok(())` se o logout foi bem-sucedido
+/// * `Err(io::Error)` se falhar
+pub fn XUserSignOut() -> Result<(), std::io::Error> {
+    // Stub: explicit failure
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "Função XUserSignOut não implementada. Portabilidade pendente da Fase 5/6.".to_string(),
+    ))
+}
+
+/// Get the current Xbox user's gamertag.
+/// Retrieves the gamertag string for the signed-in user.
+///
+/// # Parâmetros
+/// * `output` - Ponteiro para onde a string do gamertag será escrita
+///
+/// # Retorna
+/// * `Ok(())` se o gamertag foi recuperado com sucesso
+/// * `Err(io::Error)` se a API não estiver implementada
+pub fn XUserGetGamertag(output: *mut std::ffi::c_char) -> Result<(), std::io::Error> {
+    // Stub: explicit failure
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "Função XUserGetGamertag não implementada. Portabilidade pendente da Fase 5/6.".to_string(),
+    ))
+}
+
+/// Duplicate a XUserHandle.
+/// Creates a duplicate handle to the same Xbox user.
+///
+/// # Parâmetros
+/// * `output` - Ponteiro para onde o novo handle será escrito
+///
+/// # Retorna
+/// * `Ok(())` se o handle foi duplicado com sucesso
+/// * `Err(io::Error)` se falhar
+pub fn XUserDuplicateHandle(output: *mut std::ffi::c_void) -> Result<(), std::io::Error> {
+    // Stub: explicit failure
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "Função XUserDuplicateHandle não implementada. Portabilidade pendente da Fase 5/6.".to_string(),
+    ))
+}
+
+/// Close a XUserHandle.
+/// Releases resources associated with a Xbox user handle.
+///
+/// # Parâmetros
+/// * `handle` - O handle a ser fechado
+///
+/// # Retorna
+/// * `Ok(())` se o handle foi fechado com sucesso
+/// * `Err(io::Error)` se falhar
+pub fn XUserCloseHandle(handle: std::ffi::c_void) -> Result<(), std::io::Error> {
+    // Stub: explicit failure
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "Função XUserCloseHandle não implementada. Portabilidade pendente da Fase 5/6.".to_string(),
+    ))
+}
+
+/// XStore API functions for Xbox Store management.
+/// These functions are called via the XGameRuntime dispatcher with IID_XStore.
+
+/// Initialize the Xbox Store context.
+/// Called once during startup to initialize the store.
+///
+/// # Parâmetros
+/// * `output` - Ponteiro para onde o XStoreContextHandle será escrito
+///
+/// # Retorna
+/// * `Ok(())` se a inicialização foi bem-sucedida
+/// * `Err(io::Error)` se falhar
+pub fn XStoreInitialize(output: *mut std::ffi::c_void) -> Result<(), std::io::Error> {
+    // Stub: explicit failure
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "Função XStoreInitialize não implementada. Portabilidade pendente da Fase 5/6.".to_string(),
+    ))
+}
+
+/// Get the access token for the store.
+/// Gets the access token for the Xbox Store.
+///
+/// # Parâmetros
+/// * `output` - Ponteiro onde o token será escrito
+///
+/// # Retorna
+/// * `Ok(())` se o token foi recuperado com sucesso
+/// * `Err(io::Error)` se a API não estiver implementada
+pub fn XStoreGetAccessToken(output: *mut std::ffi::c_char) -> Result<(), std::io::Error> {
+    // Stub: explicit failure
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "Função XStoreGetAccessToken não implementada. Portabilidade pendente da Fase 5/6.".to_string(),
+    ))
+}
+
+/// Get the license state for an item.
+/// Gets the license state for a specific item in the store.
+///
+/// # Parâmetros
+/// * `output` - Ponteiro onde o estado será escrito
+///
+/// # Retorna
+/// * `Ok(())` se o estado foi recuperado com sucesso
+/// * `Err(io::Error)` se a API não estiver implementada
+pub fn XStoreGetLicenseState(output: *mut std::ffi::c_char) -> Result<(), std::io::Error> {
+    // Stub: explicit failure
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "Função XStoreGetLicenseState não implementada. Portabilidade pendente da Fase 5/6.".to_string(),
+    ))
+}
+
+/// finalize the Xbox Store context.
+/// Called once during shutdown to finalize the store.
+///
+/// # Retorna
+/// * `Ok(())` se a finalização foi bem-sucedida
+/// * `Err(io::Error)` se falhar
+pub fn XStoreFinalize() -> Result<(), std::io::Error> {
+    // Stub: explicit failure
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "Função XStoreFinalize não implementada. Portabilidade pendente da Fase 5/6.".to_string(),
+    ))
+}
+
+
 // Default implementation placeholder - indicates API portability not yet complete
 

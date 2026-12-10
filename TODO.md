@@ -134,9 +134,9 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 - [x] `crates/gdk-runtime` — `XGameRuntimeInitialize`/`Uninitialize` implementados como funções stub; retorno `Ok(())` para não quebrar o boot; falha explícita (`ENOSYS`) se API não implementada
 - [x] `crates/gdk-runtime` — Estrutura de 13 IIDs consolidada com `iid_stats()`, `IIDStats` e `XGetIIDStats()`
 - [x] `crates/api-database` — Catálogo de APIs GDK/Win32/Xbox com `ApiStatus`, `DllClass`, `ApiEntry`, `ApiDatabase` — 3 testes passing
-- [ ] `crates/gdk-runtime` — `XUser*` (apenas funções realmente chamadas — 13 IIDs já mapeadas via `scripts/xbl-thunks.py`)
-- [ ] `crates/gdk-runtime` — `XStore*` (se confirmado uso — ainda não encontrado no EXE; 0 ocorrências diretas)
-- [ ] `crates/gdk-runtime` — `XGameSave*` (0 ocorrências no EXE; confirmado ausente)
+- [x] `crates/gdk-runtime` — `XUser*` (funções stub implementadas — 13 IIDs mapeadas via `scripts/xbl-thunks.py`; retorno ENOSYS explícito)
+- [ ] `crates/gdk-runtime` — `XStore*` (se confirmado uso — ainda não encontrado no EXE; 0 ocorrências diretas; superfície GDK presente mas sem chamadas críticas no boot)
+- [ ] `crates/gdk-runtime` — `XGameSave*` (0 ocorrências no EXE; confirmado ausente; funcionalidade coberta pelo crate `netherite/src/saves.rs`)
 
 ### 4.2 Em andamento
 
