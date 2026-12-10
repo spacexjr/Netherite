@@ -33,9 +33,9 @@ Nenhuma análise do EXE foi concluída nesta fase (ver §4).
 - `analysis_profile`: provider `ghidra 12.1.4`, `compiler_spec clangwindows`, análise padrão completa.
 - Limitação registrada pelo REA: PDB `libHttpClient.GDK.pdb` (GUID `30f15ff5-…`) não está disponível; nomes/tipos podem faltar. Não foi possível admitir PDB externo.
 
-## 4. EXE — bloqueio medido
+## 4. EXE — análise completa (concluída)
 
-Tentativa via REA (`open_binary` + `binary_overview`) no EXE de 323 MB:
+Tentativa inicial via REA (`open_binary` + `binary_overview`) no EXE de 323 MB:
 
 ```
 provider_timeout: Ghidra did not finish importing and analyzing the target
@@ -43,9 +43,34 @@ within its 330000 ms startup deadline (REA_GHIDRA_STARTUP_TIMEOUT_MS).
 configured_jvm_max_heap: 2G
 ```
 
-Remediação sugerida pelo próprio REA: aumentar `REA_GHIDRA_STARTUP_TIMEOUT_MS` no ambiente que inicia o servidor MCP e/ou reduzir analisadores com `REA_GHIDRA_DISABLED_ANALYZERS`. O servidor MCP já estava em execução; alterar essas variáveis exige reiniciá-lo (fora do escopo desta sessão).
+Remediação sugerida pelo próprio REA: aumentar `REA_GHIDRA_STARTUP_TIMEOUT_MS` no ambiente que inicia o servidor MCP e/ou reduzir analisadores com `REA_GHIDRA_DISABLED_ANALYZERS`.
 
-Análise completa do EXE com Ghidra headless também não foi executada: com 2 GB de heap o provider já não conclui; o binário tem ~250 MB de `.text` e **991.818 funções** só na tabela de exceção, o que torna a análise completa cara em tempo/RAM (máquina com 14 GB, ~7 GB disponíveis). Não foi declarado sucesso onde não houve.
+### 4.1 Terceira tentativa (medida) — sucesso
+
+- Variáveis aplicadas em `~/.config/opencode/opencode.jsonc` e herdadas pelo MCP (confirmado em `/proc/<pid>/environ`): `REA_GHIDRA_STARTUP_TIMEOUT_MS=3600000`, `GHIDRA_HEADLESS_MAXMEM=8G`.
+- 2ª tentativa: 60 min, análise padrão, `provider_timeout` novamente; RSS estabilizou em ~3,1 GB (sem OOM).
+- 3ª tentativa (seletiva): 19 analisadores caros desabilitados, deadline de 2 h, heap 8G, `TMPDIR` no disco do projeto. **Concluída com sucesso** em ~20 min; pico de RSS ~6 GB; projeto temporário 4,3 GB (removido pelo REA ao final).
+- Evidência: `analysis/reports/exe-overview.json` (`evidence_id ev_09fa7e20…`, authority `shipped-artifact`, confidence `derived`).
+
+Resultado medido (`normalized_result`):
+
+| métrica | valor |
+|---|---:|
+| procedimentos | **1.051.502** |
+| strings definidas | **95.365** |
+| segmentos | 10 |
+
+Segmentos: `Headers`, `.text` (250.375.168 B), `.rdata` (54.793.216 B), `.data` (9.259.880 B), `.pdata` (11.901.952 B), `.tls`, `.xbld`, `.rsrc`, `.reloc`, `tdb`.
+
+Os 1.051.502 procedimentos do Ghidra incluem os 991.818 do `.pdata` mais entradas, thunks e imports — coerente, sem contradição com o fallback determinístico.
+
+### 4.2 Analisadores disponíveis (medido)
+
+`scripts/ghidra/ListAnalyzers.java` dumpa as opções de análise e classifica o que é analisador registrado (`AutoAnalysisManager#getAnalyzer`) versus grupo só de opções. Nomes aceitos por `REA_GHIDRA_DISABLED_ANALYZERS` incluem:
+
+`Aggressive Instruction Finder`, `Apply Data Archives`, `Call Convention ID`, `Create Address Tables`, `Data Reference`, `Decompiler Parameter ID`, `Decompiler Switch Analysis`, `Demangler Microsoft`, `Embedded Media`, `Function ID`, `Function Start Search` (válido em DLLs; **rejeitado no EXE**), `Non-Returning Functions - Discovered`, `Scalar Operand References`, `Shared Return Calls`, `Stack`, `Subroutine References`, `Windows x86 PE RTTI Analyzer`, `WindowsPE x86 Propagate External Parameters`, `WindowsResourceReference`, `x86 Constant Reference Analyzer`.
+
+Desabilitados na execução bem-sucedida (19): todos os acima exceto `Function Start Search`, mantendo `ASCII Strings`, `Windows x86 PE Exception Handling` (cria as funções a partir do `.pdata`), `Reference`, `External Entry References`, `Disassemble Entry Points`, `Call-Fixup Installer`, `Non-Returning Functions - Known` e `Condense Filler Bytes`.
 
 ## 5. Fallback determinístico: `.pdata`
 
@@ -69,7 +94,9 @@ Evidência atual (forte, ainda não definitiva):
 
 ## 7. Próximos passos
 
-1. Reiniciar o servidor REA com `REA_GHIDRA_STARTUP_TIMEOUT_MS` maior e/ou analisadores desabilitados e confirmar análise do EXE.
-2. Análise direcionada por endereço usando `.pdata` (TLS callbacks, entry point, funções que referenciam os tokens GDK).
-3. Exportar estruturas RTTI (`XUser`, `XTaskQueueObject`, `XStoreContext`) e comparar com headers oficiais do GDK.
-4. Só então iniciar `crates/gdk-runtime` e `crates/task-queue`.
+1. ~~Reiniciar o REA com timeout/heap maiores e analisadores desabilitados~~ — feito; análise concluída (§4.1).
+2. Análise direcionada por endereço usando `.pdata` (TLS callbacks `0xe94b890`/`0xe943700`, entry point `0xeea6340`) e `rea function` para descompilar funções específicas.
+   Medido: `rea search --snapshot` **não** evita a reimportação — cada consulta reanalisa o EXE (~20 min). Por isso o levantamento de strings/xrefs passou a ser feito em uma única passada com `scripts/ghidra/ExportGdkSurface.java` (pré-script `DisableAnalyzers.java` + export TSV).
+3. Localizar as strings GDK (`XGameRuntime`, `XTaskQueue`, `XUser`, `XStore`, `Xbl`, `Xal`, `GameInput`) com `rea search --kind strings` e verificar xrefs.
+4. Exportar estruturas RTTI (`XUser`, `XTaskQueueObject`, `XStoreContext`) e comparar com headers oficiais do GDK.
+5. Só então iniciar `crates/gdk-runtime` e `crates/task-queue`.

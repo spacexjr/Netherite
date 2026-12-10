@@ -18,7 +18,9 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 - [ ] Fase 6 — ELF nativo
 - [ ] Fase 7 — Validação final
 
-**Em execução:** análise completa do `Minecraft.Windows.exe` pelo REA/Ghidra (heap 8G, timeout 1h, saída em `analysis/reports/exe-overview.json`, log em `tmp/rea-exe.log`).
+**Concluído:** análise completa do `Minecraft.Windows.exe` via REA/Ghidra (heap 8G, 19 analisadores caros desabilitados, ~20 min): **1.051.502 procedimentos**, **95.365 strings**, 10 segmentos em `analysis/reports/exe-overview.json`. Detalhes em `docs/phase2-analysis.md` §4.1.
+
+**Pausado:** o levantamento de xrefs GDK no EXE foi interrompido a pedido. Já confirmado por strings/RTTI (`analysis/reports/gdk-surface.md`); falta rodar a passada única `scripts/ghidra/ExportGdkSurface.java` para gerar `analysis/reports/exe-gdk-surface.tsv` (funções que referenciam os símbolos). Medido: `rea search --snapshot` reimporta o EXE a cada consulta (~20 min), então a via correta é a passada única com Ghidra headless (`DisableAnalyzers.java` + `ExportGdkSurface.java`).
 
 **Alvo intocado:** 12.952 arquivos, hash em `analysis/hashes/sha256-tree-20261209T150513Z.txt`.
 
@@ -51,8 +53,9 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 
 ### 2.2 Pendente — EXE
 
-- [ ] Concluir `binary_overview` do EXE via REA (em execução)
-  - Evidência esperada: contagem de procedimentos/strings/segmentos em `analysis/reports/exe-overview.json`
+- [x] Concluir `binary_overview` do EXE via REA: **1.051.502 procedimentos**, **95.365 strings**, 10 segmentos (`analysis/reports/exe-overview.json`)
+  - [x] Listar e classificar nomes de analisadores (`scripts/ghidra/ListAnalyzers.java`)
+  - [x] Rodar com 8G + 19 analisadores desabilitados (~20 min, sem OOM)
 - [ ] Analisar entry point (`0xeea6340`) e callbacks TLS por descompilação direcionada
 - [ ] Localizar xrefs para tokens `XGameRuntime`, `XTaskQueue`, `XUser`, `XStore`, `Xbl`, `Xal`
 - [ ] Confirmar definitivamente se GDK está estático no EXE (hoje: provável)

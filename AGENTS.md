@@ -321,7 +321,7 @@ Enquanto os crates não existem, os comandos acima são o **alvo contratual**; i
 | `llvm-objdump` / `llvm-readobj` | ausentes | `objdump`/`readelf` ou parser próprio |
 | `objdump -p` no EXE grande | não lista imports | parser PE próprio (já funcional) |
 | GDK estático no EXE (hipótese) | confirmado como provável | Ghidra/REA direcionado antes de implementar `gdk-runtime` |
-| Ghidra no EXE completo | timeout de 330 s / heap 2G via REA | reiniciar REA com heap/timeout maiores; usar `.pdata` para alvos |
+| Ghidra no EXE completo | resolvido: 8G + 19 analisadores desabilitados → 1.051.502 procedimentos em ~20 min | manter `REA_GHIDRA_DISABLED_ANALYZERS`; usar `--snapshot` para consultas seguintes |
 | PDB `libHttpClient.GDK.pdb` | ausente | seguir com nomes recuperados; documentar tipos ausentes |
 | `.xbld` (empacotamento Xbox) | a investigar | análise de seção e inicialização |
 
