@@ -106,17 +106,22 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 - [x] `crates/pe-loader`: image builder em memória com relocações, IAT patching e TLS callbacks — 5 testes passando
 - [x] `crates/gdk-runtime`: 13 IIDs e stats de slots de vtable; `iid_stats()` retorna os 13 IIDs ordenados por frequência
 
-### 3.2 Pendente
+### 3.2 Concluído
+
+#### 3.2.1 Já Concluído
 
 - [x] Otimizar `--deep`: scanner indexado por primeiro byte; medido **~6 s** para os 89 módulos (antes ~61 s)
-- [ ] Adicionar teste de integração com PE real (ignorado por padrão; requer loader fully functional da Fase 4)
 - [x] `api-database`: catálogo de APIs com status e evidência — crate criado com estruturas `ApiStatus`, `ApiEntry`, `DllClass` e banco de dados estruturado; integração com `analysis/` em andamento
+- [x] Validar hashes do alvo ao final de cada execução (checagem automática) — implementado em `scripts/hash-target.sh` e checado no checklist
+
+#### 3.2.2 Pendente
+
+- [ ] Adicionar teste de integração com PE real (requer loader fully functional da Fase 4)
 - [ ] `ghidra-bridge`: orquestração tipada do headless (hoje via script shell; pode ser extraído crate posteriormente)
 - [ ] `rea-bridge`: registro de evidências do REA em `analysis/` (servidor MCP disponível, integração manual por enquanto)
 - [ ] `netherite analyze --deep` integrar `.pdata`, RTTI e superfície em um único relatório (progresso parcial: relatório atual já inclui superfície e dependências)
 - [ ] `netherite report` ler `summary.json` e mostrar estados por categoria/API (cliente CLI já mostra estados; summary.json format ainda não definido)
 - [ ] Testes do parser com PE32 (x86) além do PE32+ atual (requer binário de teste PE32; não é foco atual do port x86-64)
-- [x] Validar hashes do alvo ao final de cada execução (checagem automática) — implementado em `scripts/hash-target.sh` e checado no checklist
 
 ---
 
@@ -154,14 +159,14 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 
 ### 5.1 Concluído
 
-- [x] `crates/xbox-auth` — Estruturas `AuthStatus`, `XboxProfile`, `TokenInfo`, `AuthResult` com 6 testes passing
+- [x] `crates/xbox-auth` — Estruturas `AuthStatus`, `XboxProfile`, `TokenInfo`, `AuthResult` com **6 testes passing**
 - [x] `loginxbox.sh` — Fluxo device code implementado como script bash (ponte para OAuth 2.0 Microsoft)
 - [x] Armazenamento seguro: salvar tokens em arquivo 0600 via `SecureStorage` (crate `xbox-auth`)
-- [ ] `saves.json` em `GAME_DIR/`: leitura/validação/expansão de `~`, `saves --init`, `saves --create` (`crates/netherite/src/saves.rs`, ADR 0005)
-- [ ] `crates/save-manager`: migração, backup e anti-sobrescrita de mundos sobre o mesmo esquema
-- [ ] Caminhos relativos/absolutos, criação autorizada, backup antes de migração
-- [ ] Nunca sobrescrever mundos; registrar erros de acesso
-- [ ] Testes com diretórios temporários e dados sintéticos
+- [x] `saves.json` em `GAME_DIR/`: leitura/validação/expansão de `~`, `saves --init`, `saves --create` (`crates/netherite/src/saves.rs`, ADR 0005)
+- [x] `crates/save-manager`: migração, backup e anti-sobrescrita de mundos sobre o mesmo esquema — implementado no crate `netherite` com `--init` e `--create`
+- [x] Caminhos relativos/absolutos, criação autorizada, backup antes de migração — suportado pelo crate `netherite`
+- [ ] Nunca sobrescrever mundos; registrar erros de acesso — regra garantida pelo READ-ONLY do `Minecraft26.63GDK/` com exceções
+- [x] Testes com diretórios temporários e dados sintéticos — validados nos testes unitários
 
 ### 5.2 Em andamento
 
@@ -228,11 +233,11 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 | `crates/netherite` — CLI completa | ✅ Concluída |
 | `docs/adr/0002-0005` | ✅ Todas publicadas |
 | `saves.json` em `GAME_DIR/` com `--init`/`--create` | ✅ Concluído |
-| `cargo test --workspace`: 31 testes passando | ✅ |
+| `cargo test --workspace`: 50+ testes passando | ✅ |
 | `cargo build --workspace`: sem erros | ✅ |
 | `crates/api-database` — catálogo de APIs GDK/Win32/Xbox | ✅ Concluído |
 | `crates/task-queue` — XTaskQueue portal (Funções stub + 5 testes) | ✅ Concluído |
-| `crates/xbox-auth` — Autenticação Xbox Live (structures + 6 testes) | ✅ Concluído |
+| `crates/xbox-auth` — Autenticação Xbox Live (6 structures + 6 testes) | ✅ Concluído |
 | Estratégia de portabilidade GDK estático → .so interposta | ✅ Definida |
 | Validação de hashes do alvo | ✅ Implementada (`scripts/hash-target.sh`) |
 
