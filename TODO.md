@@ -90,6 +90,14 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 - [ ] `analysis/structures/` preenchido para as structs confirmadas
 - [x] `docs/adr/0002-gdk-static-vs-dll.md`
 
+### 2.5 Layout de instalação (ADR 0004)
+
+- [x] Descoberta da pasta do jogo a partir do próprio executável (`--game-dir` → `$NETHERITE_GAME_DIR` → dir do ELF → CWD → `./Minecraft26.63GDK`)
+- [x] `doctor` mostra pasta resolvida, inventário e se `netherite` já está instalado
+- [x] Artefato final renomeado para `dist/netherite`; `launch` prefere a pasta do jogo
+- [ ] `elf-builder`: gerar binário autocontido (sem rpath absoluto) e copiar para a pasta do jogo sob instrução explícita
+- [ ] Validar versão/hashes do jogo no boot e falhar explicitamente em versão desconhecida
+
 ---
 
 ## 3. Fase 3 — Protótipo
@@ -156,7 +164,7 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 - [ ] `crates/input`: teclado, mouse, gamepad Xbox/genérico, hotplug, mapeamento
 - [ ] `crates/elf-builder`: link final, `rpath`, versionamento de `.so`
 - [ ] Integrar componentes portados e substituições
-- [ ] `dist/Minecraft` ELF64 executável
+- [ ] `dist/netherite` ELF64 executável (copiado para a pasta do jogo; ADR 0004)
 - [ ] Confirmar ausência total de Wine/Proton
 
 ---

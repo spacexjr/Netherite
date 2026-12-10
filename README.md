@@ -45,7 +45,7 @@ docs/                arquitetura, ADRs, limitações
 scripts/             automação (hash do alvo, Ghidra)
 runtime/             libs .so, módulos, config (fases seguintes)
 native/              C/C++ para ABI (quando inevitável)
-dist/Minecraft       ELF64 final (fase 6)
+dist/netherite       ELF64 final (fase 6)
 ```
 
 ## Análise e hashes
@@ -65,3 +65,20 @@ Os hashes do alvo ficam em `analysis/hashes/`. O diretório `Minecraft26.63GDK/`
 ## Licença / legal
 
 Nenhum asset ou binário proprietário é redistribuído. Sem contorno de DRM, anticheat ou licenciamento. Autenticação apenas por fluxo oficial Microsoft/Xbox.
+
+## Instalação (layout final)
+
+O artefato final é um único ELF chamado `netherite`, colocado **dentro** da
+pasta do jogo, ao lado dos arquivos originais:
+
+```text
+<game folder>/
+├── Minecraft.Windows.exe   # original, intocado
+├── netherite               # ELF64 do port
+└── ...                     # demais arquivos originais, intocados
+```
+
+O binário descobre a pasta do jogo a partir do próprio caminho
+(`--game-dir`, `$NETHERITE_GAME_DIR`, diretório do executável, CWD). Nada é
+escrito na pasta do jogo além do próprio binário copiado pelo usuário.
+Ver `docs/adr/0004-install-layout.md`.

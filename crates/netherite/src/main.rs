@@ -11,27 +11,40 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+/// Development checkout location, used only when no real game folder is found.
 const DEFAULT_TARGET: &str = "./Minecraft26.63GDK";
 const ANALYSIS_DIR: &str = "analysis";
+/// The original game executable identifies a Minecraft GDK installation.
+const GAME_MARKER: &str = "Minecraft.Windows.exe";
+/// Environment override for the game folder (same value as `--game-dir`).
+const GAME_DIR_ENV: &str = "NETHERITE_GAME_DIR";
+/// Name of the port binary once installed inside the game folder.
+const GAME_BINARY: &str = "netherite";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let game_dir_arg = flag_value(&args, "--game-dir");
     let code = match args.first().map(String::as_str) {
-        Some("doctor") => doctor(),
+        Some("doctor") => doctor(game_dir_arg.as_deref()),
         Some("analyze") => {
             let deep = args.iter().any(|a| a == "--deep");
             let path = args
                 .iter()
                 .skip(1)
-                .find(|a| !a.starts_with("--"))
-                .cloned()
-                .unwrap_or_else(|| DEFAULT_TARGET.to_string());
-            analyze(Path::new(&path), deep)
+                .find(|a| !a.starts_with("--") && !is_flag_value(&args, a))
+                .cloned();
+            match path.or(game_dir_arg) {
+                Some(p) => analyze(Path::new(&p), deep),
+                None => {
+                    eprintln!("{}", no_game_dir_message());
+                    1
+                }
+            }
         }
         Some("report") => report(),
         Some("build") => build(),
         Some("test") => test(),
-        Some("launch") => launch(),
+        Some("launch") => launch(game_dir_arg.as_deref()),
         Some("help") | Some("-h") | Some("--help") | None => {
             usage();
             0
@@ -49,14 +62,81 @@ fn usage() {
     println!(
         "netherite — native Linux port tooling for Minecraft 26.63 GDK\n\n\
          USAGE:\n  netherite <COMMAND> [ARGS]\n\n\
+         The game folder is discovered automatically (the directory containing\n\
+         Minecraft.Windows.exe), in this order: --game-dir, $NETHERITE_GAME_DIR,\n\
+         the directory of this executable, the current directory, ./Minecraft26.63GDK.\n\n\
          COMMANDS:\n\
-           doctor                     Check toolchain, Ghidra and dependencies\n\
+           doctor [--game-dir DIR]    Check toolchain, Ghidra, dependencies and the game folder\n\
            analyze [--deep] [DIR]     Parse PE/COFF modules and write reports\n\
            report                     Show the current compatibility summary\n\
            build                      Build native components / check dist\n\
            test                       Run the workspace test suite\n\
-           launch                     Run dist/Minecraft when available\n"
+           launch [--game-dir DIR]    Run dist/netherite (or <game-dir>/netherite)\n"
     );
+}
+
+// ---------------------------------------------------------------------------
+// game folder discovery
+// ---------------------------------------------------------------------------
+
+fn flag_value(args: &[String], flag: &str) -> Option<String> {
+    args.iter()
+        .position(|a| a == flag)
+        .and_then(|i| args.get(i + 1))
+        .filter(|v| !v.starts_with("--"))
+        .cloned()
+}
+
+fn is_flag_value(args: &[String], candidate: &str) -> bool {
+    args.iter()
+        .enumerate()
+        .any(|(i, a)| a.starts_with("--") && args.get(i + 1).is_some_and(|v| v == candidate))
+}
+
+fn is_game_dir(path: &Path) -> bool {
+    path.join(GAME_MARKER).is_file()
+}
+
+/// Locate the game installation. The port binary lives *inside* the game
+/// folder next to the untouched original files, so the executable's own
+/// directory is the primary signal. Nothing is ever written to that folder.
+fn resolve_game_dir(explicit: Option<&str>) -> Option<PathBuf> {
+    if let Some(dir) = explicit {
+        let p = PathBuf::from(dir);
+        return p.is_dir().then_some(p);
+    }
+    if let Some(dir) = std::env::var_os(GAME_DIR_ENV) {
+        let p = PathBuf::from(dir);
+        if p.is_dir() {
+            return Some(p);
+        }
+    }
+    if let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf))
+        .filter(|d| is_game_dir(d))
+    {
+        return Some(dir);
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        if is_game_dir(&cwd) {
+            return Some(cwd);
+        }
+        let dev = cwd.join("Minecraft26.63GDK");
+        if is_game_dir(&dev) {
+            return Some(dev);
+        }
+    }
+    None
+}
+
+fn no_game_dir_message() -> String {
+    format!(
+        "game folder not found.\n\
+         Put the `{GAME_BINARY}` binary next to `{GAME_MARKER}`, or pass\n\
+         `--game-dir DIR` / set ${GAME_DIR_ENV}.\n\
+         The original game files are never modified."
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -68,7 +148,7 @@ struct Tool {
     required: bool,
 }
 
-fn doctor() -> i32 {
+fn doctor(game_dir: Option<&str>) -> i32 {
     println!("netherite doctor\n");
     let tools = [
         Tool {
@@ -179,12 +259,22 @@ fn doctor() -> i32 {
 
     println!("\n  REA: available through the harness MCP server `rea` (not a PATH binary).");
 
-    println!("\n  target: {}", Path::new(DEFAULT_TARGET).display());
-    if Path::new(DEFAULT_TARGET).is_dir() {
-        let (exe, dll, bytes) = count_binaries(Path::new(DEFAULT_TARGET));
-        println!("  target inventory: {exe} exe, {dll} dll, {} bytes", bytes);
-    } else {
-        println!("  target: NOT FOUND");
+    match resolve_game_dir(game_dir) {
+        Some(dir) => {
+            let (exe, dll, bytes) = count_binaries(&dir);
+            println!("\n  game folder: {}", dir.display());
+            println!("  target inventory: {exe} exe, {dll} dll, {} bytes", bytes);
+            let port = dir.join(GAME_BINARY);
+            println!(
+                "  port binary: {}",
+                if port.is_file() {
+                    format!("present ({})", port.display())
+                } else {
+                    format!("not installed yet ({} is missing)", port.display())
+                }
+            );
+        }
+        None => println!("\n  game folder: NOT FOUND\n  {}", no_game_dir_message()),
     }
 
     if missing_required > 0 {
@@ -943,11 +1033,18 @@ fn build() -> i32 {
     if !matches!(status, Ok(s) if s.success()) {
         ok = false;
     }
-    let dist = Path::new("dist").join("Minecraft");
+    let dist = Path::new("dist").join(GAME_BINARY);
     if dist.is_file() {
-        println!("  dist/Minecraft: present");
+        println!("  dist/{}: present", GAME_BINARY);
+        println!(
+            "  install: copy {} next to Minecraft.Windows.exe",
+            dist.display()
+        );
     } else {
-        println!("  dist/Minecraft: not built yet (expected at this phase)");
+        println!(
+            "  dist/{}: not built yet (expected at this phase)",
+            GAME_BINARY
+        );
     }
     if ok {
         0
@@ -968,19 +1065,53 @@ fn test() -> i32 {
     }
 }
 
-fn launch() -> i32 {
-    let dist = Path::new("dist").join("Minecraft");
-    if !dist.is_file() {
+fn launch(game_dir: Option<&str>) -> i32 {
+    // The installed layout is a single self-contained ELF inside the game
+    // folder. In a development checkout the freshly built binary lives in
+    // dist/ instead; both are tried, the game folder first.
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Some(dir) = resolve_game_dir(game_dir) {
+        candidates.push(dir.join(GAME_BINARY));
+    }
+    candidates.push(Path::new("dist").join(GAME_BINARY));
+
+    let Some(binary) = candidates.iter().find(|p| p.is_file()) else {
         eprintln!(
-            "dist/Minecraft is not available yet.\nThis is expected: the ELF is produced in phase 6, after the GDK runtime and graphics/audio/input layers exist."
+            "{} binary is not available yet.\nLooked at: {}\nThis is expected: the ELF is produced in phase 6, after the GDK runtime and graphics/audio/input layers exist.",
+            GAME_BINARY,
+            candidates
+                .iter()
+                .map(|p| p.display().to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        return 1;
+    };
+
+    // Never execute the tool itself if it happens to be the resolved path.
+    if std::env::current_exe()
+        .ok()
+        .and_then(|e| fs::canonicalize(e).ok())
+        .zip(fs::canonicalize(binary).ok())
+        .is_some_and(|(a, b)| a == b)
+    {
+        eprintln!(
+            "refusing to launch the tooling binary itself ({}); build the port first",
+            binary.display()
         );
         return 1;
     }
-    let out = Command::new(&dist).status();
-    match out {
+
+    // The port discovers its own game folder from its location, so run it
+    // with a stable working directory and let it do the rest.
+    let mut cmd = Command::new(binary);
+    if let Some(dir) = resolve_game_dir(game_dir) {
+        cmd.current_dir(dir);
+    }
+    match cmd.status() {
         Ok(s) => s.code().unwrap_or(0),
         Err(e) => {
-            eprintln!("failed to launch {}: {e}", dist.display());
+            eprintln!("failed to launch {}: {e}", binary.display());
             1
         }
     }
@@ -1040,4 +1171,54 @@ fn json_str(s: &str) -> String {
 #[allow(dead_code)]
 fn _category_order(c: Category) -> char {
     c.letter()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_game_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "netherite-test-{tag}-{}-{}",
+            std::process::id(),
+            epoch()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("create temp dir");
+        dir
+    }
+
+    #[test]
+    fn detects_game_folder_by_marker() {
+        let dir = temp_game_dir("marker");
+        assert!(!is_game_dir(&dir));
+        fs::write(dir.join(GAME_MARKER), b"MZ").expect("write marker");
+        assert!(is_game_dir(&dir));
+        assert_eq!(
+            resolve_game_dir(Some(dir.to_str().unwrap())),
+            Some(dir.clone())
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn explicit_missing_dir_is_not_accepted() {
+        let missing = std::env::temp_dir().join("netherite-test-does-not-exist");
+        let _ = fs::remove_dir_all(&missing);
+        assert_eq!(resolve_game_dir(Some(missing.to_str().unwrap())), None);
+    }
+
+    #[test]
+    fn flag_value_skips_other_flags() {
+        let args: Vec<String> = ["doctor", "--game-dir", "/games/mc"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        assert_eq!(
+            flag_value(&args, "--game-dir").as_deref(),
+            Some("/games/mc")
+        );
+        assert!(is_flag_value(&args, "/games/mc"));
+        assert!(!is_flag_value(&args, "doctor"));
+    }
 }

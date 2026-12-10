@@ -108,7 +108,7 @@ Netherite/
 ├── build/                 # artefatos intermediários
 ├── tmp/                   # temporários (único lugar permitido)
 └── dist/
-    └── Minecraft          # ELF64 final
+    └── netherite          # ELF64 final (copiado para a pasta do jogo)
 ```
 
 Regras de ownership:
@@ -116,6 +116,9 @@ Regras de ownership:
 - `crates/*` — código Rust. Um crate por responsabilidade; não criar crate vazio "para depois".
 - `native/*` — só quando ABI C/C++ for inevitável (vtable COM, structs por valor, libs C).
 - `runtime/lib` — `.so` resultantes; `runtime/modules` — módulos carregáveis; `runtime/config` — configs de execução.
+- `dist/netherite` — ELF64 final; instalação = copiar para dentro da pasta do
+  jogo, ao lado de `Minecraft.Windows.exe`. Nunca modificar arquivos do jogo
+  (ver ADR 0004).
 - `analysis/` — **dados derivados**, nunca fontes editadas à mão sem script reprodutível em `scripts/`.
 - `tmp/` — descartável. Nada versionado.
 

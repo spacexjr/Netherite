@@ -4,7 +4,7 @@
 /data/worlds/
 /data/logs/
 /data/screenshots/
-/dist/Minecraft
+/dist/*
 /runtime/config/*
 !runtime/config/.gitkeep
 # Original target: proprietary, read-only, ~2.3 GB. Never committed.
