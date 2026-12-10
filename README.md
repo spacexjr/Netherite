@@ -1,51 +1,133 @@
 # Netherite
 
-Portabilidade nativa do **Minecraft 26.63 GDK** (Windows PE32+) para **ELF64 Linux**, sem Wine/Proton.
+Portabilidade nativa do **Minecraft 26.63 GDK** (Windows PE32+) para **ELF64 Linux**, sem Wine/Proton — como se o jogo fosse Linux desde o início.
 
 > **Objetivo:** portar o jogo original — preservando código, algoritmos e comportamento — e não reescrevê-lo.
 
 O contrato operacional completo está em [`AGENTS.md`](AGENTS.md). Leia antes de contribuir.
 
-## Estado atual (Fase 1 + protótipo da Fase 3)
+## Como o port funciona
 
-- Workspace Rust com três crates: `pe-analyzer`, `dependency-analyzer`, `netherite` (CLI).
-- Parser PE/COFF próprio, sem dependências externas: headers, seções, imports clássicos e delay-load, exports, TLS, relocations.
-- Varredura real do alvo: **89 módulos** (1 EXE + 88 DLLs), **0 falhas de parse**, **14.401 funções importadas**, **1.295 arestas** de dependência.
-- Relatórios por binário, grafo de dependências, classificação A–F e hashes em `analysis/`.
-- Análise profunda (`--deep`) com contagem de superfície GDK/D3D/Vulkan no EXE.
-- Fase 2 iniciada: Ghidra 12.1.4 exportou **12.787 funções** de 5 DLLs GDK/Xbox; fallback determinístico via `.pdata` mapeou **991.818 funções** no EXE. Detalhes e bloqueios em [`docs/phase2-analysis.md`](docs/phase2-analysis.md).
+O jogo não é reescrito nem traduzido: o ELF do Netherite carrega o PE original em memória e executa o código x86-64 do jogo nativamente, fornecendo por baixo as APIs que ele espera.
 
-### Achados relevantes
+1. **Loader PE** próprio: mapeia `Minecraft.Windows.exe`, aplica relocations, roda callbacks TLS e salta para o código original.
+2. **APIs reimplementadas** em `libnetherite_*.so`, com evidência em `analysis/` — ou falha explícita, nunca stub silencioso.
+3. **Subsistemas nativos**: Vulkan, PipeWire/PulseAudio/ALSA, evdev/gamepad, Wayland/X11.
 
-- `Minecraft.Windows.exe`: PE32+ AMD64, 323.825.664 bytes, 8 seções (inclui `.xbld` do empacotamento Xbox), sha256 `882890ed…7175f8`.
-- GDK aparentemente **linkado estaticamente** no EXE: tokens `XGameRuntime`, `XTaskQueue`, `XUser` (42×), `XStore`, `GameInput`, `Xbl` (322×), `Xal`, `PlayFab` — mas não aparecem como imports de DLL.
-- `XGameSave`, `XGameInvite` e `XNetworking` não foram encontrados como token no EXE (0 ocorrências) — não implementar antes de confirmar uso.
-- Dependências gráficas reais entre as DLLs: `d3d11.dll`, `dxgi.dll`, `dcomp.dll`, `d2d1.dll`, `dwrite.dll`.
-- Áudio via `fmod.dll`; UI/web via `cohtml*`, `v8`, WinUI.
+Nenhuma biblioteca ou processo do Windows participa da execução. Wine/Proton aparecem apenas como ferramenta externa de comparação durante a análise.
+
+## Estado atual
+
+### Ferramental (Fases 1–3)
+
+- Workspace Rust sem dependências externas: `pe-analyzer`, `dependency-analyzer`, `netherite` (CLI).
+- Parser PE/COFF próprio: headers, seções, imports clássicos e delay-load (com **slot IAT** por função), exports, TLS, `.pdata` e **relocations reais** (blocos e entradas).
+- Varredura do alvo: **89 módulos** (1 EXE + 88 DLLs), **0 falhas de parse**, **14.697 funções importadas**, **1.301 arestas** de dependência, **180 imports não resolvidos**.
+- Relatórios por binário, grafo, classificação A–F e hashes em `analysis/`.
+
+### Engenharia reversa (Fase 2)
+
+- Ghidra 12.1.4: **1.051.502 procedimentos** e **95.365 strings** no EXE (19 analisadores desabilitados, ~17 min, 8 GB).
+- `.pdata`: 991.818 funções no EXE (1.286.793 no total).
+- Scripts determinísticos, independentes do Ghidra, para refs e chamadas: `scripts/find-rip-refs.py`, `scripts/find-callers.py`, `scripts/iat-map.py`.
+
+### A descoberta central: a fronteira do GDK
+
+O EXE **não implementa** as APIs Xbox. Ele linka estaticamente o *loader shim* que toda biblioteca GDK embarca e, em runtime, carrega `xgameruntime.dll` resolvendo apenas **6 símbolos**:
+
+| símbolo | papel |
+|---|---|
+| `QueryApiImpl` | entrega interfaces COM-like por IID |
+| `InitializeApiImpl` / `Ex` / `Ex2` | inicialização do runtime |
+| `XErrorReport` | relatório de erro oficial |
+| `UninitializeApiImpl` | finalização |
+
+Consequências já documentadas:
+
+- `XGameRuntimeInitialize` estático em `0x14e938e54`; loader em `0x14e938dc0`; dispatcher em `0x14e9365ac`.
+- **82 chamadas** ao dispatcher (os thunks `Xbl*`); a inicialização do runtime é preguiçosa (1 chamada).
+- O mesmo bloco de strings + GUID `073B7DCB-1FCF-4030-94BE-E3C9EB623428` aparece em `Microsoft.Xbox.Services.C.Thunks.dll`, `PlayFabMultiplayerGDK.dll` e `libHttpClient*.dll`.
+- `WinMain` = `0x140074fd0` (`CoInitializeEx` + `MddBootstrapInitialize2` 1.8).
+
+A unidade de porta passa a ser **IID + método de vtable**, não "1 milhão de funções". Evidência: [`analysis/reports/exe-gdk-decompilation.md`](analysis/reports/exe-gdk-decompilation.md).
+
+## Instalação (layout final)
+
+O artefato é um ELF chamado `netherite`, colocado **dentro** da pasta do jogo. A instalação é **puramente aditiva**: nada do jogo é modificado.
+
+```text
+<game folder>/
+├── Minecraft.Windows.exe   # original, intocado
+├── netherite               # ELF64 do port
+├── saves.json              # configuração de saves (opcional)
+├── *.dll                   # DLLs originais, intocadas
+├── libnetherite_*.so       # bibliotecas do port (adicionadas)
+└── ...                     # demais arquivos originais, intocados
+```
+
+- O binário descobre a pasta do jogo pelo próprio caminho. Precedência: `--game-dir` → `$NETHERITE_GAME_DIR` → diretório do executável → CWD → `./Minecraft26.63GDK` (checkout).
+- `libnetherite_*.so` são resolvidas por `$ORIGIN` — sem `patchelf`, sem `LD_LIBRARY_PATH`.
+- Atualizar o Minecraft é independente: o pacote é substituído e o `netherite` continua válido.
+
+Ver [`docs/adr/0004-install-layout.md`](docs/adr/0004-install-layout.md).
+
+## Saves
+
+A configuração fica em **`GAME_DIR/saves.json`** (opcional; nada é criado sem pedido). Caminhos relativos são ancorados na pasta do config, `~` expande para `$HOME`, e chaves/tipos inválidos são erro explícito.
+
+```json
+{
+  "version": 1,
+  "paths": {
+    "worlds": "~/.local/share/netherite/worlds",
+    "behavior_packs": "~/.local/share/netherite/behavior_packs",
+    "resource_packs": "~/.local/share/netherite/resource_packs",
+    "config": "~/.local/share/netherite/config",
+    "screenshots": "~/.local/share/netherite/screenshots",
+    "logs": "~/.local/share/netherite/logs"
+  },
+  "options": {
+    "preserve_original": true,
+    "create_missing_directories": false,
+    "backup_before_migration": true
+  }
+}
+```
+
+```bash
+netherite saves              # mostra o config resolvido e o estado de cada diretório
+netherite saves --init       # cria GAME_DIR/saves.json (nunca sobrescreve)
+netherite saves --create     # cria os diretórios, se a opção permitir
+```
+
+Ver [`docs/adr/0005-saves-config.md`](docs/adr/0005-saves-config.md).
 
 ## Uso
 
 ```bash
-cargo run -p netherite -- doctor
+cargo run -p netherite -- doctor                 # toolchain + pasta do jogo + saves + libs
 cargo run -p netherite -- analyze ./Minecraft26.63GDK
 cargo run -p netherite -- analyze --deep ./Minecraft26.63GDK
 cargo run -p netherite -- report
+cargo run -p netherite -- saves [--init] [--create]
 cargo run -p netherite -- build
 cargo run -p netherite -- test
-cargo run -p netherite -- launch   # indisponível até a Fase 6
+cargo run -p netherite -- launch                 # indisponível até a Fase 6
 ```
+
+Todos os comandos aceitam `--game-dir DIR`.
 
 ## Estrutura
 
 ```text
 Minecraft26.63GDK/   original — READ ONLY
-crates/              workspace Rust
-analysis/            relatórios, imports/exports, grafo, hashes
+crates/              workspace Rust (pe-analyzer, dependency-analyzer, netherite)
+analysis/            relatórios, imports/exports, funções, hashes, evidências
 docs/                arquitetura, ADRs, limitações
-scripts/             automação (hash do alvo, Ghidra)
+scripts/             automação (hash do alvo, Ghidra, varreduras determinísticas)
 runtime/             libs .so, módulos, config (fases seguintes)
 native/              C/C++ para ABI (quando inevitável)
-dist/netherite       ELF64 final (fase 6)
+dist/netherite       ELF64 final (fase 6) + dist/libnetherite_*.so
 ```
 
 ## Análise e hashes
@@ -56,33 +138,23 @@ dist/netherite       ELF64 final (fase 6)
 
 Os hashes do alvo ficam em `analysis/hashes/`. O diretório `Minecraft26.63GDK/` nunca é modificado.
 
+## Marcos
+
+| marco | entrega | critério de pronto |
+|---|---|---|
+| A | loader PE + tracer de imports | entry point `0x14eea6340` executa em processo Linux e as primeiras chamadas Win32 aparecem em log |
+| B | `gdk-runtime` + `task-queue` | os 6 símbolos do shim respondem, IIDs e vtables cobertos, testes ABI passam |
+| C | primeiro frame | janela + primeiro frame com D3D11/12 → Vulkan no subconjunto chamado no boot |
+
+Ver [`docs/adr/0003-port-strategy.md`](docs/adr/0003-port-strategy.md).
+
 ## Limitações conhecidas
 
-- Ainda não há runtime GDK, autenticação Xbox, camada gráfica/áudio/entrada nem ELF final.
-- `analyze --deep` hoje faz contagem de tokens; a descompilação completa via Ghidra/REA é o próximo passo.
+- Ainda não há loader executável, runtime GDK, autenticação Xbox, camada gráfica/áudio/entrada nem ELF final.
+- PDB de `libHttpClient.GDK` ausente: nomes/tipos incompletos.
 - Ferramentas ausentes no ambiente: `radare2`, `rizin`, `patchelf`, `llvm-objdump/readobj`.
+- Versão do jogo será validada no boot; versão desconhecida falha explicitamente.
 
 ## Licença / legal
 
 Nenhum asset ou binário proprietário é redistribuído. Sem contorno de DRM, anticheat ou licenciamento. Autenticação apenas por fluxo oficial Microsoft/Xbox.
-
-## Instalação (layout final)
-
-O artefato final é um único ELF chamado `netherite`, colocado **dentro** da
-pasta do jogo, ao lado dos arquivos originais:
-
-```text
-<game folder>/
-├── Minecraft.Windows.exe   # original, intocado
-├── netherite               # ELF64 do port
-├── *.dll                   # DLLs originais, intocadas
-├── libnetherite_*.so       # bibliotecas do port (adicionadas)
-└── ...                     # demais arquivos originais, intocados
-```
-
-As bibliotecas do port (`libnetherite_*.so`) ficam no mesmo diretório e são
-resolvidas via `$ORIGIN`, sem `patchelf`/`LD_LIBRARY_PATH`. O binário descobre
-a pasta do jogo a partir do próprio caminho
-(`--game-dir`, `$NETHERITE_GAME_DIR`, diretório do executável, CWD). Nada é
-escrito na pasta do jogo além do próprio binário copiado pelo usuário.
-Ver `docs/adr/0004-install-layout.md`.
