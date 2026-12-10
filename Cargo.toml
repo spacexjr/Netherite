@@ -2,6 +2,8 @@
 resolver = "2"
 members = [
     "crates/pe-analyzer",
+    "crates/pe-loader",
+    "crates/gdk-runtime",
     "crates/dependency-analyzer",
     "crates/netherite",
 ]
@@ -15,6 +17,7 @@ authors = ["Netherite contributors"]
 
 [workspace.dependencies]
 pe-analyzer = { path = "crates/pe-analyzer" }
+pe-loader = { path = "crates/pe-loader" }
 dependency-analyzer = { path = "crates/dependency-analyzer" }
 
 [profile.release]

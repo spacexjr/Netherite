@@ -1,0 +1,11 @@
+[package]
+name = "gdk-runtime"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "GDK runtime Linux: 13 IIDs and vtable offsets for the xgameruntime.dll loader shim"
+
+[dependencies]
+pe-analyzer = { workspace = true }

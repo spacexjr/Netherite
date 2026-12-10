@@ -1,0 +1,11 @@
+[package]
+name = "pe-loader"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "In-memory PE image builder for the Netherite native loader"
+
+[dependencies]
+pe-analyzer = { workspace = true }
