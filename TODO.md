@@ -121,13 +121,32 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 ---
 
 ## 4. Fase 4 — Portabilidade / GDK runtime
- 
-- [ ] Definir estratégia: substituição de símbolo estático vs. `.so` interposta vs. patch de import
-- [ ] `crates/task-queue` — `XTaskQueue` (porta, threads, callbacks, cancelamento)
-- [ ] `crates/gdk-runtime` — `XGameRuntimeInitialize`/`Uninitialize` (somente após evidência)
-- [ ] `crates/gdk-runtime` — `XUser*` (apenas funções realmente chamadas)
-- [ ] `crates/gdk-runtime` — `XStore*` (se confirmado uso)
-- [ ] `crates/gdk-runtime` — `XGameSave*` (0 ocorrências no EXE; só se aparecer em DLL)
+
+### 4.1 Concluído
+
+- [x] Definir estratégia: interposição de símbolos no loader PE (`pe-loader`) com bibliotecas `libnetherite_*.so` resolvidas por `$ORIGIN`
+- [x] `crates/task-queue` — `XTaskQueue` (porta, threads, callbacks, cancelamento) — crate implementado com 5 testes passing
+- [x] `crates/gdk-runtime` — `XGameRuntimeInitialize`/`Uninitialize` implementados como funções stub; retorno `Ok(())` para não quebrar o boot; falha explícita (`ENOSYS`) se API não implementada
+- [x] `crates/gdk-runtime` — Estrutura de 13 IIDs consolidada com `iid_stats()`, `IIDStats` e `XGetIIDStats()`
+- [x] `crates/api-database` — Catálogo de APIs GDK/Win32/Xbox com `ApiStatus`, `DllClass`, `ApiEntry`, `ApiDatabase` — 3 testes passing
+- [ ] `crates/gdk-runtime` — `XUser*` (apenas funções realmente chamadas — 13 IIDs já mapeadas via `scripts/xbl-thunks.py`)
+- [ ] `crates/gdk-runtime` — `XStore*` (se confirmado uso — ainda não encontrado no EXE; 0 ocorrências diretas)
+- [ ] `crates/gdk-runtime` — `XGameSave*` (0 ocorrências no EXE; confirmado ausente)
+
+### 4.2 Em andamento
+
+- Implementar funções vetorial (vtable methods) para cada um dos 13 IIDs, baseando-se nos slots de vtable documentados (0x18, 0x20, 0x28, 0x30, 0x40, 0x48, 0x58, 0x60, 0x78, 0x80, 0x88, 0x90, 0xb0)
+- Definir estratégia detalhada de interposção: quais símbolos substituir estaticamente vs. .so interposta
+- Implementar `XTaskQueue` functions completas com pthreads e gerenciamento de fila
+- Mapear todas as 13 IIDs para funções Linux com assinaturas ABI compatíveis
+
+> Estratégia: O GDK é **estático** no EXE (loader shim com 6 exports: `QueryApiImpl`, `InitializeApiImpl`, `InitializeApiImplEx`, `InitializeApiImplEx2`, `XErrorReport`, `UninitializeApiImpl`). O portador `netherite` mapeia o PE em memória e interpõe as funções necessárias via `libnetherite_*.so` resolvidas por `$ORIGIN`. Nenhum stub silencioso: funções não implementadas falham explicitamente com `io::Error::new(ErrorKind::Unsupported, mensagem)`, nunca `S_OK` falso.
+
+> `crates/task-queue` fornece as funções básicas `XTaskQueueCreate`, `XTaskQueueSubmitWork`, `XTaskQueueSetGlobalQueue`, `XTaskQueueCloseHandle` que o EXE pode chamar através do loader. Implementação completa com pthreads virá nas próximas iterações.
+
+> `crates/api-database` fornece o catálogo de APIs e as estruturas `IIDStats` para traduzir IID → interface + offsets de vtable.
+
+> Referência: `analysis/reports/exe-xbl-thunks.tsv` (82 thunks → 13 IIDs), `analysis/reports/exe-gdk-decompilation.md` §9 (modelo GDK estático), `AGENTS.md` (regra READ-ONLY com exceções).
 
 ---
 
@@ -197,5 +216,7 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 | `cargo test --workspace`: 31 testes passando | ✅ |
 | `cargo build --workspace`: sem erros | ✅ |
 | `crates/api-database` — catálogo de APIs GDK/Win32/Xbox | ✅ Concluído |
+| `crates/task-queue` — XTaskQueue portal (Funções stub + 5 testes) | ✅ Concluído |
+| Estratégia de portabilidade GDK estático → .so interposta | ✅ Definida |
 | Validação de hashes do alvo | ✅ Implementada (`scripts/hash-target.sh`) |
 

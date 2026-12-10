@@ -49,11 +49,6 @@ impl Default for ApiDatabase {
 }
 
 impl ApiDatabase {
-    /// Criar banco de dados vazio
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     /// Adicionar uma entrada de API (atualiza se já existir)
     pub fn add(&mut self, entry: ApiEntry) {
         if let Some(existing) = self.entries.iter_mut().find(|e| e.name == entry.name) {
@@ -86,4 +81,9 @@ pub struct ApiEvidence {
     pub va: Option<String>,
     pub r#type: String,
     pub description: String,
+}
+
+/// Criar banco de dados vazio
+pub fn new() -> Self {
+    Self { entries: Vec::new() }
 }

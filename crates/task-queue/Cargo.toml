@@ -1,0 +1,10 @@
+[package]
+name = "task-queue"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT"
+
+[lib]
+name = "task_queue"
+path = "src/lib.rs"
