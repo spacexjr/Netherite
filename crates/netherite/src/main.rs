@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+mod saves;
+
 /// Development checkout location, used only when no real game folder is found.
 const DEFAULT_TARGET: &str = "./Minecraft26.63GDK";
 const ANALYSIS_DIR: &str = "analysis";
@@ -44,6 +46,7 @@ fn main() {
                 }
             }
         }
+        Some("saves") => saves_cmd(game_dir_arg.as_deref(), &args),
         Some("report") => report(),
         Some("build") => build(),
         Some("test") => test(),
@@ -71,7 +74,7 @@ fn usage() {
          COMMANDS:\n\
            doctor [--game-dir DIR]    Check toolchain, Ghidra, dependencies and the game folder\n\
            analyze [--deep] [DIR]     Parse PE/COFF modules and write reports\n\
-           report                     Show the current compatibility summary\n\
+           saves [--init] [--create]  Show/initialize GAME_DIR/saves.json\n           report                     Show the current compatibility summary\n\
            build                      Build native components / check dist\n\
            test                       Run the workspace test suite\n\
            launch [--game-dir DIR]    Run dist/netherite (or <game-dir>/netherite)\n"
@@ -294,6 +297,15 @@ fn doctor(game_dir: Option<&str>) -> i32 {
                     format!("not installed yet ({} is missing)", port.display())
                 }
             );
+            let cfg = saves::discover(&dir);
+            let cfg_state = match saves::load(&dir) {
+                Ok(c) => format!("present (version {})", c.version),
+                Err(saves::SavesError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => {
+                    "missing (run: netherite saves --init)".to_string()
+                }
+                Err(e) => format!("invalid: {e}"),
+            };
+            println!("  saves config: {} [{cfg_state}]", cfg.display());
             let libs = companion_libs(&dir);
             println!(
                 "  companion libs ({}*.so): {}",
@@ -1018,6 +1030,81 @@ fn count_tokens(hay: &[u8], tokens: &[&str]) -> Vec<(String, usize)> {
         .zip(counts)
         .map(|(t, n)| (t.to_string(), n))
         .collect()
+}
+
+// ---------------------------------------------------------------------------
+// saves
+// ---------------------------------------------------------------------------
+
+fn saves_cmd(game_dir: Option<&str>, args: &[String]) -> i32 {
+    let Some(dir) = resolve_game_dir(game_dir) else {
+        eprintln!("{}", no_game_dir_message());
+        return 1;
+    };
+    let path = saves::discover(&dir);
+
+    if args.iter().any(|a| a == "--init") {
+        match saves::init(&dir) {
+            Ok(written) => {
+                println!("wrote {}", written.display());
+                println!("edit the paths, then run `netherite saves --create` to create them");
+                0
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                1
+            }
+        }
+    } else {
+        let config = match saves::load(&dir) {
+            Ok(c) => c,
+            Err(saves::SavesError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => {
+                eprintln!(
+                    "no saves config at {}\nnothing was written. run `netherite saves --init` to create it.",
+                    path.display()
+                );
+                return 1;
+            }
+            Err(e) => {
+                eprintln!("{}: {e}", path.display());
+                return 1;
+            }
+        };
+
+        println!(
+            "config: {} (version {})",
+            config.source.display(),
+            config.version
+        );
+        println!(
+            "options: preserve_original={} create_missing_directories={} backup_before_migration={}",
+            config.options.preserve_original,
+            config.options.create_missing_directories,
+            config.options.backup_before_migration
+        );
+        println!();
+        for (key, value) in config.resolved_paths() {
+            let state = if value.is_dir() { "ok" } else { "missing" };
+            println!("  {key:<15} {} [{state}]", value.display());
+        }
+
+        if args.iter().any(|a| a == "--create") {
+            match saves::create_dirs(&config) {
+                Ok(created) if created.is_empty() => println!("\nall directories already exist"),
+                Ok(created) => {
+                    println!("\ncreated {} director(y/ies):", created.len());
+                    for p in created {
+                        println!("  {}", p.display());
+                    }
+                }
+                Err(e) => {
+                    eprintln!("\n{e}");
+                    return 1;
+                }
+            }
+        }
+        0
+    }
 }
 
 // ---------------------------------------------------------------------------

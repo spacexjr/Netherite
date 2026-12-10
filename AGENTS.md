@@ -95,7 +95,7 @@ Netherite/
 ├── Cargo.toml             # workspace Rust
 ├── README.md
 ├── AGENTS.md              # este arquivo
-├── saves.json             # config de diretórios de saves
+├── saves.json             # template de GAME_DIR/saves.json (ADR 0005)
 ├── loginxbox.sh           # autenticação oficial
 ├── crates/                # workspace Rust (ver §4)
 ├── native/                # C/C++ para ABI/integração (include/, src/, CMakeLists.txt)
@@ -261,7 +261,7 @@ analysis/ghidra/<binario>/...
 - Tokens armazenados com segurança (permissões restritas, preferencialmente keyring/arquivo cifrado). **Nunca** senha em texto puro.
 - Renovação e logout obrigatórios. Perfil, gamertag, XUID, conquistas, multiplayer, sessões e sync como funcionalidades de primeira classe.
 - Sem capturar credenciais de outros processos, sem falsificar tokens, sem reproduzir endpoints privados sem autorização.
-- `saves.json` controla diretórios (`worlds`, `behavior_packs`, `resource_packs`, `config`, `screenshots`, `logs`), aceita caminhos relativos/absolutos, cria diretórios só quando autorizado, faz backup antes de migração e nunca sobrescreve mundos.
+- O `saves.json` de uma instalação fica **em `GAME_DIR/`**, ao lado do executável, e controla `worlds`, `behavior_packs`, `resource_packs`, `config`, `screenshots` e `logs` (ADR 0005). Aceita caminhos relativos (ancorados na pasta do config) e absolutos, expande `~`, cria diretórios só quando autorizado, faz backup antes de migração e nunca sobrescreve mundos. O arquivo da raiz do repo é o template canônico.
 - Dados de jogo ficam independentes do diretório de instalação.
 
 ---

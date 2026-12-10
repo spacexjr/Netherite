@@ -1,16 +1,16 @@
 {
   "version": 1,
   "paths": {
-    "worlds": "./data/worlds",
-    "behavior_packs": "./data/behavior_packs",
-    "resource_packs": "./data/resource_packs",
-    "config": "./data/config",
-    "screenshots": "./data/screenshots",
-    "logs": "./data/logs"
+    "worlds": "~/.local/share/netherite/worlds",
+    "behavior_packs": "~/.local/share/netherite/behavior_packs",
+    "resource_packs": "~/.local/share/netherite/resource_packs",
+    "config": "~/.local/share/netherite/config",
+    "screenshots": "~/.local/share/netherite/screenshots",
+    "logs": "~/.local/share/netherite/logs"
   },
   "options": {
     "preserve_original": true,
-    "create_missing_directories": true,
+    "create_missing_directories": false,
     "backup_before_migration": true
   }
 }

@@ -151,7 +151,8 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 - [ ] `crates/xbox-auth`: tokens, refresh, logout, XUID, gamertag, perfil
 - [ ] Armazenamento seguro (arquivo 0600 ou keyring; nunca senha em texto puro)
 - [ ] Conquistas e multiplayer (somente endpoints oficiais)
-- [ ] `crates/save-manager`: ler/validar `saves.json`
+- [x] `saves.json` em `GAME_DIR/`: leitura/validação/expansão de `~`, `saves --init`, `saves --create` (`crates/netherite/src/saves.rs`, ADR 0005)
+- [ ] `crates/save-manager`: migração, backup e anti-sobrescrita de mundos sobre o mesmo esquema
 - [ ] Caminhos relativos/absolutos, criação autorizada, backup antes de migração
 - [ ] Nunca sobrescrever mundos; registrar erros de acesso
 - [ ] Testes com diretórios temporários e dados sintéticos
