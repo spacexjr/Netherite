@@ -94,13 +94,4 @@ Evidência (detalhes em `analysis/reports/exe-gdk-decompilation.md` e ADR 0002):
 
 Conclusão: **o runtime GDK/Xbox está compilado dentro do EXE**. Substituir DLL não cobre `XTaskQueue`/`XUser`; a estratégia é substituir o símbolo interno (endereço→assinatura) — ver `docs/adr/0002-gdk-static-vs-dll.md`.
 
-Pendente: resolver o entry point `0x140eea6340` e o caminho de `XGameRuntimeInitialize` (3 strings, 0 xrefs diretas).
-
-## 7. Próximos passos
-
-1. ~~Reiniciar o REA com timeout/heap maiores e analisadores desabilitados~~ — feito; análise concluída (§4.1).
-2. Análise direcionada por endereço usando `.pdata` (TLS callbacks `0xe94b890`/`0xe943700`, entry point `0xeea6340`) e `rea function` para descompilar funções específicas.
-   Medido: `rea search --snapshot` **não** evita a reimportação — cada consulta reanalisa o EXE (~20 min). Por isso o levantamento de strings/xrefs passou a ser feito em uma única passada com `scripts/ghidra/ExportGdkSurface.java` (pré-script `DisableAnalyzers.java` + export TSV).
-3. Localizar as strings GDK (`XGameRuntime`, `XTaskQueue`, `XUser`, `XStore`, `Xbl`, `Xal`, `GameInput`) com `rea search --kind strings` e verificar xrefs.
-4. Exportar estruturas RTTI (`XUser`, `XTaskQueueObject`, `XStoreContext`) e comparar com headers oficiais do GDK.
-5. Só então iniciar `crates/gdk-runtime` e `crates/task-queue`.
+resolvido o  entry point `0x140eea6340` e o caminho de `XGameRuntimeInitialize` (3 strings, 0 xrefs diretas).
