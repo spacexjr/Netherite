@@ -1,0 +1,378 @@
+token	string_address	kind	value	referenced_from	function_entry	function_name	ref_type	instruction
+PlayFab	14f5180fb	string	PlayFabIdentity - Retry					
+PlayFab	14f5180fb	string	PlayFabIdentity - Retry	141ce50f0	141ce4370	FUN_141ce4370	READ	MOVUPS XMM0,xmmword ptr [0x14f5180fb]
+PlayFab	14f519166	string	PlayFabMultiplayerErrorCategory					
+XStore	14f527649	string	auto __cdecl OneStoreAccessTokenFetcher::getAccessTokens(IOneStoreContext &, MarketplaceConfigInstance, const std::string &, XStoreContextHandle, std::string)::(lambda)::operator()(std::shared_ptr<AccessTokenResult>)::(lambda)::operator()(std::string) const					
+Xbl	14f527ae9	string	auto __cdecl Parties::PartyTravelManager::_setDestinationToCurrentSessionXblP2P()::(lambda)::operator()(std::string) const					
+PlayFab	14f5280a5	string	auto __cdecl Parties::PartyChangePublisher::connectToPlayFabMultiplayer()::(lambda)::operator()(Social::LocalUserId, Social::IdentityType) const					
+XStore	14f528136	string	auto __cdecl OneStore::_initializeLicense(std::weak_ptr<Social::User>)::(lambda)::operator()(XStoreContextHandle) const					
+XStore	14f529387	string	auto __cdecl OneStoreAccessTokenFetcher::getAccessTokens(IOneStoreContext &, MarketplaceConfigInstance, const std::string &, XStoreContextHandle, std::string)::(lambda)::operator()(std::shared_ptr<AccessTokenResult>) const					
+PlayFab	14f52a923	string	Bedrock::Threading::Async<std::string> __cdecl ServicesManager::getPlayFabTitleIdAsync(const std::string &) const					
+Xbl	14f52c3cd	string	XblHttpRequestHandler Request					
+PlayFab	14f53010d	string	processPlayFabSignInResultForNewAccount					
+PlayFab	14f5301a7	string	processPlayFabSignInResultForExistingAccount					
+PlayFab	14f538323	string	processPlayFabPublicKeyResult					
+PlayFab	14f543bdc	string	TransferCustomLoginIfXboxPlayFabAccountAlreadyExists					
+GameInput	14f551b76	string	Failed to Register TaskQueue Monitor for GameInput tasks					
+GameInput	14f551b76	string	Failed to Register TaskQueue Monitor for GameInput tasks	140080a68	14007f2c0	FUN_14007f2c0	READ	MOVUPS XMM0,xmmword ptr [0x14f551b76]
+GameInput	14f55310d	string	Failed to Create TaskQueue for GameInput callbacks					
+GameInput	14f55310d	string	Failed to Create TaskQueue for GameInput callbacks	1400808fa	14007f2c0	FUN_14007f2c0	READ	MOVUPS XMM0,xmmword ptr [0x14f55310d]
+PlayFab	14f562763	string	PartyPlayFabError					
+PlayFab	14f562763	string	PartyPlayFabError	141bc3c20	141bc3b30	FUN_141bc3b30	READ	MOVUPS XMM0,xmmword ptr [0x14f562763]
+GameInput	14f56b39e	string	Could not find GameInputRedist Installer					
+GameInput	14f56b39e	string	Could not find GameInputRedist Installer	1400b0424	1400b03e0	FUN_1400b03e0	READ	MOVUPS XMM0,xmmword ptr [0x14f56b39e]
+PlayFab	14f56bdda	string	PlayFabLinkingHandler					
+PlayFab	14f56bdda	string	PlayFabLinkingHandler	141cdeed9	141cde360	FUN_141cde360	READ	MOVUPS XMM0,xmmword ptr [0x14f56bdda]
+PlayFab	14f572569	string	PlayFabIdentityTaskGroup					
+PlayFab	14f572569	string	PlayFabIdentityTaskGroup	141cf53b7	141cf4f80	FUN_141cf4f80	READ	MOVUPS XMM0,xmmword ptr [0x14f572569]
+PlayFab	14f572906	string	PlayFabIdentityRefreshTaskGroup					
+PlayFab	14f572906	string	PlayFabIdentityRefreshTaskGroup	141cf550d	141cf4f80	FUN_141cf4f80	READ	MOVUPS XMM0,xmmword ptr [0x14f572906]
+PlayFab	14f57293d	string	PlayFabIdentityCacheTaskGroup					
+PlayFab	14f57293d	string	PlayFabIdentityCacheTaskGroup	141cf5b02	141cf4f80	FUN_141cf4f80	READ	MOVUPS XMM0,xmmword ptr [0x14f57293d]
+PlayFab	14f57421b	string	D:\a\_work\1\s\handheld/src-client/common/client/identity/PlayFabIdentity.cpp					
+PlayFab	14f577c4d	string	D:\a\_work\1\s\handheld/src-client/common/client/identity/PlayFabLinkingHandler.cpp					
+PlayFab	14f57a54b	string	D:\a\_work\1\s\handheld/src-client/common/client/identity/PlayFabApi.cpp					
+PlayFab	14f57cb38	string	X-PlayFab-Timestamp					
+PlayFab	14f57cb38	string	X-PlayFab-Timestamp	149c690c9	149c68600	FUN_149c68600	READ	MOVUPS XMM0,xmmword ptr [0x14f57cb38]
+Xbl	14f592ded	string	thirdPartyConsole.notsignedin.needXblLogin					
+Xbl	14f592ded	string	thirdPartyConsole.notsignedin.needXblLogin	142917d87	1429174d0	FUN_1429174d0	READ	MOVUPS XMM0,xmmword ptr [0x14f592ded]
+Xbl	14f5951f8	string	XblAccountToken					
+Xbl	14f595302	string	XblHttpRequestHandler Auth Token					
+Xbl	14f5977eb	string	shouldShowXblFirstLaunchScreen					
+Xbl	14f5977eb	string	shouldShowXblFirstLaunchScreen	14c0199e6	14c019140	FUN_14c019140	READ	MOVUPS XMM0,xmmword ptr [0x14f5977eb]
+PlayFab	14f598f9c	string	PlayFabSignInHandler_Device - Device Auto Sign In					
+PlayFab	14f598f9c	string	PlayFabSignInHandler_Device - Device Auto Sign In	141cbec29	141cbd890	FUN_141cbd890	READ	MOVUPS XMM0,xmmword ptr [0x14f598f9c]
+PlayFab	14f598fce	string	PlayFabSignInHandler_XBL - XBL Auto Sign In					
+PlayFab	14f598fce	string	PlayFabSignInHandler_XBL - XBL Auto Sign In	141cc0b7f	141cbf540	FUN_141cbf540	READ	MOVUPS XMM0,xmmword ptr [0x14f598fce]
+Xbl	14f5a4990	string	options.dev_storeOfferQueryRequiresXbl					
+GameInput	14f5a7108	string	GameInputTask					
+GameInput	14f5ad16d	string	GameInputRedist.msi					
+Xbl	14f5c5821	string	XblHttpRequestHandler Response					
+PlayFab	14f5c7528	string	X-PlayFab-Signature					
+PlayFab	14f5c7528	string	X-PlayFab-Signature	149c69049	149c68600	FUN_149c68600	READ	MOVUPS XMM0,xmmword ptr [0x14f5c7528]
+PlayFab	14f5df45a	string	DiskPlayFabInventoryCache					
+PlayFab	14f5df45a	string	DiskPlayFabInventoryCache	146c42706	146c426a0	FUN_146c426a0	READ	MOVUPS XMM0,xmmword ptr [0x14f5df45a]
+PlayFab	14f5df474	string	AsyncPlayFabInventoryCache					
+PlayFab	14f5df474	string	AsyncPlayFabInventoryCache	146c42825	146c426a0	FUN_146c426a0	READ	MOVUPS XMM0,xmmword ptr [0x14f5df474]
+Xbl	14f5df67f	string	XblProfileCache					
+PlayFab	14f5e94dc	string	PlayFabSignInHandler_Device					
+PlayFab	14f5e94dc	string	PlayFabSignInHandler_Device	141cb4311	141cb4140	FUN_141cb4140	READ	MOVUPS XMM0,xmmword ptr [0x14f5e94dc]
+PlayFab	14f604b6c	string	PrimaryPlayFabId					
+PlayFab	14f604b6c	string	PrimaryPlayFabId	1422a3a7f	1422a3a20	FUN_1422a3a20	READ	MOVUPS XMM0,xmmword ptr [0x14f604b6c]
+Xal	14f605f2c	string	XalCleanupAsync					
+PlayFab	14f7caf34	string	PlayFabSignInHandler_XBL					
+PlayFab	14f7caf34	string	PlayFabSignInHandler_XBL	141cb28e2	141cb2060	FUN_141cb2060	READ	MOVUPS XMM0,xmmword ptr [0x14f7caf34]
+PlayFab	14f7cd967	string	PlayFab ID					
+GameInput	14f7f49a3	string	GameInput failed to Register Input Device for Connect/Disconnect callbacks.					
+GameInput	14f7f49a3	string	GameInput failed to Register Input Device for Connect/Disconnect callbacks.	140080bf4	14007f2c0	FUN_14007f2c0	READ	MOVUPS XMM0,xmmword ptr [0x14f7f49a3]
+GameInput	14f8111c7	string	Critical Failure: GameInput Runtime could not be loaded.					
+GameInput	14f8111c7	string	Critical Failure: GameInput Runtime could not be loaded.	14008054a	14007f2c0	FUN_14007f2c0	READ	MOVUPS XMM0,xmmword ptr [0x14f8111c7]
+Xbl	14f820dcc	string	virtual AuthServiceStatusResult __cdecl Social::AuthServiceApi::unlinkPsnAndXblAccounts(AuthToken, int32_t)					
+Xbl	14f821ec9	string	auto __cdecl Social::PlayFabLinkingHandler::_linkXblWithAnonymousDevice(AuthToken &&, std::shared_ptr<XboxLiveIdentity>)::(lambda)::operator()(AuthToken)					
+Xbl	14f821f63	string	virtual AuthServiceStatusResult __cdecl Social::AuthServiceApi::linkPsnAndXblAccounts(AuthToken, AuthToken, int32_t, AuthToken)					
+Xbl	14f822052	string	virtual AuthServiceStatusResult __cdecl Social::AuthServiceApi::linkNsaAndXblAccounts(AuthToken, AuthToken, AuthToken)					
+PlayFab	14f823eb8	string	auto __cdecl Social::PlayFabIdentity::_postSignInDataFetching(IdentitySignInProperties &&)::(lambda)::operator()(bool)					
+Xbl	14f82421b	string	virtual AuthServiceStatusResult __cdecl Social::AuthServiceApi::linkDeviceAndXblAccounts(AuthToken, AuthToken, bool)					
+PlayFab	14f824809	string	SignInAsyncResult __cdecl Social::PlayFabIdentity::_completeSignInWithLinkingCore(IdentitySignInProperties &&, bool)					
+Xbl	14f82496b	string	void __cdecl Social::ProfileSystem::_fetchXblProfile(const PlayerIdentifier &, bool)					
+XStore	14f82600e	string	virtual Bedrock::Threading::Async<std::shared_ptr<AccessTokenResult>> __cdecl OneStoreAccessTokenFetcher::getAccessTokens(IOneStoreContext &, MarketplaceConfigInstance, const std::string &, XStoreContextHandle, std::string)					
+XStore	14f8260ee	string	virtual Bedrock::Threading::Async<std::string> __cdecl OneStoreAccessTokenFetcher::_getCollectionsId(IOneStoreContext &, const std::string &, XStoreContextHandle, std::string)					
+XStore	14f82619e	string	virtual Bedrock::Threading::Async<std::string> __cdecl OneStoreAccessTokenFetcher::_getPurchaseId(IOneStoreContext &, const std::string &, XStoreContextHandle, std::string)					
+Xbl	14f826aac	string	PlayFabSignInTaskResult __cdecl Social::PlayFabLinkingHandler::linkXblWith(IMinecraftEventing::SignInAccountType)					
+PlayFab	14f827179	string	void __cdecl Social::PlayFabIdentity::_doRetry(void)					
+PlayFab	14f827349	string	virtual Bedrock::Threading::Async<PlayFabGetTitleKeyResult> __cdecl Social::PlayFabApi::getTitlePublicKey(void)					
+Xbl	14f827ebe	string	Bedrock::Threading::Async<brstd::optional<std::vector<XblPeopleHubUser>>> __cdecl Social::XboxLiveUser::getFollowers(void)					
+Xbl	14f82842e	string	Bedrock::Threading::Async<brstd::optional<std::vector<XblPeopleHubUser>>> __cdecl Social::XboxLiveUser::getRecommendedFriends(void)					
+PlayFab	14f8287f5	string	Bedrock::Threading::Async<bool> __cdecl Social::PlayFabIdentity::_getMasterPlayerAccountEntityToken(void)					
+PlayFab	14f8289c6	string	Bedrock::Threading::Async<void> __cdecl Parties::PartyChangePublisher::_onPlayFabSignIn(void)					
+Xbl	14f828eaf	string	Bedrock::Threading::Async<brstd::optional<std::vector<XblPeopleHubUser>>> __cdecl Social::XboxLiveUser::getRecentlyPlayedWith(void)					
+PlayFab	14f829b4b	string	Bedrock::Threading::Async<bool> __cdecl Social::PlayFabIdentity::_refreshUserData(void)					
+Xbl	14f829d3b	string	Bedrock::Threading::Async<bool> __cdecl Parties::PartyTravelManager::_setDestinationToCurrentSessionXblP2P(void)					
+Xbl	14f82acfc	string	PlayFabSignInTaskResult __cdecl Social::PlayFabLinkingHandler::_linkXblWithAnonymousDevice(AuthToken &&, std::shared_ptr<XboxLiveIdentity>)					
+Xbl	14f82f3fe	string	Bedrock::Threading::Async<std::string> __cdecl Parties::PartySystem::_getXblAuthToken(const char *)					
+PlayFab	14f8321b6	string	SignInAsyncResult __cdecl Social::PlayFabIdentity::_completeSignInWithLinking(IdentitySignInProperties &&)					
+PlayFab	14f832221	string	SignInAsyncResult __cdecl Social::PlayFabIdentity::_postSignInDataFetching(IdentitySignInProperties &&)					
+PlayFab	14f832289	string	SignInAsyncResult __cdecl Social::PlayFabIdentity::_doSignIntoPlayFab(std::shared_ptr<PlayFabSignInHandler> &, const std::string &, IdentitySignInProperties &&)					
+Xbl	14f832430	string	virtual AuthServiceStatusResult __cdecl Social::AuthServiceApi::unlinkNsaAndXblAccounts(AuthToken &&)					
+PlayFab	14f833f57	string	virtual Bedrock::Threading::Async<PlayFabGetUserDataResult> __cdecl Social::PlayFabApi::getUserPublisherData(const AuthToken &)					
+PlayFab	14f833fd7	string	virtual PlayFabSignInTaskResult __cdecl Social::PlayFabApi::signInUserWithXboxLiveAccount(bool, const AuthToken &)					
+Xbl	14f834b60	string	Bedrock::Threading::Async<brstd::optional<std::vector<XblPeopleHubUser>>> __cdecl Social::XboxLiveUser::getGamertagSearchResults(const std::string &)					
+Xbl	14f835342	string	Bedrock::Threading::Async<std::vector<XblPeopleHubUser>> __cdecl Social::XboxLiveUser::getFollowingByXuid(const std::string &)					
+PlayFab	14f836517	string	virtual PlayFabEntityTokenTaskResult __cdecl Social::PlayFabApi::getMasterPlayerAccountEntityToken(const AuthToken &, const std::string &)					
+PlayFab	14f8366ff	string	virtual PlayFabSignInTaskResult __cdecl Social::PlayFabApi::signInUserWithCustomId(const std::string &, const std::string &)					
+PlayFab	14f836a31	string	virtual PlayFabStatusResult __cdecl Social::PlayFabApi::updateUserPublisherData(const AuthToken &, const std::string &, const std::string &)					
+PlayFab	14f836bd0	string	virtual PlayFabSignInTaskResult __cdecl Social::PlayFabApi::createAccountWithCustomId(const std::string &, const std::string &, const std::string &)					
+PlayFab	14f8373aa	string	virtual PlayFabStatusResult __cdecl Social::PlayFabApi::writePlayerEvent(const AuthToken &, const std::string &, const Json::Value &)					
+Xbl	14f838427	string	Bedrock::Threading::Async<PartyTravelManager::DestinationCheckResult> __cdecl Parties::PartyTravelManager::_checkPendingDestination(const PartyDestinationXblP2P &, const brstd::optional<PartyDestinationVariant> &)					
+PlayFab	14f838988	string	virtual AuthServiceLinkedAccountsResult __cdecl Social::AuthServiceApi::getLinkedAccountsFromPlayFabIds(const std::vector<std::string> &)					
+XUser	14f83e3d1	string	Failed to retrieve XUserHandle from the XAsyncBlock!					
+XUser	14f83e3d1	string	Failed to retrieve XUserHandle from the XAsyncBlock!	140079f6f	140079f20	FUN_140079f20	READ	MOVUPS XMM0,xmmword ptr [0x14f83e3d1]
+XTaskQueue	14f83e784	string	Failed to submit callback to XTaskQueue!					
+XTaskQueue	14f83e784	string	Failed to submit callback to XTaskQueue!	1454df0ec	1454de630	FUN_1454de630	READ	MOVUPS XMM0,xmmword ptr [0x14f83e784]
+XUser	14f83ed0a	string	Failed to duplicate XUserHandle!					
+XUser	14f83ed0a	string	Failed to duplicate XUserHandle!	14007a264	14007a220	FUN_14007a220	READ	MOVUPS XMM0,xmmword ptr [0x14f83ed0a]
+XUser	14f83f258	string	Call for XUserAddAsync either missed or failed!					
+XUser	14f83f258	string	Call for XUserAddAsync either missed or failed!	14007a0ef	14007a0a0	FUN_14007a0a0	READ	MOVUPS XMM0,xmmword ptr [0x14f83f258]
+GameInput	14f866698	string	GameInputInitialize					
+GameInput	14f867b68	string	GameInputCreate					
+XGameRuntime	14f884bc8	string	XGameRuntimeInitialize must be called before making this call.					
+GameInput	14f890728	unicode	SOFTWARE\Microsoft\GameInput					
+GameInput	14f8908f0	unicode	GameInput.dll					
+GameInput	14f890930	unicode	GameInputRedist.dll					
+xgameruntime.dll	14f890a00	unicode	xgameruntime.dll					
+xgameruntime.dll	14f890a00	string	xgameruntime.dll	14e938e2d	14e938dc0	FUN_14e938dc0	READ	MOV RCX,qword ptr [0x15230a008]
+xgameruntime.dll	14f890a00	string	xgameruntime.dll	14e938d6d	14e938cf4	FUN_14e938cf4	READ	MOV R8,qword ptr [0x15230a008]
+XGameRuntime	14f898480	string	XGameRuntime is outdated and does not support these initialization options.					
+XGameRuntime	14f899380	string	XGameRuntime is missing required dependencies, run GamingRepair.exe to resolve.					
+Xbl	14f9ad392	TerminatedCString	XblAchievementsGetAchievementsForTitleIdAsync					
+Xbl	14f9ad3c2	TerminatedCString	XblAchievementsGetAchievementsForTitleIdResult					
+Xbl	14f9ad3f4	TerminatedCString	XblAchievementsResultCloseHandle					
+Xbl	14f9ad418	TerminatedCString	XblAchievementsResultDuplicateHandle					
+Xbl	14f9ad440	TerminatedCString	XblAchievementsResultGetAchievements					
+Xbl	14f9ad468	TerminatedCString	XblAchievementsResultGetNextAsync					
+Xbl	14f9ad48c	TerminatedCString	XblAchievementsResultGetNextResult					
+Xbl	14f9ad4b2	TerminatedCString	XblAchievementsResultHasNext					
+Xbl	14f9ad4d2	TerminatedCString	XblCleanupAsync					
+Xbl	14f9ad4e4	TerminatedCString	XblContextCloseHandle					
+Xbl	14f9ad4fc	TerminatedCString	XblContextCreateHandle					
+Xbl	14f9ad516	TerminatedCString	XblContextDuplicateHandle					
+Xbl	14f9ad532	TerminatedCString	XblEventsWriteInGameEvent					
+Xbl	14f9ad54e	TerminatedCString	XblInitialize					
+Xbl	14f9ad55e	TerminatedCString	XblMultiplayerEventArgsMembers					
+Xbl	14f9ad580	TerminatedCString	XblMultiplayerEventArgsMembersCount					
+Xbl	14f9ad5a6	TerminatedCString	XblMultiplayerEventArgsPropertiesJson					
+Xbl	14f9ad5ce	TerminatedCString	XblMultiplayerGetActivitiesForSocialGroupAsync					
+Xbl	14f9ad600	TerminatedCString	XblMultiplayerGetActivitiesForSocialGroupResult					
+Xbl	14f9ad632	TerminatedCString	XblMultiplayerGetActivitiesForSocialGroupResultCount					
+Xbl	14f9ad66a	TerminatedCString	XblMultiplayerGetActivitiesWithPropertiesForUsersAsync					
+Xbl	14f9ad6a4	TerminatedCString	XblMultiplayerGetActivitiesWithPropertiesForUsersResult					
+Xbl	14f9ad6de	TerminatedCString	XblMultiplayerGetActivitiesWithPropertiesForUsersResultSize					
+Xbl	14f9ad71c	TerminatedCString	XblMultiplayerGetSessionAsync					
+Xbl	14f9ad73c	TerminatedCString	XblMultiplayerGetSessionByHandleAsync					
+Xbl	14f9ad764	TerminatedCString	XblMultiplayerGetSessionByHandleResult					
+Xbl	14f9ad78e	TerminatedCString	XblMultiplayerManagerDoWork					
+Xbl	14f9ad7ac	TerminatedCString	XblMultiplayerManagerInitialize					
+Xbl	14f9ad7ce	TerminatedCString	XblMultiplayerManagerJoinLobby					
+Xbl	14f9ad7f0	TerminatedCString	XblMultiplayerManagerJoinability					
+Xbl	14f9ad814	TerminatedCString	XblMultiplayerManagerLobbySessionAddLocalUser					
+Xbl	14f9ad844	TerminatedCString	XblMultiplayerManagerLobbySessionCorrelationId					
+Xbl	14f9ad876	TerminatedCString	XblMultiplayerManagerLobbySessionMembers					
+Xbl	14f9ad8a2	TerminatedCString	XblMultiplayerManagerLobbySessionMembersCount					
+Xbl	14f9ad8d2	TerminatedCString	XblMultiplayerManagerLobbySessionPropertiesJson					
+Xbl	14f9ad904	TerminatedCString	XblMultiplayerManagerLobbySessionRemoveLocalUser					
+Xbl	14f9ad938	TerminatedCString	XblMultiplayerManagerLobbySessionSessionReference					
+Xbl	14f9ad96c	TerminatedCString	XblMultiplayerManagerLobbySessionSetProperties					
+Xbl	14f9ad99e	TerminatedCString	XblMultiplayerManagerSetJoinability					
+Xbl	14f9ad9c4	TerminatedCString	XblMultiplayerSendInvitesAsync					
+Xbl	14f9ad9e6	TerminatedCString	XblMultiplayerSendInvitesResult					
+Xbl	14f9ada08	TerminatedCString	XblMultiplayerSessionCloseHandle					
+Xbl	14f9ada2c	TerminatedCString	XblMultiplayerSessionDuplicateHandle					
+Xbl	14f9ada54	TerminatedCString	XblMultiplayerSessionMembers					
+Xbl	14f9ada74	TerminatedCString	XblMultiplayerSessionSessionProperties					
+Xbl	14f9ada9e	TerminatedCString	XblMultiplayerSessionSessionReference					
+Xbl	14f9adac6	TerminatedCString	XblPresenceGetPresenceAsync					
+Xbl	14f9adae4	TerminatedCString	XblPresenceGetPresenceForMultipleUsersAsync					
+Xbl	14f9adb12	TerminatedCString	XblPresenceGetPresenceForMultipleUsersResult					
+Xbl	14f9adb42	TerminatedCString	XblPresenceGetPresenceForMultipleUsersResultCount					
+Xbl	14f9adb76	TerminatedCString	XblPresenceGetPresenceResult					
+Xbl	14f9adb96	TerminatedCString	XblPresenceRecordCloseHandle					
+Xbl	14f9adbb6	TerminatedCString	XblPresenceRecordDuplicateHandle					
+Xbl	14f9adbda	TerminatedCString	XblPresenceRecordGetDeviceRecords					
+Xbl	14f9adbfe	TerminatedCString	XblPresenceRecordGetUserState					
+Xbl	14f9adc1e	TerminatedCString	XblPresenceRecordGetXuid					
+Xbl	14f9adc3a	TerminatedCString	XblPresenceSetPresenceAsync					
+Xbl	14f9adc58	TerminatedCString	XblPrivacyBatchCheckPermissionAsync					
+Xbl	14f9adc7e	TerminatedCString	XblPrivacyBatchCheckPermissionResult					
+Xbl	14f9adca6	TerminatedCString	XblPrivacyBatchCheckPermissionResultSize					
+Xbl	14f9adcd2	TerminatedCString	XblPrivacyGetAvoidListAsync					
+Xbl	14f9adcf0	TerminatedCString	XblPrivacyGetAvoidListResult					
+Xbl	14f9add10	TerminatedCString	XblPrivacyGetAvoidListResultCount					
+Xbl	14f9add34	TerminatedCString	XblPrivacyGetMuteListAsync					
+Xbl	14f9add52	TerminatedCString	XblPrivacyGetMuteListResult					
+Xbl	14f9add70	TerminatedCString	XblPrivacyGetMuteListResultCount					
+Xbl	14f9add94	TerminatedCString	XblProfileGetUserProfileAsync					
+Xbl	14f9addb4	TerminatedCString	XblProfileGetUserProfileResult					
+Xbl	14f9addd6	TerminatedCString	XblProfileGetUserProfilesAsync					
+Xbl	14f9addf8	TerminatedCString	XblProfileGetUserProfilesResult					
+Xbl	14f9ade1a	TerminatedCString	XblProfileGetUserProfilesResultCount					
+Xbl	14f9ade42	TerminatedCString	XblSetOverrideConfiguration					
+Xbl	14f9ade60	TerminatedCString	XblSetOverrideLocale					
+Xbl	14f9ade78	TerminatedCString	XblSocialManagerAddLocalUser					
+Xbl	14f9ade98	TerminatedCString	XblSocialManagerCreateSocialUserGroupFromFilters					
+Xbl	14f9adecc	TerminatedCString	XblSocialManagerDestroySocialUserGroup					
+Xbl	14f9adef6	TerminatedCString	XblSocialManagerDoWork					
+Xbl	14f9adf10	TerminatedCString	XblSocialManagerRemoveLocalUser					
+Xbl	14f9adf32	TerminatedCString	XblSocialManagerSetRichPresencePollingStatus					
+Xbl	14f9adf62	TerminatedCString	XblSocialManagerUserGroupGetUsers					
+Xbl	14f9adf86	TerminatedCString	XblSocialSubmitReputationFeedbackAsync					
+Xbl	14f9adfb0	TerminatedCString	XblUserStatisticsGetMultipleUserStatisticsForMultipleServiceConfigurationsAsync					
+Xbl	14f9ae002	TerminatedCString	XblUserStatisticsGetMultipleUserStatisticsForMultipleServiceConfigurationsResult					
+Xbl	14f9ae056	TerminatedCString	XblUserStatisticsGetMultipleUserStatisticsForMultipleServiceConfigurationsResultSize					
+PlayFab	14f9b1141	TerminatedCString	PlayFabMultiplayerGDK.dll					
+XUser	152313bc0	string	.P6AXPEAUXUser@@@_E					
+XUser	152313bf0	string	.P6AJPEAUXUser@@PEAPEAU0@@_E					
+Xbl	152317950	string	.?AV<lambda_1>@?0???R<lambda_34>@?0??updateData@FollowersList@Social@@UEAAXXZ@QEBA?A?<auto>@@V?$optional@V?$vector@UXblPeopleHubUser@Social@@V?$allocator@UXblPeopleHubUser@Social@@@std@@@std@@@std@@@Z@					
+Xbl	152317a30	string	.?AV<lambda_1>@?0??_setPredecessor@?$BackgroundTask@XV?$vector@UXblPeopleHubUser@Social@@V?$allocator@UXblPeopleHubUser@Social@@@std@@@std@@@@AEAAXV?$SharedAsync@V?$vector@UXblPeopleHubUser@Social@@V?$allocator@UXblPeopleHubUser@Social@@@std@@@std@@@Threading@Bedrock@@_N@Z@					
+Xbl	15231b7b0	string	.?AV<lambda_1>@?0??_setPredecessor@?$BackgroundTask@XV?$optional@V?$vector@UXblPeopleHubUser@Social@@V?$allocator@UXblPeopleHubUser@Social@@@std@@@std@@@std@@@@AEAAXV?$SharedAsync@V?$optional@V?$vector@UXblPeopleHubUser@Social@@V?$allocator@UXblPeopleHubUser@Social@@@std@@@std@@@std@@@Threading@Bedrock@@_N@Z@					
+Xbl	152328e40	string	.?AV<lambda_1>@?0??_setPredecessor@?$BackgroundTask@V?$optional@V?$vector@UXblPeopleHubUser@Social@@V?$allocator@UXblPeopleHubUser@Social@@@std@@@std@@@std@@VResponse@Http@Bedrock@@@@AEAAXV?$SharedAsync@VResponse@Http@Bedrock@@@Threading@Bedrock@@_N@Z@					
+Xbl	152328f50	string	.?AV<lambda_1>@?0??_setPredecessor@?$BackgroundTask@V?$optional@V?$vector@UXblPeopleHubUser@Social@@V?$allocator@UXblPeopleHubUser@Social@@@std@@@std@@@std@@V12@@@AEAAXV?$SharedAsync@V?$optional@V?$vector@UXblPeopleHubUser@Social@@V?$allocator@UXblPeopleHubUser@Social@@@std@@@std@@@std@@@Threading@Bedrock@@_N@Z@					
+Xbl	1523290a0	string	.?AV<lambda_1>@?0??_setPredecessor@?$BackgroundTask@V?$vector@UXblPeopleHubUser@Social@@V?$allocator@UXblPeopleHubUser@Social@@@std@@@std@@VResponse@Http@Bedrock@@@@AEAAXV?$SharedAsync@VResponse@Http@Bedrock@@@Threading@Bedrock@@_N@Z@					
+Xbl	1523291a0	string	.?AV<lambda_1>@?0??_setPredecessor@?$BackgroundTask@V?$vector@UXblPeopleHubUser@Social@@V?$allocator@UXblPeopleHubUser@Social@@@std@@@std@@V12@@@AEAAXV?$SharedAsync@V?$vector@UXblPeopleHubUser@Social@@V?$allocator@UXblPeopleHubUser@Social@@@std@@@std@@@Threading@Bedrock@@_N@Z@					
+Xbl	1523292d0	string	.?AV<lambda_1>@?0??_setPredecessor@?$BackgroundTask@V?$optional@UXblPeopleHubUser@Social@@@std@@VResponse@Http@Bedrock@@@@AEAAXV?$SharedAsync@VResponse@Http@Bedrock@@@Threading@Bedrock@@_N@Z@					
+Xbl	1523299a0	string	.?AV<lambda_9>@?0??_moveEntries@XboxLivePeopleHubList@Social@@IEAAXAEAV?$vector@UXblPeopleHubUser@Social@@V?$allocator@UXblPeopleHubUser@Social@@@std@@@std@@@Z@					
+Xbl	15232a650	string	.?AV<lambda_1>@?0???R<lambda_48>@?0??_processAchievementPage@XboxLiveUserAchievements@Social@@AEAAXV?$XsapiHandle@PEAUXblAchievementsResult@@@4@@Z@QEBA?A?<auto>@@PEAUXAsyncBlock@@@Z@					
+Xbl	15232a720	string	.?AV<lambda_2>@?0???R<lambda_48>@?0??_processAchievementPage@XboxLiveUserAchievements@Social@@AEAAXV?$XsapiHandle@PEAUXblAchievementsResult@@@4@@Z@QEBA?A?<auto>@@PEAUXAsyncBlock@@@Z@					
+Xbl	15232a7f0	string	.?AV<lambda_48>@?0??_processAchievementPage@XboxLiveUserAchievements@Social@@AEAAXV?$XsapiHandle@PEAUXblAchievementsResult@@@3@@Z@					
+Xbl	15232ae00	string	.?AV<lambda_63>@?0??_createPresenceRecordHandle@XboxLiveUserInfo@Social@@AEAA?AV?$XsapiHandle@PEAUXblPresenceRecord@@@3@PEAUXblPresenceRecord@@@Z@					
+Xbl	15232aeb0	string	.?AV<lambda_64>@?0??_createPresenceRecordHandle@XboxLiveUserInfo@Social@@AEAA?AV?$XsapiHandle@PEAUXblPresenceRecord@@@3@PEAUXblPresenceRecord@@@Z@					
+Xbl	15237e910	string	.?AV<lambda_1>@?0??_setPredecessor@?$BackgroundTask@V?$Async@UXboxLiveUserProfileData@Social@@@Threading@Bedrock@@V?$optional@UXblPeopleHubUser@Social@@@std@@@@AEAAXV?$SharedAsync@V?$optional@UXblPeopleHubUser@Social@@@std@@@Threading@Bedrock@@_N@Z@					
+Xbl	15237eb50	string	.?AV<lambda_2>@?0???R<lambda_50>@?0??updateData@RecentlyPlayedWithList@Social@@UEAAXXZ@QEBA?A?<auto>@@V?$optional@V?$vector@UXblPeopleHubUser@Social@@V?$allocator@UXblPeopleHubUser@Social@@@std@@@std@@@std@@@Z@					
+PlayFab	1523c4160	string	.?AV<lambda_1>@?0??_setPredecessor@?$BackgroundTask@UPlayFabSignInResult@Social@@VResponse@Http@Bedrock@@@@AEAAXV?$SharedAsync@VResponse@Http@Bedrock@@@Threading@Bedrock@@_N@Z@					
+PlayFab	1523c4230	string	.?AV<lambda_1>@?0??_setPredecessor@?$BackgroundTask@UPlayFabGetTitleKeyResult@Social@@VResponse@Http@Bedrock@@@@AEAAXV?$SharedAsync@VResponse@Http@Bedrock@@@Threading@Bedrock@@_N@Z@					
+PlayFab	1523c4300	string	.?AV<lambda_1>@?0??_setPredecessor@?$BackgroundTask@UPlayFabEntityTokenResult@Social@@VResponse@Http@Bedrock@@@@AEAAXV?$SharedAsync@VResponse@Http@Bedrock@@@Threading@Bedrock@@_N@Z@					
+PlayFab	1523c43d0	string	.?AV<lambda_1>@?0??_setPredecessor@?$BackgroundTask@UPlayFabGetUserDataResult@Social@@VResponse@Http@Bedrock@@@@AEAAXV?$SharedAsync@VResponse@Http@Bedrock@@@Threading@Bedrock@@_N@Z@					
+PlayFab	1523c44a0	string	.?AV<lambda_1>@?0??_setPredecessor@?$BackgroundTask@W4PlayFabStatus@Social@@VResponse@Http@Bedrock@@@@AEAAXV?$SharedAsync@VResponse@Http@Bedrock@@@Threading@Bedrock@@_N@Z@					
+PlayFab	1523c4560	string	.?AV<lambda_1>@?0??_setPredecessor@?$BackgroundTask@V?$Async@USingleIdentitySignInResult@Social@@@Threading@Bedrock@@UPlayFabSignInResult@Social@@@@AEAAXV?$SharedAsync@UPlayFabSignInResult@Social@@@Threading@Bedrock@@_N@Z@					
+PlayFab	1523c4710	string	.?AV<lambda_1>@?0??_setPredecessor@?$BackgroundTask@_NUPlayFabEntityTokenResult@Social@@@@AEAAXV?$SharedAsync@UPlayFabEntityTokenResult@Social@@@Threading@Bedrock@@_N@Z@					
+PlayFab	1523c47d0	string	.?AV<lambda_1>@?0??_setPredecessor@?$BackgroundTask@_NUPlayFabGetUserDataResult@Social@@@@AEAAXV?$SharedAsync@UPlayFabGetUserDataResult@Social@@@Threading@Bedrock@@_N@Z@					
+PlayFab	1523c4890	string	.?AV<lambda_1>@?0??_setPredecessor@?$BackgroundTask@XUPlayFabSignInResult@Social@@@@AEAAXV?$SharedAsync@UPlayFabSignInResult@Social@@@Threading@Bedrock@@_N@Z@					
+PlayFab	1523c4940	string	.?AV<lambda_1>@?0??_setPredecessor@?$BackgroundTask@V?$Async@UPlayFabSignInResult@Social@@@Threading@Bedrock@@UAuthServiceSession@Social@@@@AEAAXV?$SharedAsync@UAuthServiceSession@Social@@@Threading@Bedrock@@_N@Z@					
+PlayFab	1523c4a30	string	.?AV<lambda_1>@?0??_wrapperComplete@?$UnwrapResultBase@UPlayFabSignInResult@Social@@@AsyncResult@Threading@Bedrock@@AEAAXXZ@					
+PlayFab	1523c4ac0	string	.?AV<lambda_1>@?0??_wrapperInit@?$UnwrapResultBase@UPlayFabSignInResult@Social@@@AsyncResult@Threading@Bedrock@@IEAAXXZ@					
+PlayFab	1523c4b50	string	.?AV<lambda_1>@?0??_setPredecessor@?$BackgroundTask@V?$Async@UPlayFabSignInResult@Social@@@Threading@Bedrock@@UAuthToken@Social@@@@AEAAXV?$SharedAsync@UAuthToken@Social@@@Threading@Bedrock@@_N@Z@					
+PlayFab	1523c4c30	string	.?AV<lambda_1>@?0??_setPredecessor@?$BackgroundTask@V?$Async@UPlayFabSignInResult@Social@@@Threading@Bedrock@@W4AuthServiceStatus@Social@@@@AEAAXV?$SharedAsync@W4AuthServiceStatus@Social@@@Threading@Bedrock@@_N@Z@					
+PlayFab	1523c4d20	string	.?AV<lambda_1>@?0??_setPredecessor@?$BackgroundTask@UPlayFabSignInResult@Social@@U12@@@AEAAXV?$SharedAsync@UPlayFabSignInResult@Social@@@Threading@Bedrock@@_N@Z@					
+PlayFab	1523c4de0	string	.?AV<lambda_1>@?0??_setPredecessor@?$BackgroundTask@V?$Async@UPlayFabSignInResult@Social@@@Threading@Bedrock@@UPlayFabGetTitleKeyResult@Social@@@@AEAAXV?$SharedAsync@UPlayFabGetTitleKeyResult@Social@@@Threading@Bedrock@@_N@Z@					
+PlayFab	1523c4ee0	string	.?AV<lambda_1>@?0??_setPredecessor@?$BackgroundTask@V?$Async@UPlayFabSignInResult@Social@@@Threading@Bedrock@@UAuthTokenResult@Social@@@@AEAAXV?$SharedAsync@UAuthTokenResult@Social@@@Threading@Bedrock@@_N@Z@					
+XUser	1523c5150	string	.?AV<lambda_1>@?0??_setPredecessor@?$BackgroundTask@Verror_code@std@@U?$pair@Verror_code@std@@V?$XsapiHandle@PEAUXUser@@@Social@@@2@@@AEAAXV?$SharedAsync@U?$pair@Verror_code@std@@V?$XsapiHandle@PEAUXUser@@@Social@@@std@@@Threading@Bedrock@@_N@Z@					
+XUser	1523c5260	string	.?AV<lambda_1>@?0??_setPredecessor@?$BackgroundTask@Verror_code@std@@V?$Result@V?$XsapiHandle@PEAUXUser@@@Social@@Verror_code@std@@@Bedrock@@@@AEAAXV?$SharedAsync@V?$Result@V?$XsapiHandle@PEAUXUser@@@Social@@Verror_code@std@@@Bedrock@@@Threading@Bedrock@@_N@Z@					
+PlayFab	1523c53c0	string	.?AV<lambda_19>@?0??_registerTreatmentListener@PlayFabIdentity@Social@@AEAAXXZ@					
+XUser	1523c5420	string	.?AV<lambda_3>@?0???R<lambda_29>@?0??tryAddDefaultUserSilently@XalApiHelpers@Social@@YA?AV?$Async@V?$Result@V?$XsapiHandle@PEAUXUser@@@Social@@Verror_code@std@@@Bedrock@@@Threading@Bedrock@@V?$not_null@V?$shared_ptr@VXalApiWrapper@Social@@@std@@@gsl@@@Z@QEBA@PEAUXAsyncBlock@@@Z@					
+XUser	1523c5550	string	.?AV<lambda_4>@?0???R<lambda_29>@?0??tryAddDefaultUserSilently@XalApiHelpers@Social@@YA?AV?$Async@V?$Result@V?$XsapiHandle@PEAUXUser@@@Social@@Verror_code@std@@@Bedrock@@@Threading@Bedrock@@V?$not_null@V?$shared_ptr@VXalApiWrapper@Social@@@std@@@gsl@@@Z@QEBA@PEAUXAsyncBlock@@@Z@					
+XTaskQueue	1523c5680	string	.?AV<lambda_37>@?0??initialize@XalApiWrapper@Social@@QEAAJPEAUXalGsdkArgs@@PEAUXTaskQueueObject@@@Z@					
+Xal	1523c5700	string	.?AV<lambda_38>@?0??cleanupAsync@XalApiWrapper@Social@@QEAAJPEAUXAsyncBlock@@@Z@					
+XUser	1523c5770	string	.?AV<lambda_39>@?0??userCloseHandle@XalApiWrapper@Social@@QEAAXPEAUXUser@@@Z@					
+XUser	1523c57d0	string	.?AV<lambda_40>@?0??userDuplicateHandle@XalApiWrapper@Social@@QEAAJPEAUXUser@@PEAPEAU4@@Z@					
+Xal	1523c5840	string	.?AV<lambda_41>@?0??addUserWithUiAsync@XalApiWrapper@Social@@QEAAJIPEAUXAsyncBlock@@@Z@					
+XUser	1523c58b0	string	.?AV<lambda_42>@?0??addUserWithUiResult@XalApiWrapper@Social@@QEAAJPEAUXAsyncBlock@@PEAPEAUXUser@@@Z@					
+Xal	1523c5930	string	.?AV<lambda_43>@?0??getSandboxSize@XalApiWrapper@Social@@QEAA_KXZ@					
+Xal	1523c5990	string	.?AV<lambda_44>@?0??getSandbox@XalApiWrapper@Social@@QEAAJ_KPEADPEA_K@Z@					
+Xal	1523c59f0	string	.?AV<lambda_45>@?0??signOutUserAsyncIsPresent@XalApiWrapper@Social@@QEAA_NXZ@					
+XUser	1523c5a50	string	.?AV<lambda_46>@?0??signOutUserAsync@XalApiWrapper@Social@@QEAAJPEAUXUser@@PEAUXAsyncBlock@@@Z@					
+Xal	1523c5ac0	string	.?AV<lambda_47>@?0??signOutUserResult@XalApiWrapper@Social@@QEAAJPEAUXAsyncBlock@@@Z@					
+Xal	1523c5b30	string	.?AV<lambda_48>@?0??tryAddDefaultUserSilentlyAsync@XalApiWrapper@Social@@QEAAJIPEAUXAsyncBlock@@@Z@					
+XUser	1523c5bb0	string	.?AV<lambda_49>@?0??tryAddDefaultUserSilentlyResult@XalApiWrapper@Social@@QEAAJPEAUXAsyncBlock@@PEAPEAUXUser@@@Z@					
+XUser	1523c5c40	string	.?AV<lambda_50>@?0??userGetAgeGroup@XalApiWrapper@Social@@QEAAJPEAUXUser@@PEAW4XalAgeGroup@@@Z@					
+XUser	1523c5cb0	string	.?AV<lambda_51>@?0??userGetGamertagSize@XalApiWrapper@Social@@QEAA_KPEAUXUser@@W4XalGamertagComponent@@@Z@					
+XUser	1523c5d30	string	.?AV<lambda_52>@?0??userGetGamertag@XalApiWrapper@Social@@QEAAJPEAUXUser@@W4XalGamertagComponent@@_KPEADPEA_K@Z@					
+XUser	1523c5dc0	string	.?AV<lambda_53>@?0??userGetId@XalApiWrapper@Social@@QEAAJPEAUXUser@@PEA_K@Z@					
+XUser	1523c5e20	string	.?AV<lambda_54>@?0??userGetLocalId@XalApiWrapper@Social@@QEAAJPEAUXUser@@PEAUXUserLocalId@@@Z@					
+XUser	1523c5e90	string	.?AV<lambda_56>@?0??userGetTokenAndSignatureSilentlyAsync@XalApiWrapper@Social@@QEAAJPEAUXUser@@PEBUXalUserGetTokenAndSignatureArgs@@PEAUXAsyncBlock@@@Z@					
+Xal	1523c5f40	string	.?AV<lambda_57>@?0??userGetTokenAndSignatureSilentlyResult@XalApiWrapper@Social@@QEAAJPEAUXAsyncBlock@@_KPEAXPEAPEAUXalUserGetTokenAndSignatureData@@PEA_K@Z@					
+Xal	1523c5ff0	string	.?AV<lambda_58>@?0??userGetTokenAndSignatureSilentlyResultSize@XalApiWrapper@Social@@QEAAJPEAUXAsyncBlock@@PEA_K@Z@					
+XUser	1523c6080	string	.?AV<lambda_59>@?0??userIsGuest@XalApiWrapper@Social@@QEAA_NPEAUXUser@@@Z@					
+XUser	1523c60e0	string	.?AV<lambda_60>@?0??userCheckPrivilege@XalApiWrapper@Social@@QEAAJPEAUXUser@@W4XalPrivilege@@PEA_NPEAW4XalPrivilegeCheckDenyReasons@@@Z@					
+XTaskQueue	1523c6180	string	.?AV<lambda_64>@?0??userRegisterChangeEventHandler@XalApiWrapper@Social@@QEAAJPEAUXTaskQueueObject@@PEAXP6AX1UXUserLocalId@@W4XUserChangeEvent@@@ZPEAUXalRegistrationToken@@@Z@					
+Xal	1523c6240	string	.?AV<lambda_65>@?0??userUnregisterChangeEventHandler@XalApiWrapper@Social@@QEAAXUXalRegistrationToken@@@Z@					
+Xbl	1523c62c0	string	.?AV<lambda_66>@?0??initialize@XblApiWrapper@Social@@QEAAJPEAUXblInitArgs@@@Z@					
+Xbl	1523c6320	string	.?AV<lambda_67>@?0??cleanupAsync@XblApiWrapper@Social@@QEAAJPEAUXAsyncBlock@@@Z@					
+XUser	1523c6390	string	.?AV<lambda_68>@?0??contextCreateHandle@XblApiWrapper@Social@@QEAAJPEAUXUser@@PEAPEAUXblContext@@@Z@					
+Xbl	1523c6410	string	.?AV<lambda_69>@?0??contextCloseHandle@XblApiWrapper@Social@@QEAAXPEAUXblContext@@@Z@					
+Xbl	1523c6480	string	.?AV<lambda_70>@?0??contextDuplicateHandle@XblApiWrapper@Social@@QEAAJPEAUXblContext@@PEAPEAU4@@Z@					
+Xbl	1523c6500	string	.?AV<lambda_71>@?0??achievementsGetAchievementsForTitleIdAsync@XblApiWrapper@Social@@QEAAJPEAUXblContext@@_KIW4XblAchievementType@@_NW4XblAchievementOrderBy@@IIPEAUXAsyncBlock@@@Z@					
+Xbl	1523c65d0	string	.?AV<lambda_72>@?0??achievementsGetAchievementsForTitleIdResult@XblApiWrapper@Social@@QEAAJPEAUXAsyncBlock@@PEAPEAUXblAchievementsResult@@@Z@					
+Xbl	1523c6670	string	.?AV<lambda_73>@?0??achievementsResultCloseHandle@XblApiWrapper@Social@@QEAAXPEAUXblAchievementsResult@@@Z@					
+Xbl	1523c66f0	string	.?AV<lambda_74>@?0??achievementsResultDuplicateHandle@XblApiWrapper@Social@@QEAAJPEAUXblAchievementsResult@@PEAPEAU4@@Z@					
+Xbl	1523c6780	string	.?AV<lambda_75>@?0??achievementsResultGetAchievements@XblApiWrapper@Social@@QEAAJPEAUXblAchievementsResult@@PEAPEBUXblAchievement@@PEA_K@Z@					
+Xbl	1523c6820	string	.?AV<lambda_76>@?0??achievementsResultGetNextAsync@XblApiWrapper@Social@@QEAAJPEAUXblAchievementsResult@@IPEAUXAsyncBlock@@@Z@					
+Xbl	1523c68b0	string	.?AV<lambda_77>@?0??achievementsResultGetNextResult@XblApiWrapper@Social@@QEAAJPEAUXAsyncBlock@@PEAPEAUXblAchievementsResult@@@Z@					
+Xbl	1523c6950	string	.?AV<lambda_78>@?0??achievementsResultHasNext@XblApiWrapper@Social@@QEAAJPEAUXblAchievementsResult@@PEA_N@Z@					
+Xbl	1523c69d0	string	.?AV<lambda_79>@?0??eventsWriteInGameEvent@XblApiWrapper@Social@@QEAAJPEAUXblContext@@PEBD11@Z@					
+Xbl	1523c6a40	string	.?AV<lambda_81>@?0??multiplayerEventArgsMembers@XblApiWrapper@Social@@QEAAJPEAUXblMultiplayerEventArgs@@_KPEAUXblMultiplayerManagerMember@@@Z@					
+Xbl	1523c6ae0	string	.?AV<lambda_82>@?0??multiplayerEventArgsMembersCount@XblApiWrapper@Social@@QEAAJPEAUXblMultiplayerEventArgs@@PEA_K@Z@					
+Xbl	1523c6b70	string	.?AV<lambda_83>@?0??multiplayerEventArgsPropertiesJson@XblApiWrapper@Social@@QEAAJPEAUXblMultiplayerEventArgs@@PEAPEBD@Z@					
+Xbl	1523c6c00	string	.?AV<lambda_84>@?0??multiplayerGetActivitiesForSocialGroupAsync@XblApiWrapper@Social@@QEAAJPEAUXblContext@@PEBD_K1PEAUXAsyncBlock@@@Z@					
+Xbl	1523c6ca0	string	.?AV<lambda_85>@?0??multiplayerGetActivitiesForSocialGroupResultCount@XblApiWrapper@Social@@QEAAJPEAUXAsyncBlock@@PEA_K@Z@					
+Xbl	1523c6d30	string	.?AV<lambda_86>@?0??multiplayerGetActivitiesForSocialGroupResult@XblApiWrapper@Social@@QEAAJPEAUXAsyncBlock@@_KPEAUXblMultiplayerActivityDetails@@@Z@					
+Xbl	1523c6de0	string	.?AV<lambda_87>@?0??multiplayerGetActivitiesWithPropertiesForUsersAsync@XblApiWrapper@Social@@QEAAJPEAUXblContext@@PEBDPEB_K_KPEAUXAsyncBlock@@@Z@					
+Xbl	1523c6e90	string	.?AV<lambda_88>@?0??multiplayerGetActivitiesWithPropertiesForUsersResultSize@XblApiWrapper@Social@@QEAAJPEAUXAsyncBlock@@PEA_K@Z@					
+Xbl	1523c6f30	string	.?AV<lambda_89>@?0??multiplayerGetActivitiesWithPropertiesForUsersResult@XblApiWrapper@Social@@QEAAJPEAUXAsyncBlock@@_KPEAXPEAPEAUXblMultiplayerActivityDetails@@PEA_K4@Z@					
+Xbl	1523c6ff0	string	.?AV<lambda_90>@?0??multiplayerGetSessionAsync@XblApiWrapper@Social@@QEAAJPEAUXblContext@@PEBUXblMultiplayerSessionReference@@PEAUXAsyncBlock@@@Z@					
+Xbl	1523c70a0	string	.?AV<lambda_91>@?0??multiplayerGetSessionByHandleAsync@XblApiWrapper@Social@@QEAAJPEAUXblContext@@PEBDPEAUXAsyncBlock@@@Z@					
+Xbl	1523c7130	string	.?AV<lambda_92>@?0??multiplayerGetSessionByHandleResult@XblApiWrapper@Social@@QEAAJPEAUXAsyncBlock@@PEAPEAUXblMultiplayerSession@@@Z@					
+Xbl	1523c71d0	string	.?AV<lambda_93>@?0??multiplayerManagerDoWork@XblApiWrapper@Social@@QEAAJPEAPEBUXblMultiplayerEvent@@PEA_K@Z@					
+XTaskQueue	1523c7250	string	.?AV<lambda_94>@?0??multiplayerManagerInitialize@XblApiWrapper@Social@@QEAAJPEBDPEAUXTaskQueueObject@@@Z@					
+XUser	1523c72d0	string	.?AV<lambda_95>@?0??multiplayerManagerJoinLobby@XblApiWrapper@Social@@QEAAJPEBDPEAUXUser@@@Z@					
+Xbl	1523c7340	string	.?AV<lambda_96>@?0??multiplayerManagerSetJoinability@XblApiWrapper@Social@@QEAAJW4XblMultiplayerJoinability@@PEAX@Z@					
+Xbl	1523c73d0	string	.?AV<lambda_97>@?0??multiplayerManagerJoinability@XblApiWrapper@Social@@QEAA?AW4XblMultiplayerJoinability@@XZ@					
+XUser	1523c7450	string	.?AV<lambda_98>@?0??multiplayerManagerLobbySessionAddLocalUser@XblApiWrapper@Social@@QEAAJPEAUXUser@@@Z@					
+Xbl	1523c74d0	string	.?AV<lambda_99>@?0??multiplayerManagerLobbySessionCorrelationId@XblApiWrapper@Social@@QEAAJPEAUXblGuid@@@Z@					
+Xbl	1523c7550	string	.?AV<lambda_100>@?0??multiplayerManagerLobbySessionMembers@XblApiWrapper@Social@@QEAAJ_KPEAUXblMultiplayerManagerMember@@@Z@					
+Xbl	1523c75e0	string	.?AV<lambda_101>@?0??multiplayerManagerLobbySessionMembersCount@XblApiWrapper@Social@@QEAA_KXZ@					
+Xbl	1523c7650	string	.?AV<lambda_102>@?0??multiplayerManagerLobbySessionPropertiesJson@XblApiWrapper@Social@@QEAAPEBDXZ@					
+Xbl	1523c76d0	string	.?AV<lambda_103>@?0??multiplayerManagerLobbySessionSessionReference@XblApiWrapper@Social@@QEAAJPEAUXblMultiplayerSessionReference@@@Z@					
+XUser	1523c7770	string	.?AV<lambda_104>@?0??multiplayerManagerLobbySessionRemoveLocalUser@XblApiWrapper@Social@@QEAAJPEAUXUser@@@Z@					
+Xbl	1523c77f0	string	.?AV<lambda_106>@?0??multiplayerManagerLobbySessionSetProperties@XblApiWrapper@Social@@QEAAJPEBD0PEAX@Z@					
+Xbl	1523c7870	string	.?AV<lambda_107>@?0??multiplayerSendInvitesAsync@XblApiWrapper@Social@@QEAAJPEAUXblContext@@PEBUXblMultiplayerSessionReference@@PEB_K_KIPEBD4PEAUXAsyncBlock@@@Z@					
+Xbl	1523c7930	string	.?AV<lambda_108>@?0??multiplayerSendInvitesResult@XblApiWrapper@Social@@QEAAJPEAUXAsyncBlock@@_KPEAUXblMultiplayerInviteHandle@@@Z@					
+Xbl	1523c79d0	string	.?AV<lambda_110>@?0??multiplayerSessionCloseHandle@XblApiWrapper@Social@@QEAAXPEAUXblMultiplayerSession@@@Z@					
+Xbl	1523c7a50	string	.?AV<lambda_111>@?0??multiplayerSessionDuplicateHandle@XblApiWrapper@Social@@QEAAJPEAUXblMultiplayerSession@@PEAPEAU4@@Z@					
+Xbl	1523c7ae0	string	.?AV<lambda_114>@?0??multiplayerSessionMembers@XblApiWrapper@Social@@QEAAJPEAUXblMultiplayerSession@@PEAPEBUXblMultiplayerSessionMember@@PEA_K@Z@					
+Xbl	1523c7b90	string	.?AV<lambda_117>@?0??multiplayerSessionSessionProperties@XblApiWrapper@Social@@QEAAPEBUXblMultiplayerSessionProperties@@PEAUXblMultiplayerSession@@@Z@					
+Xbl	1523c7c40	string	.?AV<lambda_118>@?0??multiplayerSessionSessionReference@XblApiWrapper@Social@@QEAAPEBUXblMultiplayerSessionReference@@PEAUXblMultiplayerSession@@@Z@					
+Xbl	1523c7cf0	string	.?AV<lambda_121>@?0??presenceRecordGetDeviceRecords@XblApiWrapper@Social@@QEAAJPEAUXblPresenceRecord@@PEAPEBUXblPresenceDeviceRecord@@PEA_K@Z@					
+Xbl	1523c7d90	string	.?AV<lambda_122>@?0??presenceGetPresenceAsync@XblApiWrapper@Social@@QEAAJPEAUXblContext@@_KPEAUXAsyncBlock@@@Z@					
+Xbl	1523c7e10	string	.?AV<lambda_123>@?0??presenceGetPresenceResult@XblApiWrapper@Social@@QEAAJPEAUXAsyncBlock@@PEAPEAUXblPresenceRecord@@@Z@					
+Xbl	1523c7ea0	string	.?AV<lambda_124>@?0??presenceGetPresenceForMultipleUsersAsync@XblApiWrapper@Social@@QEAAJPEAUXblContext@@PEA_K_KPEAUXblPresenceQueryFilters@@PEAUXAsyncBlock@@@Z@					
+Xbl	1523c7f60	string	.?AV<lambda_125>@?0??presenceGetPresenceForMultipleUsersResultCount@XblApiWrapper@Social@@QEAAJPEAUXAsyncBlock@@PEA_K@Z@					
+Xbl	1523c7ff0	string	.?AV<lambda_126>@?0??presenceGetPresenceForMultipleUsersResult@XblApiWrapper@Social@@QEAAJPEAUXAsyncBlock@@PEAPEAUXblPresenceRecord@@_K@Z@					
+Xbl	1523c8090	string	.?AV<lambda_127>@?0??presenceRecordCloseHandle@XblApiWrapper@Social@@QEAAXPEAUXblPresenceRecord@@@Z@					
+Xbl	1523c8110	string	.?AV<lambda_128>@?0??presenceRecordDuplicateHandle@XblApiWrapper@Social@@QEAAJPEAUXblPresenceRecord@@PEAPEAU4@@Z@					
+Xbl	1523c81a0	string	.?AV<lambda_129>@?0??presenceRecordGetXuid@XblApiWrapper@Social@@QEAAJPEAUXblPresenceRecord@@PEA_K@Z@					
+Xbl	1523c8220	string	.?AV<lambda_130>@?0??presenceRecordGetUserState@XblApiWrapper@Social@@QEAAJPEAUXblPresenceRecord@@PEAW4XblPresenceUserState@@@Z@					
+Xbl	1523c82c0	string	.?AV<lambda_131>@?0??presenceSetPresenceAsync@XblApiWrapper@Social@@QEAAJPEAUXblContext@@_NPEAUXblPresenceRichPresenceIds@@PEAUXAsyncBlock@@@Z@					
+Xbl	1523c8360	string	.?AV<lambda_132>@?0??privacyBatchCheckPermissionAsync@XblApiWrapper@Social@@QEAAJPEAUXblContext@@PEAW4XblPermission@@_KPEA_K2PEAW4XblAnonymousUserType@@2PEAUXAsyncBlock@@@Z@					
+Xbl	1523c8420	string	.?AV<lambda_133>@?0??privacyBatchCheckPermissionResultSize@XblApiWrapper@Social@@QEAAJPEAUXAsyncBlock@@PEA_K@Z@					
+Xbl	1523c84a0	string	.?AV<lambda_134>@?0??privacyBatchCheckPermissionResult@XblApiWrapper@Social@@QEAAJPEAUXAsyncBlock@@_KPEAXPEAPEAUXblPermissionCheckResult@@PEA_K4@Z@					
+Xbl	1523c8550	string	.?AV<lambda_135>@?0??privacyGetAvoidListAsync@XblApiWrapper@Social@@QEAAJPEAUXblContext@@PEAUXAsyncBlock@@@Z@					
+Xbl	1523c85d0	string	.?AV<lambda_136>@?0??privacyGetAvoidListResultCount@XblApiWrapper@Social@@QEAAJPEAUXAsyncBlock@@PEA_K@Z@					
+Xbl	1523c8650	string	.?AV<lambda_137>@?0??privacyGetAvoidListResult@XblApiWrapper@Social@@QEAAJPEAUXAsyncBlock@@_KPEA_K@Z@					
+Xbl	1523c86d0	string	.?AV<lambda_138>@?0??privacyGetMuteListAsync@XblApiWrapper@Social@@QEAAJPEAUXblContext@@PEAUXAsyncBlock@@@Z@					
+Xbl	1523c8750	string	.?AV<lambda_139>@?0??privacyGetMuteListResultCount@XblApiWrapper@Social@@QEAAJPEAUXAsyncBlock@@PEA_K@Z@					
+Xbl	1523c87d0	string	.?AV<lambda_140>@?0??privacyGetMuteListResult@XblApiWrapper@Social@@QEAAJPEAUXAsyncBlock@@_KPEA_K@Z@					
+Xbl	1523c8850	string	.?AV<lambda_141>@?0??profileGetUserProfileAsync@XblApiWrapper@Social@@QEAAJPEAUXblContext@@_KPEAUXAsyncBlock@@@Z@					
+Xbl	1523c88e0	string	.?AV<lambda_142>@?0??profileGetUserProfileResult@XblApiWrapper@Social@@QEAAJPEAUXAsyncBlock@@PEAUXblUserProfile@@@Z@					
+Xbl	1523c8970	string	.?AV<lambda_143>@?0??profileGetUserProfilesAsync@XblApiWrapper@Social@@QEAAJPEAUXblContext@@PEA_K_KPEAUXAsyncBlock@@@Z@					
+Xbl	1523c8a00	string	.?AV<lambda_144>@?0??profileGetUserProfilesResultCount@XblApiWrapper@Social@@QEAAJPEAUXAsyncBlock@@PEA_K@Z@					
+Xbl	1523c8a80	string	.?AV<lambda_145>@?0??profileGetUserProfilesResult@XblApiWrapper@Social@@QEAAJPEAUXAsyncBlock@@_KPEAUXblUserProfile@@@Z@					
+Xbl	1523c8b10	string	.?AV<lambda_146>@?0??setOverrideConfiguration@XblApiWrapper@Social@@QEAAJPEBDI@Z@					
+Xbl	1523c8b80	string	.?AV<lambda_147>@?0??setOverrideLocale@XblApiWrapper@Social@@QEAAJPEBD@Z@					
+XTaskQueue	1523c8be0	string	.?AV<lambda_148>@?0??socialManagerAddLocalUser@XblApiWrapper@Social@@QEAAJPEAUXUser@@W4XblSocialManagerExtraDetailLevel@@PEAUXTaskQueueObject@@@Z@					
+XUser	1523c8c90	string	.?AV<lambda_149>@?0??socialManagerCreateSocialUserGroupFromFilters@XblApiWrapper@Social@@QEAAJPEAUXUser@@W4XblPresenceFilter@@W4XblRelationshipFilter@@PEAPEAUXblSocialManagerUserGroup@@@Z@					
+Xbl	1523c8d60	string	.?AV<lambda_150>@?0??socialManagerDestroySocialUserGroup@XblApiWrapper@Social@@QEAAJPEAUXblSocialManagerUserGroup@@@Z@					
+Xbl	1523c8df0	string	.?AV<lambda_151>@?0??socialManagerDoWork@XblApiWrapper@Social@@QEAAJPEAPEBUXblSocialManagerEvent@@PEA_K@Z@					
+Xbl	1523c8e70	string	.?AV<lambda_152>@?0??socialManagerUserGroupGetUsers@XblApiWrapper@Social@@QEAAJPEAUXblSocialManagerUserGroup@@PEAPEBQEBUXblSocialManagerUser@@PEA_K@Z@					
+XUser	1523c8f20	string	.?AV<lambda_153>@?0??socialManagerRemoveLocalUser@XblApiWrapper@Social@@QEAAJPEAUXUser@@@Z@					
+XUser	1523c8f90	string	.?AV<lambda_154>@?0??socialManagerSetRichPresencePollingStatus@XblApiWrapper@Social@@QEAAJPEAUXUser@@_N@Z@					
+Xbl	1523c9010	string	.?AV<lambda_155>@?0??socialSubmitReputationFeedbackAsync@XblApiWrapper@Social@@QEAAJPEAUXblContext@@_KW4XblReputationFeedbackType@@PEBUXblMultiplayerSessionReference@@PEBD4PEAUXAsyncBlock@@@Z@					
+Xbl	1523c90f0	string	.?AV<lambda_156>@?0??userStatisticsGetMultipleUserStatisticsForMultipleServiceConfigurationsAsync@XblApiWrapper@Social@@QEAAJPEAUXblContext@@PEA_KIPEBUXblRequestedStatistics@@IPEAUXAsyncBlock@@@Z@					
+Xbl	1523c91d0	string	.?AV<lambda_157>@?0??userStatisticsGetMultipleUserStatisticsForMultipleServiceConfigurationsResultSize@XblApiWrapper@Social@@QEAAJPEAUXAsyncBlock@@PEA_K@Z@					
+Xbl	1523c9280	string	.?AV<lambda_158>@?0??userStatisticsGetMultipleUserStatisticsForMultipleServiceConfigurationsResult@XblApiWrapper@Social@@QEAAJPEAUXAsyncBlock@@_KPEAXPEAPEAUXblUserStatisticsResult@@PEA_K4@Z@					
+Xbl	1523c9350	string	.?AV<lambda_159>@?0???0XboxLiveIdentity@Social@@QEAA@V?$not_null@V?$NonOwnerPointer@VAppPlatform@@@Bedrock@@@gsl@@V?$shared_ptr@VXalApiWrapper@Social@@@std@@V?$shared_ptr@VXblApiWrapper@Social@@@6@@Z@					
+XUser	1523c9840	string	.?AV<lambda_1>@?0??_setPredecessor@?$BackgroundTask@V?$Async@U?$pair@Verror_code@std@@V?$XsapiHandle@PEAUXUser@@@Social@@@std@@@Threading@Bedrock@@PEAUXAsyncBlock@@@@AEAAXV?$SharedAsync@PEAUXAsyncBlock@@@Threading@Bedrock@@_N@Z@					
+XUser	1523c9940	string	.?AV<lambda_1>@?0??_wrapperComplete@?$UnwrapResultBase@U?$pair@Verror_code@std@@V?$XsapiHandle@PEAUXUser@@@Social@@@std@@@AsyncResult@Threading@Bedrock@@AEAAXXZ@					
+XUser	1523c9a00	string	.?AV<lambda_1>@?0??_wrapperInit@?$UnwrapResultBase@U?$pair@Verror_code@std@@V?$XsapiHandle@PEAUXUser@@@Social@@@std@@@AsyncResult@Threading@Bedrock@@IEAAXXZ@					
+XUser	1523c9b30	string	.?AV<lambda_3>@?0??signInCompleteHelper@Social@@YA?AV?$Async@U?$pair@Verror_code@std@@V?$XsapiHandle@PEAUXUser@@@Social@@@std@@@Threading@Bedrock@@PEAUXUser@@J@Z@					
+XUser	1523c9bf0	string	.?AV<lambda_4>@?0??signInCompleteHelper@Social@@YA?AV?$Async@U?$pair@Verror_code@std@@V?$XsapiHandle@PEAUXUser@@@Social@@@std@@@Threading@Bedrock@@PEAUXUser@@J@Z@					
+PlayFab	1523f5430	string	.?AV<lambda_10>@?0??connectToPlayFabMultiplayer@PartyChangePublisher@Parties@@QEAA?AV?$Async@X@Threading@Bedrock@@XZ@					
+PlayFab	1523f54c0	string	.?AV<lambda_11>@?0??connectToPlayFabMultiplayer@PartyChangePublisher@Parties@@QEAA?AV?$Async@X@Threading@Bedrock@@XZ@					
+PlayFab	1523f6590	string	.?AV<lambda_108>@?0??_initializePlayFabListeners@PersonaClient@@AEAAXXZ@					
+PlayFab	1523f65f0	string	.?AV<lambda_109>@?0??_initializePlayFabListeners@PersonaClient@@AEAAXXZ@					
+Xbl	1523f9af0	string	.?AV<lambda_12>@?0???0XblImmediateSigninScreenController@@QEAA@V?$shared_ptr@VMinecraftScreenModel@@@std@@AEBV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@3@1_N@Z@					
+Xbl	1523f9bb0	string	.?AV<lambda_13>@?0???0XblImmediateSigninScreenController@@QEAA@V?$shared_ptr@VMinecraftScreenModel@@@std@@AEBV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@3@1_N@Z@					
+Xbl	1523f9c70	string	.?AV<lambda_14>@?0??tick@XblImmediateSigninScreenController@@UEAA?AW4DirtyFlag@ui@@XZ@					
+GameInput	152495bf0	string	.?AV<lambda_291>@?0??onOpen@GameInputErrorScreenController@@UEAAXXZ@					
+XStore	1524ab150	string	.?AV<lambda_1>@?0??_setPredecessor@?$BackgroundTask@PEAUXStoreContext@@X@@AEAAXV?$SharedAsync@X@Threading@Bedrock@@_N@Z@					
+XStore	1524ab1e0	string	.?AV<lambda_1>@?0??_setPredecessor@?$BackgroundTask@V?$Async@J@Threading@Bedrock@@PEAUXStoreContext@@@@AEAAXV?$SharedAsync@PEAUXStoreContext@@@Threading@Bedrock@@_N@Z@					
+PlayFab	1525cd210	string	.?AV<lambda_25>@?0???0PersonaServiceSetAppearanceRequestHandler@persona@@QEAA@V?$vector@V?$shared_ptr@VProfile@persona@@@std@@V?$allocator@V?$shared_ptr@VProfile@persona@@@std@@@2@@std@@V?$shared_ptr@VPlayFabIdentity@Social@@@4@W4RequestPriority@Http@Bedrock@@V?$function@$$A6AXW4StatusCode@Http@Bedrock@@AEBV?$unordered_map@W4ProfileType@persona@@V?$basic_string@DU?$char_traits@D@std@@V?$allocator@					
+PlayFab	1525cd4f0	string	.?AV<lambda_26>@?0???0PersonaServiceSetAppearanceRequestHandler@persona@@QEAA@V?$vector@V?$shared_ptr@VProfile@persona@@@std@@V?$allocator@V?$shared_ptr@VProfile@persona@@@std@@@2@@std@@V?$shared_ptr@VPlayFabIdentity@Social@@@4@W4RequestPriority@Http@Bedrock@@V?$function@$$A6AXW4StatusCode@Http@Bedrock@@AEBV?$unordered_map@W4ProfileType@persona@@V?$basic_string@DU?$char_traits@D@std@@V?$allocator@					

@@ -1,0 +1,66 @@
+# ADR 0003 — Estratégia de port: carregar o PE original, implementar as fronteiras
+
+- Status: proposto (aguarda decisão)
+- Data: 2026-12-10
+- Evidência: `analysis/reports/exe-gdk-decompilation.md` §9,
+  `analysis/reports/exe-runtime-cluster.c`, ADR 0002
+
+## Contexto
+
+Não há código-fonte. O alvo é um PE32+ de 323.825.664 bytes com 991.818
+funções no `.pdata`, e a descoberta da §9 mostra que o GDK que o jogo usa não é
+uma DLL separada: é um **loader shim estático** que, em runtime, carrega
+`xgameruntime.dll` e resolve 6 símbolos (`QueryApiImpl`, `InitializeApiImpl`,
+`InitializeApiImplEx`, `InitializeApiImplEx2`, `XErrorReport`,
+`UninitializeApiImpl`). As APIs Xbl são entregues por **interfaces COM-like**
+identificadas por IID, com métodos em offsets fixos de vtable.
+
+Isto tem duas consequências:
+
+1. A fronteira de substituição é pequena e enumerável (6 exports + N IIDs),
+   não 1 milhão de funções.
+2. A lógica do jogo (gameplay, render, áudio) está no PE e não será
+   recriada; ela precisa **executar** sobre uma base Linux.
+
+## Decisão proposta
+
+1. **Executar o PE original** dentro de um processo ELF64, via loader próprio
+   (`crates/pe-loader`): mapear seções, aplicar relocations, resolver imports
+   para uma camada de compatibilidade, rodar inicializadores TLS e transferir
+   para o entry point `0x14eea6340`.
+2. A camada de compatibilidade é **porta explícita**, não emulação genérica:
+   cada import usado é mapeado para um crate/`native` com comportamento real
+   ou falha explícita (`ENOSYS` + log), conforme a política de stubs.
+3. `xgameruntime.dll` é substituído por um **runtime Linux do Netherite**
+   (`crates/gdk-runtime`) que exporta os 6 símbolos e implementa as interfaces
+   por IID — a mesma superfície que o jogo procura por nome.
+4. `XTaskQueue` (porta, threads, callbacks, cancelamento) é portado como
+   implementação própria (`crates/task-queue`), já que o jogo o usa
+   internamente.
+5. Gráficos, áudio e entrada evoluem por "fazer o jogo subir": só se
+   implementa o que o boot chama, com evidência de tráfego real.
+6. Sem Wine/Proton no binário final; uso apenas como referência de
+   comparação durante o diagnóstico.
+
+### O que fica descartado
+
+- **Tradução estática do binário inteiro** (PE→ELF de 1,05 M funções):
+  frágil, não escala e perde chamadas indiretas/vtables.
+- **Reescrever o jogo**: viola o objetivo de portar.
+
+## Marcos
+
+| marco | entrega | critério de pronto |
+|---|---|---|
+| A | `crates/pe-loader` + tracer de imports | stub `0xeea6340` executa em processo Linux e as primeiras chamadas Win32 aparecem em log |
+| B | `gdk-runtime` + `task-queue` | os 6 símbolos do shim existem, IIDs respondem, testes ABI (tamanho/offset/vtable) passam |
+| C | primeiro frame | janela e primeiro frame renderizados com D3D11/12→Vulkan apenas no subconjunto chamado no boot |
+
+## Consequências
+
+- O critério de "portado" muda de "função reescrita" para "fronteira
+  implementada + comportamento observado", o que é verificável.
+- A ADR 0002 permanece válida: não se troca a DLL do jogo; a unidade de porta
+  passa a ser IID + método de vtable.
+- O trabalho de análise continua obrigatório: cada import/IID implementado
+  precisa de evidência em `analysis/`.

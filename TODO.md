@@ -20,7 +20,9 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 
 **Concluído:** análise completa do `Minecraft.Windows.exe` via REA/Ghidra (heap 8G, 19 analisadores caros desabilitados, ~20 min): **1.051.502 procedimentos**, **95.365 strings**, 10 segmentos em `analysis/reports/exe-overview.json`. Detalhes em `docs/phase2-analysis.md` §4.1.
 
-**Concluído (xrefs):** passada única gerou `analysis/reports/exe-gdk-surface.tsv` — 374 linhas, 26 refs diretas, 19 funções. `Failed to submit callback to XTaskQueue!` é referenciada por código em `0x1454de630`. Próximo: descompilar as funções candidatas e seguir vftables/RTTI (as strings `Xbl`/`Xal` são type descriptors, sem ref direta).
+**Concluído:** xrefs (`analysis/reports/exe-gdk-surface.tsv`) e descompilação das 19 funções + TLS (`analysis/reports/exe-gdk-decompilation.md`). GDK estático **confirmado** (ADR 0002).
+
+**Pausado:** análise de inicialização. Entry point decodificado à mão: `sub rsp,0x28; call 0xeea6354 (__security_init_cookie); add rsp,0x28; jmp 0xeea61cc (__scrt_common_main_seh)`. Passada pronta para retomar: `scripts/ghidra/DecompileTree.java` (árvore CRT→main, prof. 2, até 50 funções) + `ExportGdkSurface.java` v2 (tokens `xgameruntime.dll`/`gameruntime`, BFS prof. 3). Nada commitado dessa última parte ainda.
 
 **Alvo intocado:** 12.952 arquivos, hash em `analysis/hashes/sha256-tree-20261209T150513Z.txt`.
 
@@ -59,9 +61,16 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 - [ ] Analisar entry point (`0xeea6340`) e callbacks TLS por descompilação direcionada
 - [x] Localizar xrefs para tokens `XGameRuntime`, `XTaskQueue`, `XUser`, `XStore`, `Xbl`, `Xal` (`analysis/reports/exe-gdk-surface.tsv`)
 - [x] Descompilar as 19 funções com refs diretas + callbacks TLS (`analysis/reports/exe-gdk-decompilation.md`)
-- [ ] Resolver o entry point `0x140eea6340` e o bootstrap GDK (`XGameRuntimeInitialize`)
+- [x] Entry point resolvido: stub `0xeea6340` → `__security_init_cookie` → `jmp 0xeea61cc` (`__scrt_common_main_seh`)
+- [x] Call sites de `XGameRuntime` encontrados por varredura RIP-relativa (`scripts/find-rip-refs.py`): `0x14e938e54`, `0x14e9365ac`
+- [x] Descompilar o cluster de runtime (`analysis/reports/exe-runtime-cluster.c`): `XGameRuntimeInitialize`=`0x14e938e54`, loader=`0x14e938dc0`, dispatcher `QueryApiImpl`=`0x14e9365ac`
+- [x] Identificar o modelo real do GDK: **loader shim estático com 6 exports** + interfaces COM-like por IID (`analysis/reports/exe-gdk-decompilation.md` §9)
+- [x] `WinMain` = `0x140074fd0` (`CoInitializeEx(0,2)` + `MddBootstrapInitialize2(1.8)` + `FUN_14007a7e0`); entry CRT = `0x14eea61cc`
+- [x] Varredura determinística `E8 rel32` (`scripts/find-callers.py`): 82 chamadas ao dispatcher, 1 (lazy) a `XGameRuntimeInitialize`
+- [ ] Exportar tabela `thunk Xbl* → IID → offset de vtable` (`scripts/ghidra/ExportXblThunks.java`) — rodando
+- [ ] Nomear os thunks do EXE casando bytes com exports de `Microsoft.Xbox.Services.C.Thunks.dll`
 - [x] Confirmar GDK estático no EXE: **confirmado** por descompilação (`0x1454de630`, `0x14007*`); ver ADR 0002
-- [ ] Determinar quem inicializa o jogo (main/WinMain, bootstrap UWP/GDK)
+- [x] Determinar quem inicializa o jogo: `__scrt_common_main_seh` → `WinMain 0x140074fd0` → `FUN_14007a7e0` (app main, descompilação pendente)
 - [ ] Mapear uso real de `GameInput`, `D3D11/D3D12`, `DXGI`, `fmod`
 - [ ] Extrair estruturas RTTI: `XUser`, `XTaskQueueObject`, `XStoreContext`, `XAsyncBlock`
 - [ ] Comparar estruturas com headers oficiais do GDK (evidência documentada)
@@ -97,7 +106,7 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 
 ### 3.2 Pendente
 
-- [ ] Otimizar `--deep`: scanner de tokens já indexado; **medir** speedup (benchmark pendente)
+- [x] Otimizar `--deep`: scanner indexado por primeiro byte; medido **~6 s** para os 89 módulos (antes ~61 s)
 - [ ] Adicionar teste de integração com PE real (ignorado por padrão, roda sob demanda)
 - [ ] `api-database`: catálogo de APIs com status e evidência (crate ainda não criado)
 - [ ] `ghidra-bridge`: orquestração tipada do headless (hoje via script)

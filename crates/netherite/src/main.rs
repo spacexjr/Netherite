@@ -823,6 +823,7 @@ fn write_deep_scan(target: &Path, modules: &[PeInfo]) {
         exe.sha256.as_deref().unwrap_or("unavailable")
     ));
     md.push_str("Search for ASCII token occurrences. This is a presence/absence signal, not proof of a call site; confirm with Ghidra/REA.\n\n");
+    md.push_str("> This file is generated and overwritten by `netherite analyze --deep`.\n> Manual evidence lives in `gdk-surface-evidence.md`.\n\n");
     md.push_str(&format!(
         "\nException-directory functions: {}\n",
         exe.exception_functions.len()

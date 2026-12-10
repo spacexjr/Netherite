@@ -33,7 +33,8 @@ import java.util.Set;
 public class ExportGdkSurface extends GhidraScript {
     // Tokens from the deep byte scan (analysis/reports/gdk-surface.md).
     private static final String[] TOKENS = {
-        "XGameRuntime", "XTaskQueue", "XUser", "XStore", "XGameSave",
+        "XGameRuntime", "xgameruntime.dll", "gameruntime",
+        "XTaskQueue", "XUser", "XStore", "XGameSave",
         "XNetworking", "XGameInvite", "GameInput", "Xbl", "Xal", "PlayFab",
         "XalInitialize", "XblInitialize"
     };
@@ -84,7 +85,8 @@ public class ExportGdkSurface extends GhidraScript {
                 depths.add(0);
                 Set<Address> seen = new java.util.HashSet<>();
                 seen.add(strAddr);
-                while (!toVisit.isEmpty()) {
+                int visited = 0;
+                while (!toVisit.isEmpty() && visited++ < 300) {
                     Address current = toVisit.poll();
                     int depth = depths.poll();
                     for (Reference ref : refs.getReferencesTo(current)) {
@@ -98,7 +100,7 @@ public class ExportGdkSurface extends GhidraScript {
                                 f == null ? "" : f.getEntryPoint(),
                                 f == null ? "" : sanitize(f.getName()),
                                 ref.getReferenceType(), sanitize(insn.toString()));
-                        } else if (depth < 2 && seen.add(from)) {
+                        } else if (depth < 3 && seen.add(from)) {
                             toVisit.add(from);
                             depths.add(depth + 1);
                         }

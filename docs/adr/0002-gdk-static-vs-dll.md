@@ -25,6 +25,14 @@ implementação dessas APIs (`0x1454de630` monta e lança
 4. Descobertas de endereço/assinatura exigem evidência em `analysis/` antes de
    qualquer implementação.
 
+## Emenda (2026-12-10)
+
+A descompilação do cluster `0x14e938e54`/`0x14e9365ac` refinou o ponto 2: o
+código GDK estático do EXE é o **loader shim** (6 exports de
+`xgameruntime.dll` + interfaces por IID), não a implementação das APIs Xbl.
+A unidade de porta passa a ser **IID + método de vtable**; ver
+`analysis/reports/exe-gdk-decompilation.md` §9 e a ADR 0003.
+
 ## Consequências
 
 - Cada API portada precisa de mapeamento endereço→assinatura, não só nome.
