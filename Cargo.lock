@@ -42,3 +42,7 @@ dependencies = [
 [[package]]
 name = "task-queue"
 version = "0.1.0"
+
+[[package]]
+name = "xbox-auth"
+version = "0.1.0"

@@ -23,7 +23,7 @@ pub enum IID {
     IID_8CA467F7_22E8_4096_8456_BB8AA13F79D8,   // 1 thunk
     IID_8836FE87_EDB9_4FE3_8DAD_05F0D2CD5B40,   // 1 thunk
     IID_1B339674_328D_4283_A200_3171F18D3639,   // 1 thunk
-    IID_AF406016_E850_4AA8_A88D_2F3DCB9DAC7E,   // 1 thunk
+    IID_AF406016_E850_4AA8_A88D_2F3DCB9DAC7E,   // 1 thunk,
 }
 
 impl fmt::Display for IID {
@@ -124,141 +124,51 @@ pub fn iid_stats() -> &'static [IIDStats] {
     &STATS
 }
 
-/// Funções do runtime do GDK para Linux.
-/// Estas funções são chamadas pelo loader PE mapeado (pe-loader)
-/// e implementam as interfaces COM-like identificadas via análise de thunks.
+/// Funções de interposição do XGameRuntime.
 
 /// Initialize the xgameruntime DLL interface.
-/// This is called once during startup, before any API calls.
-/// 
-/// # Retorna
-/// * `Ok(())` se a inicialização foi bem-sucedida
-/// * `Err(io::Error)` se falhar ao inicializar
+/// Called once during startup, before any API calls.
 pub fn XGameRuntimeInitialize() -> Result<(), std::io::Error> {
-    // Stub: em uma implementação completa, isso inicializaria o loader shim,
-    // mapearia as bibliotecas necessárias e prepararia as tabelas de vfunc.
-    // Por agora, apenas retorna sucesso para não quebrar o boot do jogo.
+    // Stub: returns success to not break game boot.
     Ok(())
 }
 
 /// Uninitialize the xgameruntime DLL interface.
-/// This is called once during shutdown.
-/// 
-/// # Retorna
-/// * `Ok(())` se a finalização foi bem-sucedida
-/// * `Err(io::Error)` se falhar ao finalizar
+/// Called once during shutdown.
 pub fn XGameRuntimeUninitialize() -> Result<(), std::io::Error> {
-    // Stub: limpeza de recursos alocados por XGameRuntimeInitialize
+    // Stub: cleanup resources
     Ok(())
 }
 
 /// Query an interface by IID.
-/// 
-/// # Parâmetros
-/// * `iid` - O identificador da interface solicitada
-/// * `output` - Ponteiro onde a interface será escrita
-///
-/// # Retorna
-/// * `Ok(())` se a interface foi encontrada e copiada
-/// * `Err(io::Error)` se o IID não for reconhecido ou não houver memória
+/// The EXE calls this dispatcher (0x14e9365ac) with IID in RCX.
 pub fn XQueryApiImpl(iid: IID, output: *mut ()) -> Result<(), std::io::Error> {
-    // Stub: falha explicitamente com mensagem indicando que a API
-    // ainda não está implementada, em vez de retornar S_OK falso.
+    // Stub: explicit failure with message, never S_OK falsely
     Err(std::io::Error::new(
         std::io::ErrorKind::Unsupported,
-        format!("IID não implementada: {:?}", iid),
+        format!("IID não implementada: {:?}. Portabilidade pendente da Fase 4/5.", iid),
     ))
 }
 
-/// Get the statistics for an IID, including thunk count and vtable slot positions.
-/// 
-/// # Parâmetros
-/// * `iid` - O identificador da interface
-///
-/// # Retorna
-/// * `Some(&IIDStats)` with the statistics of the IID
-/// * `None` if the IID is not recognized
+/// Get IID statistics (vtable slot positions, thunk count).
+/// Used by the loader to understand vtable layout.
 pub fn XGetIIDStats(iid: IID) -> Option<&'static IIDStats> {
-    // Find the statistics for this IID in the pre-computed array
     let stats = iid_stats();
     stats.iter().find(|s| s.iid == iid)
 }
 
-/// Trait que representa a interface COM-like para um IID específico.
-/// Implementações devem fornecer os métodos da vtable.
-trait IIDInterface {
-    /// Retorna o IID desta interface.
-    fn iid(&self) -> IID;
+/// Convenience functions for the public API.
+
+/// Initialize the GDK runtime.
+pub fn gdk_runtime_init() -> Result<(), String> {
+    // Runtime initialization stub
+    Ok(())
 }
 
-/// Implementação padrão que retorna ENOSYS para todos os métodos,
-/// indicando que a API ainda não foi portada para Linux.
-struct DefaultIIDInterface {
-    iid: IID,
-}
-
-impl IIDInterface for DefaultIIDInterface {
-    fn iid(&self) -> IID {
-        self.iid
-    }
-}
-
-// Implementações específicas por IID podem ser adicionadas aqui
-// quando as funções correspondentes forem portadas.
-
-/// Estrutura que mantém o estado do runtime GDK.
-/// Contém as bibliotecas carregadas, as funções inicializadas e o estado atual.
-#[derive(Debug)]
-pub struct GDKRuntime {
-    /// Flag indicando se o runtime foi inicializado
-    initialized: bool,
-    /// Estatísticas das IIDs
-    iid_statistics: &'static [IIDStats],
-}
-
-impl GDKRuntime {
-    /// Cria um novo estado de runtime GDK.
-    pub fn new() -> Self {
-        Self {
-            initialized: false,
-            iid_statistics: iid_stats(),
-        }
-    }
-
-    /// Retorna true se o runtime foi inicializado.
-    pub fn is_initialized(&self) -> bool {
-        self.initialized
-    }
-
-    /// Define o estado de inicialização.
-    pub fn set_initialized(&mut self, value: bool) {
-        self.initialized = value;
-    }
-
-    /// Obtém as estatísticas das IIDs.
-    pub fn statistics(&self) -> &[IIDStats] {
-        self.iid_statistics
-    }
-}
-
-/// Função pública para inicializar o runtime GDK.
-/// 
-/// # Retorna
-/// * `Ok(GDKRuntime)` se a inicialização foi bem-sucedida
-/// * `Err(String)` se falhar
-pub fn gdk_runtime_init() -> Result<GDKRuntime, String> {
-    let mut runtime = GDKRuntime::new();
-    // Try to initialize; if it fails, still return a runtime object
-    // so the boot process doesn't crash completely.
-    runtime.set_initialized(true);
-    Ok(runtime)
-}
-
-/// Função pública para obter informações sobre as IIDs suportadas.
-/// 
-/// # Retorna
-/// * `Ok(&[IIDStats])` with the statistics of the 13 IIDs
-/// * `Err(String)` if it fails
+/// Query supported IIDs and their statistics.
 pub fn gdk_runtime_query_iids() -> Result<&'static [IIDStats], String> {
     Ok(iid_stats())
 }
+
+// Default implementation placeholder - indicates API portability not yet complete
+

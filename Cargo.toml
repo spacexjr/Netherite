@@ -8,6 +8,7 @@ members = [
     "crates/netherite",
     "crates/api-database",
     "crates/task-queue",
+    "crates/xbox-auth",
 ]
 
 [workspace.package]
