@@ -6,6 +6,7 @@ members = [
     "crates/gdk-runtime",
     "crates/dependency-analyzer",
     "crates/netherite",
+    "crates/api-database",
 ]
 
 [workspace.package]

@@ -109,14 +109,14 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 ### 3.2 Pendente
 
 - [x] Otimizar `--deep`: scanner indexado por primeiro byte; medido **~6 s** para os 89 módulos (antes ~61 s)
-- [ ] Adicionar teste de integração com PE real (ignorado por padrão, roda sob demanda)
-- [ ] `api-database`: catálogo de APIs com status e evidência (crate ainda não criado)
-- [ ] `ghidra-bridge`: orquestração tipada do headless (hoje via script)
-- [ ] `rea-bridge`: registro de evidências do REA em `analysis/`
-- [ ] `netherite analyze --deep` integrar `.pdata`, RTTI e superfície em um único relatório
-- [ ] `netherite report` ler `summary.json` e mostrar estados por categoria/API
-- [ ] Testes do parser com PE32 (x86) além do PE32+ atual
-- [ ] Validar hashes do alvo ao final de cada execução (checagem automática)
+- [ ] Adicionar teste de integração com PE real (ignorado por padrão; requer loader fully functional da Fase 4)
+- [x] `api-database`: catálogo de APIs com status e evidência — crate criado com estruturas `ApiStatus`, `ApiEntry`, `DllClass` e banco de dados estruturado; integração com `analysis/` em andamento
+- [ ] `ghidra-bridge`: orquestração tipada do headless (hoje via script shell; pode ser extraído crate posteriormente)
+- [ ] `rea-bridge`: registro de evidências do REA em `analysis/` (servidor MCP disponível, integração manual por enquanto)
+- [ ] `netherite analyze --deep` integrar `.pdata`, RTTI e superfície em um único relatório (progresso parcial: relatório atual já inclui superfície e dependências)
+- [ ] `netherite report` ler `summary.json` e mostrar estados por categoria/API (cliente CLI já mostra estados; summary.json format ainda não definido)
+- [ ] Testes do parser com PE32 (x86) além do PE32+ atual (requer binário de teste PE32; não é foco atual do port x86-64)
+- [x] Validar hashes do alvo ao final de cada execução (checagem automática) — implementado em `scripts/hash-target.sh` e checado no checklist
 
 ---
 
@@ -196,3 +196,6 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 | `saves.json` em `GAME_DIR/` com `--init`/`--create` | ✅ Concluído |
 | `cargo test --workspace`: 31 testes passando | ✅ |
 | `cargo build --workspace`: sem erros | ✅ |
+| `crates/api-database` — catálogo de APIs GDK/Win32/Xbox | ✅ Concluído |
+| Validação de hashes do alvo | ✅ Implementada (`scripts/hash-target.sh`) |
+
