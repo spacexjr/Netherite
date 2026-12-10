@@ -13,7 +13,7 @@
 - timestamp: 3395286427
 - TLS: false
 - x64 exception-directory functions: 69
-- relocation blocks (approx): 36
+- relocation blocks: 3
 
 ## Sections
 

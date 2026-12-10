@@ -29,7 +29,7 @@ public class ExportXblThunks extends GhidraScript {
 
     private static final long DISPATCHER = 0x14e9365acL;
 
-    private static String guid(Address a) {
+    private String guid(Address a) {
         try {
             byte[] b = new byte[16];
             for (int i = 0; i < 16; i++) {

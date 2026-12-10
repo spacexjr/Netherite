@@ -94,6 +94,29 @@ impl Section {
 pub struct ImportedFunction {
     pub name: Option<String>,
     pub ordinal: Option<u16>,
+    /// RVA of the IAT slot the loader must patch with the resolved address.
+    /// Zero only when the PE has no usable FirstThunk for the descriptor.
+    pub iat_rva: u32,
+}
+
+/// Base relocation types used by x86-64 PE images (IMAGE_REL_BASED_*).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RelocationKind {
+    Absolute,
+    High,
+    Low,
+    HighLow,
+    HighAdj,
+    Dir64,
+    /// Type not handled by the port (must be reported, never guessed).
+    Other(u8),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Relocation {
+    /// RVA of the 16/32/64-bit field to patch.
+    pub rva: u32,
+    pub kind: RelocationKind,
 }
 
 impl ImportedFunction {
@@ -162,7 +185,10 @@ pub struct PeInfo {
     pub exception_functions: Vec<FunctionRange>,
     /// TLS callback RVAs resolved from the TLS directory.
     pub tls_callbacks: Vec<u32>,
+    /// Number of base-relocation blocks in `.reloc`.
     pub relocation_count: u32,
+    /// Every base-relocation entry, in file order.
+    pub relocations: Vec<Relocation>,
 }
 
 impl PeInfo {
@@ -481,17 +507,45 @@ pub fn parse_bytes(path: PathBuf, bytes: &[u8]) -> Result<PeInfo> {
             }
         }
     }
-    let relocation_count = if let Some((rva, size)) = dir(5) {
-        if size >= 8 && rva_to_offset(rva).is_some() {
-            // Number of 0x0a00 (IMAGE_REL_BASED_DIR64) / 0x0003 (HIGHLOW) blocks
-            // is not directly stored; report the block byte size instead of
-            // fabricating an entry count.
-            size / 10
-        } else {
-            0
-        }
-    } else {
-        0
+    let (relocation_count, relocations) = match dir(5) {
+        Some((rva, size)) if size >= 8 => match rva_to_offset(rva) {
+            Some(mut cursor) => {
+                let end = (cursor + size as usize).min(bytes.len());
+                let mut blocks = 0u32;
+                let mut entries = Vec::new();
+                while cursor + 8 <= end {
+                    let page_rva = u32_at(bytes, cursor, "Reloc.PageRVA")?;
+                    let block_size = u32_at(bytes, cursor + 4, "Reloc.BlockSize")? as usize;
+                    if block_size < 8 || cursor + block_size > end {
+                        // A malformed block must stop the walk, not be guessed.
+                        break;
+                    }
+                    blocks += 1;
+                    let count = (block_size - 8) / 2;
+                    entries.reserve(count);
+                    for i in 0..count {
+                        let raw = u16_at(bytes, cursor + 8 + i * 2, "Reloc.Entry")?;
+                        let kind = match raw >> 12 {
+                            0 => RelocationKind::Absolute,
+                            1 => RelocationKind::High,
+                            2 => RelocationKind::Low,
+                            3 => RelocationKind::HighLow,
+                            4 => RelocationKind::HighAdj,
+                            10 => RelocationKind::Dir64,
+                            other => RelocationKind::Other(other as u8),
+                        };
+                        entries.push(Relocation {
+                            rva: page_rva + u32::from(raw & 0x0fff),
+                            kind,
+                        });
+                    }
+                    cursor += block_size;
+                }
+                (blocks, entries)
+            }
+            None => (0, Vec::new()),
+        },
+        _ => (0, Vec::new()),
     };
 
     Ok(PeInfo {
@@ -518,6 +572,7 @@ pub fn parse_bytes(path: PathBuf, bytes: &[u8]) -> Result<PeInfo> {
         exception_functions,
         tls_callbacks,
         relocation_count,
+        relocations,
     })
 }
 
@@ -564,10 +619,17 @@ where
         } else {
             first_thunk
         };
+        // FirstThunk is the IAT itself; fall back to the ILT only when absent.
+        let iat_base = if first_thunk != 0 {
+            first_thunk
+        } else {
+            thunk_rva
+        };
         let mut functions = Vec::new();
         if let Some(thunk_base) = rva_to_offset(thunk_rva) {
             let step = if is_64 { 8 } else { 4 };
             let mut t = thunk_base;
+            let mut slot = iat_base;
             // Hard cap: a descriptor cannot reasonably have more thunks than
             // the remaining file bytes / step.
             let cap = bytes.len().saturating_sub(t) / step;
@@ -586,15 +648,18 @@ where
                     functions.push(ImportedFunction {
                         name: None,
                         ordinal: Some((value & 0xffff) as u16),
+                        iat_rva: slot,
                     });
                 } else if let Some(name_off) = rva_to_offset(value) {
                     // skip 2-byte hint
                     functions.push(ImportedFunction {
                         name: Some(c_string(bytes, name_off + 2, "import name")?),
                         ordinal: None,
+                        iat_rva: slot,
                     });
                 }
                 t += step;
+                slot = slot.saturating_add(step as u32);
             }
         }
         out.push(ImportLibrary {
@@ -665,11 +730,13 @@ where
             break;
         }
         let thunk_rva = to_rva(if int_field != 0 { int_field } else { iat_field });
+        let iat_base = to_rva(iat_field).or(thunk_rva).unwrap_or(0);
         let mut functions = Vec::new();
         if let Some(thunk_rva) = thunk_rva {
             if let Some(thunk_base) = rva_to_offset(thunk_rva) {
                 let step = if is_64 { 8 } else { 4 };
                 let mut t = thunk_base;
+                let mut slot = iat_base;
                 let cap = bytes.len().saturating_sub(t) / step;
                 for _ in 0..cap {
                     let (value, by_ordinal) = if is_64 {
@@ -686,6 +753,7 @@ where
                         functions.push(ImportedFunction {
                             name: None,
                             ordinal: Some((value & 0xffff) as u16),
+                            iat_rva: slot,
                         });
                     } else if let Some(off) = rva_to_offset(value as u32) {
                         // In delay descriptors the thunk points at a
@@ -693,9 +761,11 @@ where
                         functions.push(ImportedFunction {
                             name: Some(c_string(bytes, off + 2, "delay import name")?),
                             ordinal: None,
+                            iat_rva: slot,
                         });
                     }
                     t += step;
+                    slot = slot.saturating_add(step as u32);
                 }
             }
         }
@@ -859,6 +929,56 @@ mod tests {
     }
 
     #[test]
+    /// Integration check against the read-only target. Ignored by default
+    /// because it parses a 323 MB binary; run with:
+    /// `cargo test -p pe-analyzer -- --ignored real_exe`
+    #[test]
+    #[ignore = "requires the read-only Minecraft target"]
+    fn real_exe_exposes_iat_slots_and_relocations() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../Minecraft26.63GDK/Minecraft.Windows.exe");
+        if !path.is_file() {
+            eprintln!("target not present, skipping: {}", path.display());
+            return;
+        }
+        let info = parse_file(&path).expect("parse target");
+        let functions: Vec<&ImportedFunction> = info
+            .imports
+            .iter()
+            .flat_map(|l| l.functions.iter())
+            .collect();
+        // The EXE itself imports 1012 functions (the 14.697 figure covers all
+        // 89 modules analysed together).
+        assert!(
+            functions.len() > 1_000,
+            "expected the full import surface, got {}",
+            functions.len()
+        );
+        assert!(
+            functions.iter().all(|f| f.iat_rva != 0),
+            "every imported function must have an IAT slot"
+        );
+        // Measured on the 26.63 target: 2444 blocks, 502.706 entries.
+        assert!(info.relocation_count > 2_000, "relocation blocks");
+        assert!(
+            info.relocations.len() > 500_000,
+            "relocation entries: {}",
+            info.relocations.len()
+        );
+        assert!(
+            info.relocations
+                .iter()
+                .any(|r| r.kind == RelocationKind::Dir64),
+            "an x86-64 image must contain DIR64 relocations"
+        );
+        // Every relocation must land inside a mapped section.
+        assert!(info
+            .relocations
+            .iter()
+            .filter(|r| r.kind != RelocationKind::Absolute)
+            .all(|r| info.sections.iter().any(|s| s.contains_rva(r.rva))));
+    }
+
     fn parses_synthetic_pe64() {
         let info = parse_bytes(PathBuf::from("demo.dll"), &synthetic_pe64()).unwrap();
         assert_eq!(info.machine, 0x8664);

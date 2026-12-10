@@ -568,10 +568,7 @@ fn module_report(info: &PeInfo) -> String {
         "- x64 exception-directory functions: {}\n",
         info.exception_functions.len()
     ));
-    s.push_str(&format!(
-        "- relocation blocks (approx): {}\n",
-        info.relocation_count
-    ));
+    s.push_str(&format!("- relocation blocks: {}\n", info.relocation_count));
 
     s.push_str("\n## Sections\n\n| name | RVA | vsize | raw off | raw size | flags |\n|---|---|---|---|---|---|\n");
     for sec in &info.sections {

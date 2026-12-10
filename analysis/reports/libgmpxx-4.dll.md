@@ -14,7 +14,7 @@
 - TLS: true
 - TLS callbacks: 0x24b0, 0x2480
 - x64 exception-directory functions: 49
-- relocation blocks (approx): 10
+- relocation blocks: 4
 
 ## Sections
 

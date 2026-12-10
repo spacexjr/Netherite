@@ -42,6 +42,29 @@ Isto tem duas consequências:
 6. Sem Wine/Proton no binário final; uso apenas como referência de
    comparação durante o diagnóstico.
 
+## Sem Wine — o jogo roda como se fosse Linux nativo
+
+Requisito explícito do usuário. Na prática o port não pode:
+
+- linkar `libwine`, `ntdll`, `kernel32` do Wine ou qualquer DLL Windows;
+- executar `wineserver`, criar prefixo, registry, drive `Z:`;
+- depender de tradução binária genérica (QEMU/FEX/Box64) nem de uma VM;
+- expor "Windows" para o jogador em qualquer etapa.
+
+O que existe é:
+
+1. **Loader PE próprio** (`crates/pe-loader`): lê `Minecraft.Windows.exe` da
+   pasta do jogo, mapeia em memória do processo Linux, aplica relocations e
+   transfere para o código original. O x86-64 é o mesmo — não há emulação de
+   CPU, é execução nativa do código do jogo.
+2. **Camada de APIs própria** (`libnetherite_*.so`): cada import Win32/WinRT/GDK
+   usado é implementado para Linux com evidência, ou falha explicitamente.
+3. **Subsistemas nativos**: Vulkan (gráficos), PipeWire/PulseAudio/ALSA
+   (áudio), evdev/hidraw + gamepad (entrada), Wayland/X11 (janela).
+
+Para o jogador o resultado é um binário Linux normal: `./netherite`. Nenhuma
+biblioteca ou processo do Windows participa.
+
 ### O que fica descartado
 
 - **Tradução estática do binário inteiro** (PE→ELF de 1,05 M funções):
