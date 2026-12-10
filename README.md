@@ -75,10 +75,14 @@ pasta do jogo, ao lado dos arquivos originais:
 <game folder>/
 ├── Minecraft.Windows.exe   # original, intocado
 ├── netherite               # ELF64 do port
+├── *.dll                   # DLLs originais, intocadas
+├── libnetherite_*.so       # bibliotecas do port (adicionadas)
 └── ...                     # demais arquivos originais, intocados
 ```
 
-O binário descobre a pasta do jogo a partir do próprio caminho
+As bibliotecas do port (`libnetherite_*.so`) ficam no mesmo diretório e são
+resolvidas via `$ORIGIN`, sem `patchelf`/`LD_LIBRARY_PATH`. O binário descobre
+a pasta do jogo a partir do próprio caminho
 (`--game-dir`, `$NETHERITE_GAME_DIR`, diretório do executável, CWD). Nada é
 escrito na pasta do jogo além do próprio binário copiado pelo usuário.
 Ver `docs/adr/0004-install-layout.md`.

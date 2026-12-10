@@ -117,8 +117,9 @@ Regras de ownership:
 - `native/*` — só quando ABI C/C++ for inevitável (vtable COM, structs por valor, libs C).
 - `runtime/lib` — `.so` resultantes; `runtime/modules` — módulos carregáveis; `runtime/config` — configs de execução.
 - `dist/netherite` — ELF64 final; instalação = copiar para dentro da pasta do
-  jogo, ao lado de `Minecraft.Windows.exe`. Nunca modificar arquivos do jogo
-  (ver ADR 0004).
+  jogo, ao lado de `Minecraft.Windows.exe`, junto com as bibliotecas
+  `libnetherite_*.so` (resolvidas por `$ORIGIN`). Instalação aditiva: nunca
+  modificar arquivos do jogo (ver ADR 0004).
 - `analysis/` — **dados derivados**, nunca fontes editadas à mão sem script reprodutível em `scripts/`.
 - `tmp/` — descartável. Nada versionado.
 

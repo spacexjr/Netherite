@@ -18,13 +18,21 @@ O usuário definiu o layout desejado:
 <game folder>/
 ├── Minecraft.Windows.exe     # original, intocado
 ├── netherite                 # ELF64 do port (este projeto)
-├── *.dll, assets, ...        # originais, intocados
+├── *.dll                     # DLLs originais, intocadas
+├── libnetherite_*.so         # bibliotecas do port, adicionadas
+├── assets, data, ...         # demais arquivos originais, intocados
 ```
+
+A instalação é **puramente aditiva**: nada existente muda; novos arquivos do
+port convivem com os originais no mesmo diretório.
 
 ## Decisão
 
 1. **Um binário ELF chamado `netherite`** é o artefato final. Ele é copiado
    para dentro da pasta do jogo, ao lado de `Minecraft.Windows.exe`.
+   Bibliotecas compartilhadas do port vão no mesmo diretório, com prefixo
+   `libnetherite_` (`libnetherite_gdk.so`, `libnetherite_taskqueue.so`, …),
+   resolvidas por `$ORIGIN` — sem `patchelf` e sem `LD_LIBRARY_PATH`.
 2. **Nenhum arquivo existente é modificado, renomeado ou removido.** O port
    só lê a pasta do jogo.
 3. O binário **descobre a raiz do jogo a partir do próprio caminho**
@@ -42,9 +50,11 @@ O usuário definiu o layout desejado:
    reconhecida falha de forma explícita (sem stub silencioso).
 6. Se o atualizador remover arquivos desconhecidos da pasta, o usuário
    recopia o binário — nada além dele precisa ser instalado.
-7. O build de desenvolvimento gera `dist/netherite`; `netherite build` mostra
-   o passo de cópia, e `netherite launch` procura primeiro na pasta do jogo e
-   depois em `dist/`.
+7. O build de desenvolvimento gera `dist/netherite` + `dist/libnetherite_*.so`;
+   `netherite build` mostra o passo de cópia, e `netherite launch` procura
+   primeiro na pasta do jogo e depois em `dist/`.
+8. `netherite doctor` lista as bibliotecas companheiras encontradas ao lado do
+   binário, para diagnosticar instalação incompleta.
 
 ## Consequências
 
@@ -53,6 +63,7 @@ O usuário definiu o layout desejado:
   binário do port já está instalado.
 - O loader não pode depender de caminhos fixos nem de CWD.
 - Testes de compatibilidade usam a pasta real do jogo como entrada read-only.
-- Nenhum `patchelf`/`rpath` apontando para fora: o binário deve ser
-  autocontido (ou trazer seus `.so` ao lado, o que também é permitido pela
-  regra "só adiciona arquivos novos").
+- Nenhum `patchelf`/rpath absoluto: o binário usa `$ORIGIN` e resolve só as
+  bibliotecas `libnetherite_*.so` que estão ao lado dele.
+- O port nunca carrega as DLLs originais do jogo; elas permanecem só como
+  dados de referência/análise.

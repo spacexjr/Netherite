@@ -20,6 +20,9 @@ const GAME_MARKER: &str = "Minecraft.Windows.exe";
 const GAME_DIR_ENV: &str = "NETHERITE_GAME_DIR";
 /// Name of the port binary once installed inside the game folder.
 const GAME_BINARY: &str = "netherite";
+/// Prefix of the port's own shared libraries that sit next to the binary and
+/// are resolved through `$ORIGIN`. Original Windows DLLs are never loaded.
+const PORT_LIB_PREFIX: &str = "libnetherite_";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -128,6 +131,24 @@ fn resolve_game_dir(explicit: Option<&str>) -> Option<PathBuf> {
         }
     }
     None
+}
+
+/// Shared libraries belonging to the port, installed next to the binary.
+/// Matches `libnetherite_*.so*` and ignores the original Windows DLLs.
+fn companion_libs(dir: &Path) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with(PORT_LIB_PREFIX) && n.contains(".so"))
+        })
+        .collect();
+    out.sort();
+    out
 }
 
 fn no_game_dir_message() -> String {
@@ -271,6 +292,19 @@ fn doctor(game_dir: Option<&str>) -> i32 {
                     format!("present ({})", port.display())
                 } else {
                     format!("not installed yet ({} is missing)", port.display())
+                }
+            );
+            let libs = companion_libs(&dir);
+            println!(
+                "  companion libs ({}*.so): {}",
+                PORT_LIB_PREFIX,
+                if libs.is_empty() {
+                    "none".to_string()
+                } else {
+                    libs.iter()
+                        .map(|p| p.file_name().unwrap_or_default().to_string_lossy())
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 }
             );
         }
@@ -1206,6 +1240,28 @@ mod tests {
         let missing = std::env::temp_dir().join("netherite-test-does-not-exist");
         let _ = fs::remove_dir_all(&missing);
         assert_eq!(resolve_game_dir(Some(missing.to_str().unwrap())), None);
+    }
+
+    #[test]
+    fn companion_libs_only_match_the_port_prefix() {
+        let dir = temp_game_dir("libs");
+        fs::write(dir.join(GAME_MARKER), b"MZ").expect("marker");
+        fs::write(dir.join("fmod.dll"), b"MZ").expect("original dll");
+        fs::write(dir.join("libnetherite_taskqueue.so"), b"\x7fELF").expect("port lib");
+        fs::write(dir.join("libnetherite_gdk.so.1"), b"\x7fELF").expect("port lib versioned");
+        let libs = companion_libs(&dir);
+        let names: Vec<String> = libs
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            names,
+            vec![
+                "libnetherite_gdk.so.1".to_string(),
+                "libnetherite_taskqueue.so".to_string()
+            ]
+        );
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
