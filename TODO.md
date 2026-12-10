@@ -67,7 +67,8 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 - [x] Identificar o modelo real do GDK: **loader shim estático com 6 exports** + interfaces COM-like por IID (`analysis/reports/exe-gdk-decompilation.md` §9)
 - [x] `WinMain` = `0x140074fd0` (`CoInitializeEx(0,2)` + `MddBootstrapInitialize2(1.8)` + `FUN_14007a7e0`); entry CRT = `0x14eea61cc`
 - [x] Varredura determinística `E8 rel32` (`scripts/find-callers.py`): 82 chamadas ao dispatcher, 1 (lazy) a `XGameRuntimeInitialize`
-- [ ] Exportar tabela `thunk Xbl* → IID → offset de vtable` (`scripts/ghidra/ExportXblThunks.java`) — rodando
+- [x] Tabela `thunk Xbl* → IID → offset de vtable`: **82 thunks, 13 IIDs** (`analysis/reports/exe-xbl-thunks.tsv`, `scripts/xbl-thunks.py`)
+- [x] App main descompilado (`analysis/reports/exe-app-main.c`): usa os thunks Xbl*, não `XGameRuntimeInitialize` direto
 - [ ] Nomear os thunks do EXE casando bytes com exports de `Microsoft.Xbox.Services.C.Thunks.dll`
 - [x] Confirmar GDK estático no EXE: **confirmado** por descompilação (`0x1454de630`, `0x14007*`); ver ADR 0002
 - [x] Determinar quem inicializa o jogo: `__scrt_common_main_seh` → `WinMain 0x140074fd0` → `FUN_14007a7e0` (app main, descompilação pendente)

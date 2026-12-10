@@ -272,3 +272,67 @@ porta passa a ser **IID + método de vtable**, não endereço de função isolad
 
 Próximo passo registrado: exportar a tabela `thunk → IID → slot de vtable`
 (`scripts/ghidra/ExportXblThunks.java` → `analysis/reports/exe-xbl-thunks.tsv`).
+
+## 10. Tabela thunk → IID → método de vtable (82 thunks)
+
+Fonte: `scripts/xbl-thunks.py` → `analysis/reports/exe-xbl-thunks.tsv`
+(82 linhas, todas com IID e slot preenchidos).
+
+### Por que o Ghidra não viu o método chamado
+
+As 82 chamadas ao dispatcher `0x14e9365ac` são seguidas por um `CALL`
+**direto** para o thunk de Control Flow Guard:
+
+```asm
+call 0x14e9365ac            ; QueryApiImpl(iid, iid2, &iface)
+mov  rcx, [rsp+0x68]        ; iface
+mov  rax, [rcx]             ; vtable
+mov  rax, [rax+0x60]        ; método
+call 0x14eea64d0            ; __guard_dispatch_icall -> call rax
+```
+
+O `call` indireto real está dentro de `0x14eea64d0`, então uma varredura
+por xrefs de `CALL [reg+disp]` no thunk não encontra nada. A tabela é
+extraída deterministicamente: o slot é o último
+`REX.W MOV r64,[r64+disp]` antes do `CALL` ao guard.
+
+### Resultado (agrupado por IID em RCX)
+
+| IID | thunks | slots |
+|---|---|---|
+| `0DD112AC-7C24-448C-B92B-3960FB5BD30C` | 28 | `0x18…` |
+| `01ACD177-91F9-4763-A38E-CCBB55CE32E0` | 17 | `0x18…` |
+| `073B7DCB-1FCF-4030-94BE-E3C9EB623428` | 15 | `0x60…0xe8` |
+| `3E241977-6237-41E9-8559-102C2D9983F1` | 9 | `0x40…` |
+| `37E56907-2F10-41E8-B72F-36EDB185331A` | 3 | `0x78…0x88` |
+| `E349BD1A-FC20-4E40-B99C-4178CC6B409F` | 2 | `0x20, 0x28` |
+| `7F0FE8B8-E075-49AB-9AA7-A1E065489A9E` | 2 | `0x18, 0x20` |
+| 6 IIDs com 1 thunk cada | 6 | vários |
+
+Total: **13 IIDs distintos**, 82 pares (thunk, método).
+
+### Validação cruzada com a descompilação
+
+| função | descompilado | tabela |
+|---|---|---|
+| `0x14e935e38` | `QueryApiImpl(&0x14eec80d0, …, &iface)`; `vtbl+0x60` | IID `073B7DCB…`, slot `0x60` |
+| `0x14e9360c8` | `QueryApiImpl(&0x14eec80d0, …, &iface)`; `vtbl+0x90` | IID `073B7DCB…`, slot `0x90` |
+| `0x14e9369f4` | `QueryApiImpl(&0x14eec8150, &0x14eec8160, …)`; `vtbl+0x18` | IIDs `7D824997…`/`0CC6A956…`, slot `0x18` |
+
+### Uso no port
+
+- A implementação Linux de `xgameruntime` precisa responder a **13 IIDs** e,
+  para cada uma, aos offsets de vtable listados — não a "todas as APIs Xbox".
+- O 2º GUID (RDX) é passado igual ao 1º na maioria dos thunks
+  (`mov rdx, rcx`); quando difere, a tabela registra os dois.
+- `FUN_14e938cbc` (chamado pelo loader, §9.2) testa se o processo roda como
+  pacote `Microsoft.WindowsStore_8wekyb3d8bbwe` — é a decisão "usar cópia
+  local da DLL ou a do sistema".
+
+### App main
+
+`analysis/reports/exe-app-main.c` traz `WinMain` (`0x14007a7e0`, ~10 KB). Ele
+não chama `XGameRuntimeInitialize` diretamente: usa os thunks Xbl*
+(`FUN_14e93662c`, `FUN_14e936794`, `FUN_14e9362e0`, `FUN_14e93680c`, …), que
+por sua vez passam pelo dispatcher e inicializam o runtime na primeira
+chamada. Isso confirma o modelo preguiçoso do §9.5.
