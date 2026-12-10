@@ -9,7 +9,7 @@
 ## 0. Regras não negociáveis (TL;DR)
 
 1. **Portar, não reescrever.** O objetivo é executar o Minecraft 26.63 GDK original como ELF64 nativo Linux, preservando código, algoritmos, assinaturas, layouts e comportamento. Não criar engine, clone, gameplay alternativo nem "Minecraft-like".
-2. **`Minecraft26.63GDK/` é READ-ONLY.** COM EXCECAO DE: netherite (binário), libnetherite_*.so, saves.json e loginxbox.sh, os outros arquivos JAMAIS escrever, renomear, apagar, sobrescrever ou guardar temporários lá dentro. A permissão de escrita do SO não é autorização.
+2. **`Minecraft26.63GDK/` é READ-ONLY.** COM EXCECAO DE: netherite (binário), libnetherite_*.so, saves.json, loginxbox.sh e account.json, os outros arquivos JAMAIS escrever, renomear, apagar, sobrescrever ou guardar temporários lá dentro. A permissão de escrita do SO não é autorização.
 3. **Sem Wine/Proton na execução final.** Wine/Proton só podem ser usados como ferramenta auxiliar de comparação/diagnóstico.
 4. **Sem stubs silenciosos.** Proibido retornar `S_OK`/valor falso só para "fazer compilar" ou esconder funcionalidade ausente.
 5. **Sem inventar APIs, assinaturas, estruturas ou exports.** Toda declaração precisa de evidência (PE imports/exports, RTTI, descompilação, headers oficiais do GDK).
