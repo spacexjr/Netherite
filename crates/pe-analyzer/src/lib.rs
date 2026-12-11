@@ -928,7 +928,6 @@ mod tests {
         b
     }
 
-    #[test]
     /// Integration check against the read-only target. Ignored by default
     /// because it parses a 323 MB binary; run with:
     /// `cargo test -p pe-analyzer -- --ignored real_exe`
@@ -979,6 +978,7 @@ mod tests {
             .all(|r| info.sections.iter().any(|s| s.contains_rva(r.rva))));
     }
 
+    #[test]
     fn parses_synthetic_pe64() {
         let info = parse_bytes(PathBuf::from("demo.dll"), &synthetic_pe64()).unwrap();
         assert_eq!(info.machine, 0x8664);

@@ -16,15 +16,14 @@ dependencies = [
 [[package]]
 name = "gdk-runtime"
 version = "0.1.0"
-dependencies = [
- "pe-analyzer",
-]
 
 [[package]]
 name = "netherite"
 version = "0.1.0"
 dependencies = [
+ "api-database",
  "dependency-analyzer",
+ "gdk-runtime",
  "pe-analyzer",
 ]
 

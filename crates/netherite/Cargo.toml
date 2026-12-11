@@ -12,3 +12,5 @@ path = "src/main.rs"
 [dependencies]
 pe-analyzer.workspace = true
 dependency-analyzer.workspace = true
+gdk-runtime = { path = "../gdk-runtime" }
+api-database = { path = "../api-database" }

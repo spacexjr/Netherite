@@ -1,302 +1,523 @@
-//! Xbox Live Authentication portal.
-//! Fluxo oficial Microsoft: device code / navegador OAuth 2.0.
-//! Tokens, refresh, logout, XUID, gamertag, perfil.
-//! Armazenamento seguro (arquivo 0600 ou keyring; nunca senha em texto puro).
+//! Xbox Live authentication portal.
+//!
+//! Scope of this crate today:
+//!
+//! * typed authentication results (`AuthStatus`, `XboxProfile`, `TokenInfo`);
+//! * a secure on-disk token store (`SecureStorage`, mode 0600);
+//! * offline JWT scope inspection (`validate_scopes`);
+//! * explicit [`AuthError::NotImplemented`] for the network flows, which need
+//!   an HTTP/TLS client that the workspace does not depend on yet.
+//!
+//! The device-code flow itself is performed today by the official
+//! `loginxbox.sh` bridge (Microsoft + Xbox Live + XSTS + profile endpoints).
+//! These functions must never pretend to have authenticated: they fail with a
+//! typed error instead.
+//!
+//! provenance: reimplemented — evidence: `AGENTS.md` §10 (official Microsoft
+//! flow only), `docs/adr/0003-port-strategy.md`
 
 use std::collections::BTreeMap;
-use std::os::unix::fs::PermissionsExt;
 use std::fmt;
-use std::path::Path;
+use std::fs::{File, OpenOptions};
+use std::io::{Read, Write};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::path::{Path, PathBuf};
 
-/// Status do processo de autenticação.
+/// Authentication state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
 pub enum AuthStatus {
-    NãoAutenticado,
+    /// No account is configured.
+    NaoAutenticado,
+    /// A device code was issued and is waiting for user approval.
     DeviceCodeEnviado,
+    /// The token exchange is in progress.
     Autenticando,
+    /// A valid account is available.
     Sucesso,
+    /// The flow failed; see the error.
     Falha,
+    /// The stored token expired and must be refreshed.
     TokenExpirado,
+    /// The account was removed.
     Logout,
 }
 
-/// Informações do perfil Xbox.
-#[derive(Debug, Clone)]
-#[allow(dead_code)]
+/// Xbox profile data returned by the official profile endpoint.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct XboxProfile {
-    /// XUID do usuário (Xbox User ID).
+    /// Xbox User ID (XUID) as reported by XSTS.
     pub xuid: String,
-    /// Gamertag do usuário.
-    pub gamertag: String,
-    /// Profile picture URL (thumbnail).
+    /// Gamertag from `profile.xboxlive.com` (may be absent in some regions).
+    pub gamertag: Option<String>,
+    /// Modern gamertag, when available.
+    pub modern_gamertag: Option<String>,
+    /// Profile picture URL.
     pub picture_url: Option<String>,
-    /// Nome do perfil.
-    pub display_name: String,
-    /// ID do título do jogo.
-    pub title_id: String,
 }
 
-/// Status detalhado do token.
-#[derive(Debug, Clone)]
-#[allow(dead_code)]
+/// OAuth token set.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TokenInfo {
-    /// Token de acesso JWT.
+    /// Access token (JWT for Microsoft identity tokens).
     pub access_token: String,
-    /// Token de refresh.
+    /// Refresh token; long-lived.
     pub refresh_token: String,
-    /// Tempo de validade em segundos.
+    /// Lifetime in seconds, relative to issuance.
     pub expires_in: u64,
-    /// Tipo de token.
+    /// Token type, normally `Bearer`.
     pub token_type: String,
-    /// Escopos concedidos.
-    pub scopes: BTreeMap<String, String>,
 }
 
-/// Resultado do fluxo de autenticação.
-#[derive(Debug)]
+/// Outcome of an authentication attempt.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthResult {
-    /// Status da autenticação.
+    /// Resulting state.
     pub status: AuthStatus,
-    /// Perfil do usuário, se autenticado.
+    /// Profile, when authenticated.
     pub profile: Option<XboxProfile>,
-    /// Informações do token, se autenticado.
+    /// Tokens, when authenticated.
     pub token: Option<TokenInfo>,
-    /// Mensagem de erro, se falhou.
+    /// Human-readable failure reason.
     pub error: Option<String>,
 }
 
-/// Fluxo de autenticação device code (Microsoft Graph).
-/// 
-/// # Parâmetros
-/// * `client_id` - ID do cliente Azure AD.
-/// * `tenant_id` - ID do locatário (ou "common").
-/// * `device_code_callback` - Callback que recebe o device code e status.
-///
-/// # Retorna
-/// * `AuthResult` com o status e dados do usuário.
-pub async fn authenticate_device_code(
-    client_id: &str,
-    tenant_id: &str,
-    device_code_callback: &dyn Fn(String, String) -> bool,
-) -> AuthResult {
-    // Stub: implementação básica que retorna não autenticado.
-    // Em uma implementação completa, este função:
-    // 1. Envia solicitação device code para https://login.microsoftonline.com
-    // 2. Recebe device_code e user_code
-    // 3. Mostra ao usuário para ir a https://microsoft.com/link e inserir user_code
-    // 4. Polla o token endpoint até que o dispositivo seja autorizado
-    // 5. Retorna o token de acesso e as informações do perfil
-    
-    AuthResult {
-        status: AuthStatus::NãoAutenticado,
-        profile: None,
-        token: None,
-        error: Some("Fluxo device code não implementado nesta versão. Use o fluxo navegador ou consulte a documentação oficial Microsoft.".to_string()),
+impl AuthResult {
+    /// Failed attempt with an explicit reason.
+    pub fn failure(status: AuthStatus, reason: impl Into<String>) -> Self {
+        Self {
+            status,
+            profile: None,
+            token: None,
+            error: Some(reason.into()),
+        }
     }
 }
 
-/// Fluxo de autenticação OAuth 2.0 navegador.
-/// 
-/// # Parâmetros
-/// * `client_id` - ID do cliente Azure AD.
-/// * `redirect_uri` - URI de redirect registado no Azure portal.
-/// * `scopes` - Escopos solicitados (ex: "user.read".
-///
-/// # Retorna
-/// * `AuthResult` com o status e dados do usuário.
-pub async fn authenticate_browser_flow(
-    client_id: &str,
-    redirect_uri: &str,
-    scopes: &[&str],
-) -> AuthResult {
-    // Stub: implementação básica.
-    AuthResult {
-        status: AuthStatus::NãoAutenticado,
-        profile: None,
-        token: None,
-        error: Some("Fluxo navegador OAuth2 não implementado nesta versão. Consulte a documentação oficial Microsoft/Xbox.".to_string()),
+/// Typed authentication/storage errors.
+#[derive(Debug)]
+pub enum AuthError {
+    /// The operation needs a transport that is not part of this crate yet.
+    NotImplemented(&'static str),
+    /// Filesystem failure.
+    Io(std::io::Error),
+    /// A token is malformed.
+    InvalidToken(&'static str),
+    /// A required OAuth scope is missing from the token.
+    MissingScope(String),
+    /// A required field is absent.
+    MissingField(&'static str),
+}
+
+impl fmt::Display for AuthError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotImplemented(what) => write!(
+                f,
+                "{what}: rede/TLS não fazem parte deste crate; use o fluxo oficial \
+                 em loginxbox.sh (Microsoft + XBL + XSTS)"
+            ),
+            Self::Io(e) => write!(f, "erro de I/O: {e}"),
+            Self::InvalidToken(why) => write!(f, "token inválido: {why}"),
+            Self::MissingScope(scope) => write!(f, "escopo obrigatório ausente: {scope}"),
+            Self::MissingField(field) => write!(f, "campo obrigatório ausente: {field}"),
+        }
     }
 }
 
-/// Renova um token de acesso usando o refresh token.
-/// 
-/// # Parâmetros
-/// * `refresh_token` - O token de refresh atual.
-/// * `client_id` - ID do cliente Azure AD.
-/// * `client_secret` - Segredo do cliente (ou certificate thumbprint).
-/// * `token_endpoint` - Endpoint do token (padrão: https://login.microsoftonline.com).
-///
-/// # Retorna
-/// * `Result(TokenInfo, AuthStatus)` com o novo token ou status de erro.
-pub async fn refresh_token(
-    refresh_token: &str,
-    client_id: &str,
-) -> Result<TokenInfo, AuthStatus> {
-    // Stub: retorna erro indicando que a renovação não está implementada.
-    Err(AuthStatus::TokenExpirado)
-}
-
-/// Revoga (logout) o token atual e limpa o armazenamento local.
-/// 
-/// # Parâmetros
-/// * `token_path` - Caminho do arquivo onde o token foi armazenado.
-///
-/// # Retorna
-/// * `AuthResult` indicando sucesso ou falha no logout.
-pub fn logout(token_path: &Path) -> AuthResult {
-    // Stub: limpeza básica do arquivo de token se existir.
-    if token_path.exists() {
-        let _ = std::fs::remove_file(token_path);
-    }
-    AuthResult {
-        status: AuthStatus::Logout,
-        profile: None,
-        token: None,
-        error: None,
+impl std::error::Error for AuthError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(e) => Some(e),
+            _ => None,
+        }
     }
 }
 
-/// Retorna o status atual da autenticação.
-pub fn get_status() -> AuthStatus {
-    AuthStatus::NãoAutenticado
+impl From<std::io::Error> for AuthError {
+    fn from(e: std::io::Error) -> Self {
+        Self::Io(e)
+    }
 }
 
-/// Valida se um token tem os escopos necessários.
-/// 
-/// # Parâmetros
-/// * `token` - O token JWT a ser validado.
-/// * `necessary_scopes` - Lista de escopos necessários.
+/// Device-code challenge that must be shown to the user.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceCodeChallenge {
+    /// Opaque device code used for polling.
+    pub device_code: String,
+    /// Short code the user types at `verification_uri`.
+    pub user_code: String,
+    /// URL to open.
+    pub verification_uri: String,
+    /// Lifetime in seconds.
+    pub expires_in: u64,
+    /// Minimum polling interval in seconds.
+    pub interval: u64,
+}
+
+/// Requests a device code from Microsoft identity platform.
 ///
-/// # Retorna
-/// * `bool` - `true` se o token tem todos os escopos necessários.
-pub fn validate_scopes(token: &str, necessary_scopes: &[&str]) -> bool {
-    // Stub: validação básica - sempre retorna false até implementação completa.
-    false
+/// Not implemented: requires HTTPS. See the crate docs and `loginxbox.sh`.
+pub fn begin_device_code(
+    _client_id: &str,
+    _tenant_id: &str,
+    _scopes: &[&str],
+) -> Result<DeviceCodeChallenge, AuthError> {
+    Err(AuthError::NotImplemented(
+        "begin_device_code (POST /oauth2/v2.0/device_code)",
+    ))
 }
 
-/// Estrutura que representa o armazenamento seguro de tokens.
-/// 
-/// O storage persiste tokens em arquivo com permissões restritas (0600),
-/// nunca em texto puro em variáveis de ambiente ou código-fonte.
+/// Completes the device-code flow and returns the account.
+pub fn authenticate_device_code(
+    _client_id: &str,
+    _tenant_id: &str,
+    _scopes: &[&str],
+) -> Result<AuthResult, AuthError> {
+    Err(AuthError::NotImplemented(
+        "authenticate_device_code (device-code polling)",
+    ))
+}
+
+/// OAuth 2.0 authorization-code flow with a browser redirect.
+pub fn authenticate_browser_flow(
+    _client_id: &str,
+    _redirect_uri: &str,
+    _scopes: &[&str],
+) -> Result<AuthResult, AuthError> {
+    Err(AuthError::NotImplemented(
+        "authenticate_browser_flow (authorization-code + PKCE)",
+    ))
+}
+
+/// Exchanges a refresh token for a new access token.
+pub fn refresh_token(_refresh_token: &str, _client_id: &str) -> Result<TokenInfo, AuthError> {
+    Err(AuthError::NotImplemented(
+        "refresh_token (POST /oauth2/v2.0/token)",
+    ))
+}
+
+/// Removes the stored account file.
+///
+/// Missing file counts as success (already logged out). Any other I/O error is
+/// returned instead of being swallowed.
+pub fn logout(token_path: &Path) -> Result<AuthStatus, AuthError> {
+    match std::fs::remove_file(token_path) {
+        Ok(()) => Ok(AuthStatus::Logout),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(AuthStatus::Logout),
+        Err(e) => Err(AuthError::Io(e)),
+    }
+}
+
+/// Decodes base64url without padding.
+fn base64url_decode(input: &str) -> Result<Vec<u8>, AuthError> {
+    fn value(byte: u8) -> Option<u8> {
+        Some(match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'-' => 62,
+            b'_' => 63,
+            _ => return None,
+        })
+    }
+
+    let mut out = Vec::with_capacity(input.len() * 3 / 4);
+    let mut buffer: u32 = 0;
+    let mut bits = 0u32;
+    for byte in input.bytes() {
+        let v = value(byte).ok_or(AuthError::InvalidToken("base64url"))?;
+        buffer = (buffer << 6) | u32::from(v);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((buffer >> bits) as u8);
+        }
+    }
+    // A single leftover sextet means length ≡ 1 (mod 4), which base64 forbids.
+    if bits >= 6 {
+        return Err(AuthError::InvalidToken("base64url length"));
+    }
+    Ok(out)
+}
+
+/// Scopes present in a JWT's `scp` claim (space-separated).
+///
+/// This is offline inspection only: the signature is **not** verified here.
+/// Treat the result as a hint, not as proof of authenticity.
+pub fn jwt_scopes(token: &str) -> Result<Vec<String>, AuthError> {
+    let mut parts = token.split('.');
+    let _header = parts
+        .next()
+        .ok_or(AuthError::InvalidToken("missing header"))?;
+    let payload = parts
+        .next()
+        .ok_or(AuthError::InvalidToken("missing payload"))?;
+    let payload_bytes = base64url_decode(payload)?;
+    let payload = std::str::from_utf8(&payload_bytes)
+        .map_err(|_| AuthError::InvalidToken("payload is not UTF-8"))?;
+
+    let key = "\"scp\"";
+    let Some(start) = payload.find(key) else {
+        return Ok(Vec::new());
+    };
+    let rest = &payload[start + key.len()..];
+    let rest = rest.trim_start();
+    let rest = rest
+        .strip_prefix(':')
+        .ok_or(AuthError::InvalidToken("malformed scp claim"))?
+        .trim_start();
+    let rest = rest
+        .strip_prefix('"')
+        .ok_or(AuthError::InvalidToken("scp claim is not a string"))?;
+    let end = rest
+        .find('"')
+        .ok_or(AuthError::InvalidToken("unterminated scp claim"))?;
+    Ok(rest[..end].split_whitespace().map(str::to_string).collect())
+}
+
+/// Checks that `token` carries every scope in `required`.
+///
+/// Returns [`AuthError::MissingScope`] naming the first absent scope.
+pub fn validate_scopes(token: &str, required: &[&str]) -> Result<(), AuthError> {
+    let present = jwt_scopes(token)?;
+    for scope in required {
+        if !present.iter().any(|have| have == scope) {
+            return Err(AuthError::MissingScope((*scope).to_string()));
+        }
+    }
+    Ok(())
+}
+
+/// Token store on disk.
+///
+/// The file is created with mode 0600 and re-tightened on every write, so a
+/// pre-existing world-readable file cannot leak a token.
 pub struct SecureStorage {
-    /// Caminho do arquivo de storage.
-    path: std::path::PathBuf,
-}
-
-/// Criptografia simples para camadas adicionais (usar com cuidado).
-/// Em produção, usar keyring do sistema ou HSM.
-struct SimpleCrypt {
-    key: [u8; 32],
+    path: PathBuf,
 }
 
 impl SecureStorage {
-    /// Cria um novo storage no caminho especificado.
-    /// 
-    /// # Parâmetros
-    /// * `path` - Caminho onde o token será armazenado.
-    /// 
-    /// # Retorna
-    /// * `Result<Self, std::io::Error>` - O storage criado ou erro.
-    pub fn new(path: std::path::PathBuf) -> Result<Self, std::io::Error> {
-        // Garante que o diretório pai existe.
+    /// Creates the store, ensuring the parent directory exists.
+    ///
+    /// A newly created parent directory is restricted to 0700.
+    pub fn new(path: PathBuf) -> Result<Self, AuthError> {
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
+            if !parent.as_os_str().is_empty() && !parent.exists() {
+                std::fs::create_dir_all(parent)?;
+                std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700))?;
+            }
         }
-        // Define permissões 0600 (apenas dono pode ler/escrever).
-        let _ = std::fs::Permissions::from_mode(0o600);
         Ok(Self { path })
     }
 
-    /// Armazena um token de acesso.
-    /// 
-    /// # Parâmetros
-    /// * `token` - O token JWT a ser armazenado.
-    pub fn save_token(&self, token: &str) -> Result<(), std::io::Error> {
-        use std::io::Write;
-        let mut file = std::fs::File::create(&self.path)?;
-        let _ = file.write_all(token.as_bytes());
-        // Define permissões restritas imediatamente após criar.
-        let _ = file.set_permissions(std::fs::Permissions::from_mode(0o600));
+    /// Path of the token file.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Writes `token` to disk with mode 0600.
+    pub fn save_token(&self, token: &str) -> Result<(), AuthError> {
+        let mut file: File = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            // Applied at creation time: avoids a window where the file is
+            // world-readable before chmod.
+            .mode(0o600)
+            .open(&self.path)?;
+        // Tighten permissions for files that already existed with a looser mode.
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        file.write_all(token.as_bytes())?;
+        file.sync_all()?;
         Ok(())
     }
 
-    /// Lê o token armazenado.
-    /// 
-    /// # Retorna
-    /// * `Result<String, std::io::Error>` - O token ou erro.
-    pub fn read_token(&self) -> Result<String, std::io::Error> {
-        std::fs::read_to_string(&self.path)
+    /// Reads the stored token.
+    pub fn read_token(&self) -> Result<String, AuthError> {
+        let mut file = File::open(&self.path)?;
+        let mut token = String::new();
+        file.read_to_string(&mut token)?;
+        Ok(token)
     }
 
-    /// Remove o token armazenado (logout).
-    pub fn clear_token(&self) -> Result<(), std::io::Error> {
-        std::fs::remove_file(&self.path)
+    /// Removes the stored token (missing file is success).
+    pub fn clear_token(&self) -> Result<(), AuthError> {
+        match std::fs::remove_file(&self.path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(AuthError::Io(e)),
+        }
     }
+
+    /// Current permission bits of the token file (for tests/diagnostics).
+    pub fn mode(&self) -> Result<u32, AuthError> {
+        let meta = std::fs::metadata(&self.path)?;
+        Ok(meta.permissions().mode() & 0o777)
+    }
+}
+
+/// Parses `account.json`-style data into a profile, requiring the XUID.
+///
+/// Kept dependency-free: the caller passes a list of `key=value` pairs.
+pub fn profile_from_pairs(pairs: &BTreeMap<String, String>) -> Result<XboxProfile, AuthError> {
+    let xuid = pairs
+        .get("xuid")
+        .filter(|v| !v.is_empty())
+        .ok_or(AuthError::MissingField("xuid"))?
+        .clone();
+    Ok(XboxProfile {
+        xuid,
+        gamertag: pairs.get("gamertag").cloned().filter(|v| !v.is_empty()),
+        modern_gamertag: pairs
+            .get("modern_gamertag")
+            .cloned()
+            .filter(|v| !v.is_empty()),
+        picture_url: pairs.get("picture_url").cloned().filter(|v| !v.is_empty()),
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn temp_path(name: &str) -> PathBuf {
+        let unique = format!(
+            "netherite-auth-{name}-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        );
+        std::env::temp_dir().join(unique).join("account.json")
+    }
+
+    const TOKEN_WITH_SCOPES: &str = "eyJhbGciOiJub25lIn0.\
+eyJzY3AiOiJYYm94TGl2ZS5zaWduaW4gWGJveExpdmUub2ZmbGluZV9hY2Nlc3MiLCJ4dWlkIjoiMjUzNTQwMDAwMDAwMDAwMCJ9.sig";
+
     #[test]
-    fn test_auth_status_variants() {
-        let nao = AuthStatus::NãoAutenticado;
-        let sucesso = AuthStatus::Sucesso;
-        assert_ne!(nao, sucesso);
+    fn storage_round_trips_a_token_with_mode_0600() {
+        let storage = SecureStorage::new(temp_path("roundtrip")).unwrap();
+        storage.save_token("token-value").unwrap();
+        assert_eq!(storage.read_token().unwrap(), "token-value");
+        assert_eq!(storage.mode().unwrap(), 0o600);
+        storage.clear_token().unwrap();
+        assert!(matches!(
+            storage.read_token(),
+            Err(AuthError::Io(ref e)) if e.kind() == std::io::ErrorKind::NotFound
+        ));
     }
 
     #[test]
-    fn test_xbox_profile_creation() {
-        let profile = XboxProfile {
-            xuid: "123456789012345678".to_string(),
-            gamertag: "TestUser".to_string(),
-            picture_url: None,
-            display_name: "Test User".to_string(),
-            title_id: "00000000".to_string(),
-        };
-        assert_eq!(profile.gamertag, "TestUser");
+    fn save_token_tightens_a_loose_existing_file() {
+        let storage = SecureStorage::new(temp_path("tighten")).unwrap();
+        storage.save_token("first").unwrap();
+        std::fs::set_permissions(storage.path(), std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(storage.mode().unwrap(), 0o644);
+        storage.save_token("second").unwrap();
+        assert_eq!(storage.mode().unwrap(), 0o600);
+        assert_eq!(storage.read_token().unwrap(), "second");
     }
 
     #[test]
-    fn test_token_info_creation() {
-        let token = TokenInfo {
-            access_token: "test_access".to_string(),
-            refresh_token: "test_refresh".to_string(),
-            expires_in: 3600,
-            token_type: "Bearer".to_string(),
-            scopes: BTreeMap::new(),
-        };
-        assert_eq!(token.expires_in, 3600);
+    fn new_restricts_a_fresh_parent_directory() {
+        let path = temp_path("parent");
+        let parent = path.parent().unwrap().to_path_buf();
+        let _ = std::fs::remove_dir_all(&parent);
+        let storage = SecureStorage::new(path.clone()).unwrap();
+        storage.save_token("x").unwrap();
+        let mode = std::fs::metadata(&parent).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o700);
+        storage.clear_token().unwrap();
+        std::fs::remove_dir_all(parent).ok();
     }
 
     #[test]
-    fn test_auth_result_creation() {
-        let result = AuthResult {
-            status: AuthStatus::NãoAutenticado,
-            profile: None,
-            token: None,
-            error: None,
-        };
-        assert_eq!(result.status, AuthStatus::NãoAutenticado);
-        assert!(result.profile.is_none());
-        assert!(result.token.is_none());
-        assert!(result.error.is_none());
+    fn logout_removes_the_file_and_is_idempotent() {
+        let storage = SecureStorage::new(temp_path("logout")).unwrap();
+        storage.save_token("t").unwrap();
+        assert_eq!(logout(storage.path()).unwrap(), AuthStatus::Logout);
+        assert_eq!(logout(storage.path()).unwrap(), AuthStatus::Logout);
     }
 
     #[test]
-    fn test_secure_storage_new() {
-        let path = std::path::PathBuf::from("/tmp/test_token.bin");
-        let storage = SecureStorage::new(path);
-        // Apenas testa que não faz panic; permissão será definida ao gravar.
-        drop(storage);
+    fn jwt_scopes_are_parsed_from_the_payload() {
+        let scopes = jwt_scopes(TOKEN_WITH_SCOPES).unwrap();
+        assert_eq!(
+            scopes,
+            vec![
+                "XboxLive.signin".to_string(),
+                "XboxLive.offline_access".to_string()
+            ]
+        );
+        validate_scopes(TOKEN_WITH_SCOPES, &["XboxLive.signin"]).unwrap();
+        assert!(matches!(
+            validate_scopes(TOKEN_WITH_SCOPES, &["XboxLive.signin", "user.read"]),
+            Err(AuthError::MissingScope(ref s)) if s == "user.read"
+        ));
     }
 
     #[test]
-    fn test_validate_scopes_false() {
-        let token = "invalid_token";
-        let scopes: &[&str] = &["user.read", "xbox.live.signin"];
-        let result = validate_scopes(token, scopes);
-        assert!(!result, "Token inválido deve falhar validação de escopos");
+    fn jwt_without_scp_claim_has_no_scopes() {
+        let token = "eyJhbGciOiJub25lIn0.eyJhdWQiOiJ4In0.sig";
+        assert!(jwt_scopes(token).unwrap().is_empty());
+        assert!(matches!(
+            validate_scopes(token, &["any"]),
+            Err(AuthError::MissingScope(_))
+        ));
+    }
+
+    #[test]
+    fn malformed_tokens_are_rejected() {
+        assert!(matches!(
+            jwt_scopes("not-a-jwt"),
+            Err(AuthError::InvalidToken(_))
+        ));
+        assert!(matches!(
+            jwt_scopes("a.b.c"),
+            Err(AuthError::InvalidToken(_))
+        ));
+        assert!(matches!(
+            jwt_scopes("eyJhbGciOiJub25lIn0.!!!.sig"),
+            Err(AuthError::InvalidToken(_))
+        ));
+    }
+
+    #[test]
+    fn network_flows_report_not_implemented_instead_of_faking_success() {
+        assert!(matches!(
+            begin_device_code("id", "common", &["XboxLive.signin"]),
+            Err(AuthError::NotImplemented(_))
+        ));
+        assert!(matches!(
+            authenticate_device_code("id", "common", &[]),
+            Err(AuthError::NotImplemented(_))
+        ));
+        assert!(matches!(
+            authenticate_browser_flow("id", "http://localhost", &[]),
+            Err(AuthError::NotImplemented(_))
+        ));
+        assert!(matches!(
+            refresh_token("refresh", "id"),
+            Err(AuthError::NotImplemented(_))
+        ));
+    }
+
+    #[test]
+    fn profile_requires_a_non_empty_xuid() {
+        let mut pairs = BTreeMap::new();
+        assert!(matches!(
+            profile_from_pairs(&pairs),
+            Err(AuthError::MissingField("xuid"))
+        ));
+        pairs.insert("xuid".to_string(), String::new());
+        assert!(profile_from_pairs(&pairs).is_err());
+        pairs.insert("xuid".to_string(), "2535400000000000".to_string());
+        let profile = profile_from_pairs(&pairs).unwrap();
+        assert_eq!(profile.xuid, "2535400000000000");
+        assert!(profile.gamertag.is_none());
+    }
+
+    #[test]
+    fn auth_error_display_mentions_the_official_flow() {
+        let message = AuthError::NotImplemented("x").to_string();
+        assert!(message.contains("loginxbox.sh"), "{message}");
     }
 }

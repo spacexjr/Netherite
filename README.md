@@ -24,7 +24,7 @@ Nenhuma biblioteca ou processo do Windows participa da execução. Wine/Proton a
 - Parser PE/COFF próprio: headers, seções, imports clássicos e delay-load (com **slot IAT** por função), exports, TLS, `.pdata` e **relocations reais** (blocos e entradas).
 - Varredura do alvo: **89 módulos** (1 EXE + 88 DLLs), **0 falhas de parse**, **14.697 funções importadas**, **1.301 arestas** de dependência, **180 imports não resolvidos**.
 - Relatórios por binário, grafo, classificação A–F e hashes em `analysis/`.
-- **Novos crates**: `api-database` (catálogo de APIs GDK/Win32/Xbox), `task-queue` (portal XTaskQueue), `xbox-auth` (autenticação Xbox Live).
+- **Novos crates**: `api-database` (catálogo de APIs com evidência), `task-queue` (fila real com worker thread), `xbox-auth` (storage 0600 + escopos offline), `gdk-runtime` (IIDs + export `QueryApiImpl`), `pe-loader` (image builder).
 
 ### Engenharia reversa (Fase 2)
 
@@ -122,7 +122,8 @@ Todos os comandos aceitam `--game-dir DIR`.
 
 ```text
 Minecraft26.63GDK/   original — READ ONLY
-crates/              workspace Rust (pe-analyzer, dependency-analyzer, netherite)
+crates/              workspace Rust (pe-analyzer, pe-loader, dependency-analyzer, gdk-runtime,
+                     task-queue, api-database, xbox-auth, netherite)
 analysis/            relatórios, imports/exports, funções, hashes, evidências
 docs/                arquitetura, ADRs, limitações
 scripts/             automação (hash do alvo, Ghidra, varreduras determinísticas)
@@ -144,9 +145,9 @@ Os hashes do alvo ficam em `analysis/hashes/`. O diretório `Minecraft26.63GDK/`
 | marco | entrega | critério de pronto |
 |---|---|---|
 | A | loader PE + tracer de imports | entry point `0x14eea6340` executa em processo Linux e as primeiras chamadas Win32 aparecem em log |
-| B | `gdk-runtime` + `task-queue` | os 6 símbolos do shim respondem, IIDs e vtables cobertos, testes ABI passam |
+| B | `gdk-runtime` + `task-queue` | `QueryApiImpl` com ABI recuperada; vtables por IID registradas e testes ABI passam |
 | C | primeiro frame | janela + primeiro frame com D3D11/12 → Vulkan no subconjunto chamado no boot |
-| D | **Novos crates**: `api-database`, `task-queue`, `xbox-auth` | crates implementados com testes passing e estratégia de portabilidade definida |
+| D | análise: `api-database`, `dependency-analyzer` | catálogo de APIs com evidência e estados por classe |
 
 Ver [`docs/adr/0003-port-strategy.md`](docs/adr/0003-port-strategy.md).
 
@@ -156,8 +157,10 @@ Ver [`docs/adr/0003-port-strategy.md`](docs/adr/0003-port-strategy.md).
 - PDB de `libHttpClient.GDK` ausente: nomes/tipos incompletos.
 - Ferramentas ausentes no ambiente: `radare2`, `rizin`, `patchelf`, `llvm-objdump/readobj`.
 - Versão do jogo será validada no boot; versão desconhecida falha explicitamente.
-- Autenticação Xbox Live: fluxo device code e navegador em implementação no crate `xbox-auth`; fluxo completo ainda requer interação manual ou script `loginxbox.sh`.
-- Os crates `task-queue`, `api-database` e `xbox-auth` estão em versão stub (funções retornam `ENOSYS` ou valoresplaceholder até implementação completa).
+- Autenticação Xbox Live: fluxo oficial completo vive em `loginxbox.sh` (device code → XBL → XSTS → profile); o crate `xbox-auth` só tem armazenamento seguro, inspeção offline de escopos e falhas tipadas `NotImplemented`.
+- `gdk-runtime` expõe apenas `QueryApiImpl`; nenhuma vtable de interface está implementada, então toda consulta retorna `REGDB_E_CLASSNOTREG`.
+- `task-queue` implementa fila com thread de trabalho, mas não os dispatch ports nem `XTaskQueueDispatch`.
+- Detalhes por item em [`docs/limitations.md`](docs/limitations.md).
 
 ## Licença / legal
 

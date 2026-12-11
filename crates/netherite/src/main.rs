@@ -1113,19 +1113,67 @@ fn saves_cmd(game_dir: Option<&str>, args: &[String]) -> i32 {
 
 fn report() -> i32 {
     let path = Path::new(ANALYSIS_DIR).join("reports").join("summary.md");
+    let mut exit = 0;
     match fs::read_to_string(&path) {
-        Ok(text) => {
-            print!("{text}");
-            0
-        }
+        Ok(text) => print!("{text}"),
         Err(_) => {
             eprintln!(
                 "no report yet: {} is missing\nrun: netherite analyze {}",
                 path.display(),
                 DEFAULT_TARGET
             );
-            1
+            exit = 1;
         }
+    }
+
+    print_gdk_interfaces();
+    print_api_catalog();
+    exit
+}
+
+/// Print the recovered `xgameruntime.dll` interfaces and their vtable slots.
+fn print_gdk_interfaces() {
+    println!("\n## GDK interfaces (recovered)\n");
+    println!(
+        "{} IIDs, {} thunks — source: analysis/reports/exe-xbl-thunks.tsv\n",
+        gdk_runtime::iid_stats().len(),
+        gdk_runtime::total_thunks()
+    );
+    println!("| IID | thunks | vtable slots |");
+    println!("|---|---|---|");
+    for stats in gdk_runtime::iid_stats() {
+        let slots: Vec<String> = stats
+            .vtable_slots
+            .iter()
+            .map(|slot| format!("0x{slot:02x}"))
+            .collect();
+        println!(
+            "| `{}` | {} | {} |",
+            stats.iid,
+            stats.thunk_count,
+            slots.join(", ")
+        );
+    }
+    println!(
+        "\nNo interface vtable is implemented yet, so QueryApiImpl answers \
+         REGDB_E_CLASSNOTREG for every IID."
+    );
+}
+
+/// Print the API catalog with evidence-backed statuses.
+fn print_api_catalog() {
+    let db = api_database::bundled_catalog();
+    println!("\n## API catalog ({} entries)\n", db.len());
+    println!("| API | status | class | evidence |");
+    println!("|---|---|---|---|");
+    for entry in db.entries() {
+        println!(
+            "| `{}` | {} | {} | {} |",
+            entry.name,
+            entry.status.label(),
+            entry.dll_class.letter(),
+            entry.evidence
+        );
     }
 }
 

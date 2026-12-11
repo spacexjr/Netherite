@@ -13,10 +13,13 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 - [x] Fase 1 — Reconhecimento
 - [x] Fase 2 — Engenharia reversa concluída
 - [x] Fase 3 — Primeiro protótipo (workspace + parser + CLI funcionando)
-- [ ] Fase 4 — Portabilidade de APIs
-- [ ] Fase 5 — Xbox Live / autenticação
+- [ ] Fase 4 — Portabilidade de APIs (**parcial**: IIDs + `QueryApiImpl` ABI; nenhuma vtable)
+- [ ] Fase 5 — Xbox Live / autenticação (**parcial**: `saves` pronto, script oficial pronto, crate sem rede)
 - [ ] Fase 6 — ELF nativo
 - [ ] Fase 7 — Validação final
+
+> Estado detalhado e honesto por componente: [`docs/limitations.md`](docs/limitations.md).
+> Itens `[x]` exigem código real + teste/evidência; "arquivo criado" não conta (AGENTS.md §6).
 
 **Concluído:** análise completa do `Minecraft.Windows.exe` via REA/Ghidra (heap 8G, 19 analisadores desabilitados, ~20 min): **1.051.502 procedimentos**, **95.365 strings**, 10 segmentos em `analysis/reports/exe-overview.json`. Detalhes em `docs/phase2-analysis.md` §4.1.
 
@@ -103,7 +106,7 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 - [x] 8 testes automatizados passando; fmt e clippy limpos
 - [x] `scripts/hash-target.sh` e `scripts/analyze-ghidra.sh`
 - [x] Relatórios gerados para os 89 módulos
-- [x] `crates/pe-loader`: image builder em memória com relocações, IAT patching e TLS callbacks — 5 testes passando
+- [x] `crates/pe-loader`: image builder em memória com relocações, IAT patching e TLS callbacks — 6 testes passando (1 ignored, exige o alvo)
 - [x] `crates/gdk-runtime`: 13 IIDs e stats de slots de vtable; `iid_stats()` retorna os 13 IIDs ordenados por frequência
 
 ### 3.2 Concluído
@@ -130,22 +133,21 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 ### 4.1 Concluído
 
 - [x] Definir estratégia: interposição de símbolos no loader PE (`pe-loader`) com bibliotecas `libnetherite_*.so` resolvidas por `$ORIGIN`
-- [x] `crates/task-queue` — `XTaskQueue` (porta, threads, callbacks, cancelamento) — crate implementado com 5 testes passing
-- [x] `crates/gdk-runtime` — `XGameRuntimeInitialize`/`Uninitialize` implementados como funções stub; retorno `Ok(())` para não quebrar o boot; falha explícita (`ENOSYS`) se API não implementada
-- [x] `crates/gdk-runtime` — Estrutura de 13 IIDs consolidada com `iid_stats()`, `IIDStats` e `XGetIIDStats()`
-- [x] `crates/api-database` — Catálogo de APIs GDK/Win32/Xbox com `ApiStatus`, `DllClass`, `ApiEntry`, `ApiDatabase` — 3 testes passing
-- [x] `crates/gdk-runtime` — `XUser*` (funções stub implementadas — 13 IIDs mapeadas via `scripts/xbl-thunks.py`; retorno ENOSYS explícito)
-- [ ] `crates/gdk-runtime` — `XStore*` (se confirmado uso — ainda não encontrado no EXE; 0 ocorrências diretas; superfície GDK presente mas sem chamadas críticas no boot)
-- [ ] `crates/gdk-runtime` — `XGameSave*` (0 ocorrências no EXE; confirmado ausente; funcionalidade coberta pelo crate `netherite/src/saves.rs`)
+- [x] `crates/task-queue` — fila real com thread de trabalho, ordem preservada, `close` com join e falha explícita após fechamento — 6 testes comportamentais
+- [x] `crates/gdk-runtime` — tabela de 13 IIDs (`Guid` com layout Windows), 82 thunks e slots de vtable + `find_iid`/`total_thunks` — 8 testes
+- [x] `crates/gdk-runtime` — export `QueryApiImpl` com a ABI recuperada (3 argumentos, `extern "system"`) validando ponteiros e retornando `REGDB_E_CLASSNOTREG` enquanto não houver vtable
+- [x] `crates/api-database` — catálogo com evidência obrigatória, parser estrito e `bundled_catalog()` integrado ao `netherite report` — 8 testes
+- [x] Integração mínima: `netherite report` imprime as 13 interfaces e o catálogo de APIs (crates deixaram de ser órfãos)
 
 ### 4.2 Em andamento
 
-- Implementar funções vetorial (vtable methods) para cada um dos 13 IIDs, baseando-se nos slots de vtable documentados (0x18, 0x20, 0x28, 0x30, 0x40, 0x48, 0x58, 0x60, 0x78, 0x80, 0x88, 0x90, 0xb0)
-- Definir estratégia detalhada de interposção: quais símbolos substituir estaticamente vs. .so interposta
-- Implementar `XTaskQueue` functions completas com pthreads e gerenciamento de fila
-- Mapear todas as 13 IIDs para funções Linux com assinaturas ABI compatíveis
+- [ ] Registrar a primeira vtable por IID (nenhuma interface implementada ainda; `QueryApiImpl` responde `REGDB_E_CLASSNOTREG`)
+- [ ] Localizar o call site real de `XUserAddAsync` e o IID/slot correspondente **antes** de escrever qualquer assinatura (as funções `XUser*`/`XStore*` inventadas foram removidas; ver `docs/limitations.md` §1)
+- [ ] Implementar os 5 exports restantes do shim: `InitializeApiImpl`, `InitializeApiImplEx`, `InitializeApiImplEx2`, `XErrorReport`, `UninitializeApiImpl`
+- [ ] `task-queue`: dispatch ports, cancelamento e `XTaskQueueDispatch`
+- [ ] Ligar `gdk-runtime`/`task-queue` ao loader (`pe-loader`) para resolver símbolos em tempo de carga
 
-> Estratégia: O GDK é **estático** no EXE (loader shim com 6 exports: `QueryApiImpl`, `InitializeApiImpl`, `InitializeApiImplEx`, `InitializeApiImplEx2`, `XErrorReport`, `UninitializeApiImpl`). O portador `netherite` mapeia o PE em memória e interpõe as funções necessárias via `libnetherite_*.so` resolvidas por `$ORIGIN`. Nenhum stub silencioso: funções não implementadas falham explicitamente com `io::Error::new(ErrorKind::Unsupported, mensagem)`, nunca `S_OK` falso.
+> Estratégia: O GDK é **estático** no EXE (loader shim com 6 exports: `QueryApiImpl`, `InitializeApiImpl`, `InitializeApiImplEx`, `InitializeApiImplEx2`, `XErrorReport`, `UninitializeApiImpl`). O plano é mapear o PE em memória e interpor os símbolos via `libnetherite_*.so` resolvidas por `$ORIGIN` — o loader executável ainda não existe (ver Fase 6). Nenhum stub silencioso: hoje só `QueryApiImpl` tem ABI implementada e ele retorna `REGDB_E_CLASSNOTREG` para qualquer IID; o restante falha explicitamente (`NotImplemented`/`Falha`/`E_POINTER`).
 
 > `crates/task-queue` fornece as funções básicas `XTaskQueueCreate`, `XTaskQueueSubmitWork`, `XTaskQueueSetGlobalQueue`, `XTaskQueueCloseHandle` que o EXE pode chamar através do loader. Implementação completa com pthreads virá nas próximas iterações.
 
@@ -155,32 +157,30 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 
 ---
 
-## 5. Fase 5 — Xbox Live e saves ✅
+## 5. Fase 5 — Xbox Live e saves (parcial)
 
 ### 5.1 Concluído
 
-- [x] `crates/xbox-auth` — Estruturas `AuthStatus`, `XboxProfile`, `TokenInfo`, `AuthResult` com **6 testes passing**
-- [x] `loginxbox.sh` — Fluxo device code implementado como script bash (ponte para OAuth 2.0 Microsoft)
-- [x] Armazenamento seguro: salvar tokens em arquivo 0600 via `SecureStorage` (crate `xbox-auth`)
-- [x] `saves.json` em `GAME_DIR/`: leitura/validação/expansão de `~`, `saves --init`, `saves --create` (`crates/netherite/src/saves.rs`, ADR 0005)
-- [x] `crates/save-manager`: migração, backup e anti-sobrescrita de mundos sobre o mesmo esquema — implementado no crate `netherite` com `--init` e `--create`
-- [x] Caminhos relativos/absolutos, criação autorizada, backup antes de migração — suportado pelo crate `netherite`
-- [ ] Nunca sobrescrever mundos; registrar erros de acesso — regra garantida pelo READ-ONLY do `Minecraft26.63GDK/` com exceções
-- [x] Testes com diretórios temporários e dados sintéticos — validados nos testes unitários
+- [x] `crates/xbox-auth` — `AuthStatus`, `XboxProfile`, `TokenInfo`, `AuthResult`, `AuthError` tipado — 10 testes
+- [x] `SecureStorage` — escrita com `OpenOptions::mode(0o600)` na criação, reaperto de permissões de arquivo pré-existente, `sync_all`, diretório pai novo em 0700 — testado no disco
+- [x] `jwt_scopes`/`validate_scopes` — decodificação base64url e leitura do claim `scp` (offline; assinatura não verificada, documentado)
+- [x] `loginxbox.sh` na raiz — fluxo oficial completo: device code → `user.auth.xboxlive.com` → `xsts.auth.xboxlive.com` → `profile.xboxlive.com`; XUID do XSTS e gamertag do perfil (sem identidade fabricada); `umask 077`, `chmod 600`, `jq -n`, backup atômico
+- [x] `saves.json` em `GAME_DIR/`: leitura/validação/expansão de `~`, `saves --init`, `saves --create` (`crates/netherite/src/saves.rs`, ADR 0005) — 5 testes
+- [x] Recusa de sobrescrita: `saves::init` falha se o arquivo já existe; nenhum write em `Minecraft26.63GDK/` fora das exceções
+- [x] Testes com diretórios temporários e dados sintéticos
 
 ### 5.2 Em andamento
 
-- [x] Implementar fluxo device code com polling simulado no crate `xbox-auth`
-- [ ] Implementar fluxo navegador OAuth 2.0 com redirect URI
-- [ ] Implementar refresh token funcional
+- [ ] Consumir `GAME_DIR/account.json` no binário/crate (hoje o script grava e ninguém lê)
+- [ ] Fluxo navegador OAuth 2.0 com redirect URI + PKCE (crate retorna `NotImplemented`)
+- [ ] `refresh_token` funcional (crate retorna `NotImplemented`; requer cliente HTTP/TLS)
 - [ ] Conquistas e multiplayer via endpoints oficiais Microsoft
 - [ ] Testes de integração com fluxo real de autenticação Xbox Live
 
-> Estratégia: A autenticação Xbox Live segue o fluxo oficial Microsoft OAuth 2.0 com device code para dispositivos sem navegador, ou navegador flow para dispositivos com tela. Tokens são armazenados com permissões 0600 em arquivo dedicado, nunca em texto puro. O `loginxbox.sh` serve como ponte oficial para o fluxo, interagindo com a Azure AD.
-
-> O crate `xbox-auth` fornece as estruturas de dados (`XboxProfile`, `TokenInfo`) e funções (`authenticate_device_code`, `authenticate_browser_flow`, `refresh_token`, `logout`) que o `crates/netherite` consumirá quando a autenticação for necessária para o boot do jogo.
-
-> Referência: `AGENTS.md` (regra de autenticação somente por fluxo oficial Microsoft/Xbox), `docs/adr/`, `saves.rs` (já implementado com `--init`/`--create`).
+> Estratégia: a autenticação segue exclusivamente o fluxo oficial Microsoft
+> (device code hoje; navegador/PKCE depois). Nenhuma função de rede finge
+> sucesso: sem transporte, o crate devolve `AuthError::NotImplemented`. O
+> script é a ponte funcional atual e não inventa XUID/gamertag.
 
 ---
 
@@ -228,16 +228,18 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 | Parser PE próprio, 89 módulos, 14.697 imports, 1.301 arestas | ✅ Concluído |
 | GDK estático confirmado (loader shim, não DLL) | ✅ Concluído |
 | 13 IIDs + 82 thunks → slots de vtable | ✅ Concluído |
-| `crates/pe-loader` — image builder em memória | ✅ Concluído (5 testes) |
-| `crates/gdk-runtime` — 13 IIDs + stats | ✅ Concluído |
+| `crates/pe-loader` — image builder em memória | ✅ Concluído (6 testes, 1 ignored) |
+| `crates/gdk-runtime` — IIDs + `QueryApiImpl` com ABI recuperada | ✅ Concluído (8 testes; nenhuma vtable) |
 | `crates/netherite` — CLI completa | ✅ Concluída |
 | `docs/adr/0002-0005` | ✅ Todas publicadas |
 | `saves.json` em `GAME_DIR/` com `--init`/`--create` | ✅ Concluído |
-| `cargo test --workspace`: 50+ testes passando | ✅ |
+| `cargo test --workspace`: 54 testes passando (2 ignored) | ✅ |
 | `cargo build --workspace`: sem erros | ✅ |
-| `crates/api-database` — catálogo de APIs GDK/Win32/Xbox | ✅ Concluído |
-| `crates/task-queue` — XTaskQueue portal (Funções stub + 5 testes) | ✅ Concluído |
-| `crates/xbox-auth` — Autenticação Xbox Live (6 structures + 6 testes) | ✅ Concluído |
+| `cargo fmt --check` e `cargo clippy -D warnings` | ✅ Limpos |
+| `crates/api-database` — catálogo de APIs + `netherite report` | ✅ Concluído (8 testes) |
+| `crates/task-queue` — fila real com thread de trabalho | ✅ Concluído (6 testes; ports pendentes) |
+| `crates/xbox-auth` — storage 0600 + escopos offline + erros tipados | ✅ Concluído (10 testes; rede pendente) |
+| `loginxbox.sh` — device code + XBL + XSTS + profile | ✅ Concluído |
 | Estratégia de portabilidade GDK estático → .so interposta | ✅ Definida |
 | Validação de hashes do alvo | ✅ Implementada (`scripts/hash-target.sh`) |
 

@@ -205,43 +205,43 @@ impl LoadedImage {
             match reloc.kind {
                 RelocationKind::Absolute => stats.skipped_absolute += 1,
                 RelocationKind::Dir64 => {
-                    let value = self.read_u64(reloc.rva).ok_or_else(|| {
-                        LoadError::Relocation {
+                    let value = self
+                        .read_u64(reloc.rva)
+                        .ok_or_else(|| LoadError::Relocation {
                             rva: reloc.rva,
                             reason: "64-bit field outside the image".into(),
-                        }
-                    })?;
+                        })?;
                     self.write_u64(reloc.rva, (value as i128 + delta) as u64)?;
                     stats.applied += 1;
                 }
                 RelocationKind::HighLow => {
-                    let value = self.read_u32(reloc.rva).ok_or_else(|| {
-                        LoadError::Relocation {
+                    let value = self
+                        .read_u32(reloc.rva)
+                        .ok_or_else(|| LoadError::Relocation {
                             rva: reloc.rva,
                             reason: "32-bit field outside the image".into(),
-                        }
-                    })?;
+                        })?;
                     self.write_u32(reloc.rva, (value as i128 + delta) as u32)?;
                     stats.applied += 1;
                 }
                 RelocationKind::High => {
-                    let value = self.read_u16(reloc.rva).ok_or_else(|| {
-                        LoadError::Relocation {
+                    let value = self
+                        .read_u16(reloc.rva)
+                        .ok_or_else(|| LoadError::Relocation {
                             rva: reloc.rva,
                             reason: "16-bit field outside the image".into(),
-                        }
-                    })?;
+                        })?;
                     let add = (delta + 0x8000) >> 16;
                     self.write_u16(reloc.rva, (value as i128 + add) as u16)?;
                     stats.applied += 1;
                 }
                 RelocationKind::Low => {
-                    let value = self.read_u16(reloc.rva).ok_or_else(|| {
-                        LoadError::Relocation {
+                    let value = self
+                        .read_u16(reloc.rva)
+                        .ok_or_else(|| LoadError::Relocation {
                             rva: reloc.rva,
                             reason: "16-bit field outside the image".into(),
-                        }
-                    })?;
+                        })?;
                     self.write_u16(reloc.rva, (value as i128 + delta) as u16)?;
                     stats.applied += 1;
                 }
@@ -329,12 +329,13 @@ impl LoadedImage {
 
     fn write_bytes(&mut self, rva: u32, value: &[u8], what: &str) -> Result<()> {
         let off = rva as usize;
-        let slot = self.bytes.get_mut(off..off + value.len()).ok_or_else(|| {
-            LoadError::Relocation {
-                rva,
-                reason: format!("{what} outside the image"),
-            }
-        })?;
+        let slot =
+            self.bytes
+                .get_mut(off..off + value.len())
+                .ok_or_else(|| LoadError::Relocation {
+                    rva,
+                    reason: format!("{what} outside the image"),
+                })?;
         slot.copy_from_slice(value);
         Ok(())
     }
