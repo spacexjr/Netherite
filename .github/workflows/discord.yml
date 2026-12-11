@@ -1,0 +1,88 @@
+name: Discord Notifications
+
+on:
+  push:
+    branches:
+      - "**"
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Notify commits
+        if: github.event_name == 'push'
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_COMMITS }}
+        run: |
+          if [ -z "$DISCORD_WEBHOOK" ]; then
+            echo "DISCORD_COMMITS secret is not configured."
+            exit 1
+          fi
+
+          jq -c '.commits[]?' "$GITHUB_EVENT_PATH" | while IFS= read -r commit; do
+            payload=$(jq -n \
+              --arg repo "$GITHUB_REPOSITORY" \
+              --arg branch "$GITHUB_REF_NAME" \
+              --arg message "$(printf '%s' "$commit" | jq -r '.message' | cut -c1-3500)" \
+              --arg author "$(printf '%s' "$commit" | jq -r '.author.name // .committer.name // "Unknown"')" \
+              --arg url "$(printf '%s' "$commit" | jq -r '.url')" \
+              '{
+                embeds: [{
+                  title: "📝 New commit",
+                  url: $url,
+                  color: 5793266,
+                  description: $message,
+                  fields: [
+                    {name: "Repository", value: $repo, inline: true},
+                    {name: "Branch", value: $branch, inline: true},
+                    {name: "Author", value: $author, inline: true}
+                  ]
+                }]
+              }')
+
+            curl --fail --silent --show-error \
+              -H "Content-Type: application/json" \
+              -d "$payload" "$DISCORD_WEBHOOK"
+          done
+
+      - name: Notify release
+        if: github.event_name == 'release'
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_RELEASES }}
+          RELEASE_NAME: ${{ github.event.release.name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_URL: ${{ github.event.release.html_url }}
+          RELEASE_BODY: ${{ github.event.release.body }}
+        run: |
+          if [ -z "$DISCORD_WEBHOOK" ]; then
+            echo "DISCORD_RELEASES secret is not configured."
+            exit 1
+          fi
+
+          payload=$(jq -n \
+            --arg repo "$GITHUB_REPOSITORY" \
+            --arg name "${RELEASE_NAME:-$RELEASE_TAG}" \
+            --arg tag "$RELEASE_TAG" \
+            --arg url "$RELEASE_URL" \
+            --arg body "$(printf '%s' "$RELEASE_BODY" | cut -c1-3500)" \
+            '{
+              embeds: [{
+                title: ("📦 " + $name),
+                url: $url,
+                color: 10181046,
+                description: $body,
+                fields: [
+                  {name: "Repository", value: $repo, inline: true},
+                  {name: "Version", value: $tag, inline: true}
+                ]
+              }]
+            }')
+
+          curl --fail --silent --show-error \
+            -H "Content-Type: application/json" \
+            -d "$payload" "$DISCORD_WEBHOOK"
