@@ -19,6 +19,7 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 - [ ] Fase 7 — Validação final
 
 > Estado detalhado e honesto por componente: [`docs/limitations.md`](docs/limitations.md).
+> Lista priorizada de lacunas: [`MISSING.md`](MISSING.md).
 > Itens `[x]` exigem código real + teste/evidência; "arquivo criado" não conta (AGENTS.md §6).
 
 **Concluído:** análise completa do `Minecraft.Windows.exe` via REA/Ghidra (heap 8G, 19 analisadores desabilitados, ~20 min): **1.051.502 procedimentos**, **95.365 strings**, 10 segmentos em `analysis/reports/exe-overview.json`. Detalhes em `docs/phase2-analysis.md` §4.1.

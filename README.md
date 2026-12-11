@@ -158,6 +158,7 @@ Ver [`docs/adr/0003-port-strategy.md`](docs/adr/0003-port-strategy.md).
 
 ## Limitações conhecidas
 
+- Lista completa e priorizada do que falta: [`MISSING.md`](MISSING.md).
 - Ainda não há loader executável rodando o boot completo, camada gráfica Vulkan, áudio PipeWire/ALSA, entrada evdev nem ELF final nativo. O `netherite-run` já mapeia o PE e para no entry point.
 - PDB de `libHttpClient.GDK` ausente: nomes/tipos incompletos.
 - Ferramentas ausentes no ambiente: `radare2`, `rizin`, `patchelf`, `llvm-objdump/readobj`.

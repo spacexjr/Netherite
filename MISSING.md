@@ -1,0 +1,375 @@
+# MISSING — o que falta para o port nativo
+
+> Lista única e honesta das lacunas do Netherite. Só entra aqui o que **não
+> existe** ou está **incompleto**; o que já funciona está em
+> [`README.md`](README.md) e [`docs/limitations.md`](docs/limitations.md).
+>
+> Números medidos em 2026-12-10 contra
+> `Minecraft26.63GDK/Minecraft.Windows.exe` (SHA-256 `882890ed…`,
+> 12.952 arquivos no alvo, hash em `analysis/hashes/`).
+>
+> Regra: nenhuma lacuna pode ser fechada com stub silencioso. Enquanto algo
+> faltar, a falha deve ser explícita (`ENOSYS`/`E_NOTIMPL`/erro tipado).
+
+Legenda: **BLOQUEIA** = impede o próximo marco · **PENDENTE** = necessário,
+mas depois · **RISCO** = precisa de investigação antes de estimar.
+
+---
+
+## 1. Onde o port para hoje
+
+**Funciona de verdade**
+
+- Parse PE do EXE e das 88 DLLs (`pe-analyzer`).
+- Layout em memória, relocações, patch de IAT e proteções por seção
+  (`pe-loader`), validado no EXE real.
+- `netherite-run`: mapeia o alvo em `0x140000000`, entry point
+  `0x14eea6340`, 8 seções protegidas e **para antes de executar**.
+- Catálogo de 14 interfaces / 82 thunks / ABI por slot (`gdk-runtime`).
+- `saves.json`, `loginxbox.sh` oficial, CLI `netherite` (doctor/analyze/
+  report/saves/build/test).
+- 60 testes passando, 3 ignorados (exigem o alvo).
+
+**Não funciona**
+
+- Nenhuma instrução do jogo foi executada.
+- 0 dos 1012 imports estão resolvidos.
+- Nenhuma vtable de interface existe; `QueryApiImpl` responde
+  `REGDB_E_CLASSNOTREG`.
+- Não há janela, frame, áudio, entrada, login dentro do jogo nem ELF final.
+
+O caminho crítico atual é: **imports → TEB/PEB/TLS → entry point → primeira
+chamada Win32 observada**.
+
+---
+
+## 2. Caminho crítico até o entry point (Marco A)
+
+| # | Lacuna | Por que bloqueia | Estado/evidência |
+|---|---|---|---|
+| 1 | **TEB/PEB e base do `gs`** | O código Windows lê `gs:[0x30]` (TEB) e `gs:[0x60]` (PEB) logo no início; sem isso o primeiro acesso segfaulta. | Não existe. `MappedImage::jump_to_entry` está exportado mas não é chamado. |
+| 2 | **TLS do PE** | `.tls` tem 2 callbacks (`base+0xe94b890`, `base+0xe943700`) e slots que `FlsAlloc`/`FlsSetValue` usam. | `pe-loader` expõe `tls_callbacks`, mas nada inicializa a TLS nem executa callbacks. |
+| 3 | **Camada de imports** | São 1012 símbolos em 88 DLLs. Sem resolução, a primeira chamada indireta cai em endereço inválido. | `netherite-run` reporta 1012 `unresolved`; não há stubs nem tabela de dispatch. |
+| 4 | **Win32 núcleo** | Memória, arquivos, threads, sincronização, heaps, erros, bibliotecas e registro são pré-requisito de qualquer boot. | Nenhum crate implementa Win32/api-sets hoje. 183 imports em 50 bibliotecas (`api-ms-win-core-*`, KERNEL32, OLEAUT32, WTSAPI32). |
+| 5 | **CRT / C++ runtime** | 416 imports: `MSVCP140` (174, C++ ABI), `VCRUNTIME140*` (25), `api-ms-win-crt-*` (199), `MallocRedirect` (18). Não dá para linkar `libstdc++` direto. | Nada implementado. É o maior risco escondido do port. |
+| 6 | **Exceções/unwind** | O alvo usa `.pdata`, `__C_specific_handler`, `__CxxFrameHandler3`/`4` e `RaiseException`; sem unwind, qualquer exceção C++ aborta. | Nenhum suporte a SEH/unwind. |
+| 7 | **Shim GDK** | `QueryApiImpl` existe, mas faltam 5 dos 6 exports e todas as vtables. `XGameRuntimeInitialize` é chamado no sign-in. | Ver §4. |
+| 8 | **Tracer de chamadas** | Para implementar só o que o boot usa, é preciso logar cada import chamado e cada IID consultado, em ordem. | Não existe. |
+
+**Critério para fechar o Marco A:** um processo Linux executa
+`base+0xeea6340`, os callbacks TLS rodam e as primeiras chamadas Win32
+aparecem em log, com falha explícita onde ainda não há implementação.
+
+---
+
+## 3. Imports não resolvidos (medido: 1012 em 88 DLLs)
+
+Resumo por categoria (soma exata = 1012):
+
+| Categoria | Bibliotecas | Imports | Observação |
+|---|---:|---:|---|
+| CRT / C++ | 15 | **416** | Maior bloco; inclui 174 de `MSVCP140` |
+| Win32 núcleo | 50 | **183** | 50 bibliotecas `api-ms-win-core-*` + `KERNEL32` |
+| UI / render | 10 | **146** | `USER32` 55, `cohtml*` 78, `GDI32`/DWM/SHELL |
+| GDK / Xbox / WebView bootstrap | 5 | **141** | `Xbox.Services.C.Thunks` 84, `libHttpClient` 28, PlayFab 26 |
+| Rede / segurança | 7 | **64** | `WS2_32` 39, `CRYPT32` 7, cryptoapi 14 |
+| Áudio | 1 | **62** | `fmod.dll` (C++ ABI) |
+
+Fatos que mudam a estratégia:
+
+- `KERNEL32.dll` importa **apenas 2** símbolos (`CreateFiber`,
+  `ConvertThreadToFiber`). Quase todo o resto vem por **api-sets**
+  (`api-ms-win-core-*`). Resolver api-set não é opcional.
+- `MSVCP140` + `VCRUNTIME140*` são C++ com name mangling MSVC; a camada
+  precisa da ABI, não só de funções C.
+- `cohtml.WindowsDesktop`/`cohtml_icuuc` (78) e `fmod` (62) são C++; a UI web
+  e o áudio dependem dessa ABI.
+- `MallocRedirect` (18) e `WERHandler` (1) são específicos do empacotamento.
+
+Tabela completa das 88 bibliotecas no [Apêndice A](#apêndice-a--imports-por-dll).
+
+---
+
+## 4. GDK / Xbox Live
+
+**Exports do shim `xgameruntime.dll` que faltam (5 de 6)**
+
+| Export | Assinatura recuperada | Estado |
+|---|---|---|
+| `InitializeApiImpl` | `(0x6336, 0x2712)` | não existe |
+| `InitializeApiImplEx` | `(0x633600002712, 0x65f400001ea9, flags\|2)` | não existe |
+| `InitializeApiImplEx2` | `(…, flags\|2, options)` | não existe |
+| `XErrorReport` | `(HRESULT, const char*, …)` | não existe |
+| `UninitializeApiImpl` | — | não existe |
+| `QueryApiImpl` | `(GUID*, GUID*, void**)` | existe, sem vtable |
+
+**Interfaces**
+
+- 14 IIDs, 82 thunks, 17 slots do API set XUser mapeados.
+- **0 vtables** entregues. `QueryApiImpl` responde `REGDB_E_CLASSNOTREG` para
+  todas — falha que o jogo já trata via `XErrorReport(0x89240107, …)`.
+- API set XUser (`01ACD177…`): 16 slots; só 3 métodos confirmados
+  (`XUserAddAsync` `0x38`, `XUserAddResult` `0x40`, `XUserCloseHandle`
+  `0x20`), 6 candidatos inferidos e 7 slots sem nome.
+- Interface oculta `CEF4FAC0…`: 1 slot medido, sem nome.
+- As outras 12 interfaces não têm nem ABI levantada.
+
+**Outros**
+
+- `XTaskQueue`: só existe fila com thread; faltam dispatch ports,
+  `XTaskQueueDispatch`, cancelamento e submissão de I/O.
+- `XStore`, conquistas, multiplayer (`PlayFab*`), `libHttpClient` e
+  `GameInput` não têm implementação.
+- Nome oficial da interface `01ACD177…` ainda é inferência ("XUser").
+
+---
+
+## 5. Crates que não existem
+
+| Componente | Estado | Bloqueia |
+|---|---|---|
+| `graphics` (D3D11/12/DXGI → Vulkan) | não existe | primeiro frame; 146 imports de UI/render incluem GDI/DWM/cohtml |
+| `audio` (FMOD → PipeWire/PulseAudio/ALSA) | não existe | som; 62 imports C++ |
+| `input` (teclado/mouse/gamepad) | não existe | jogabilidade |
+| `elf-builder` (link final, `rpath`, `.so`) | não existe | `dist/netherite` |
+| Camada Win32/api-set | não existe (nenhum crate é dono) | entry point e todo o boot |
+
+> O ADR 0003 fixa o carregamento in-process; não há decisão registrada ainda
+> sobre qual crate hospeda a camada Win32. Isso precisa de ADR antes do
+> primeiro import implementado.
+
+---
+
+## 6. Pendências nos crates existentes
+
+### `pe-loader`
+- Executar TLS (diretório, slots, callbacks) — hoje só lista os endereços.
+- Camada de stubs de import com falha explícita e log por símbolo.
+- **Delay-load**: `ImportLibrary::delay_load` é lido, mas `resolve_imports`
+  patcha o IAT direto. Delay-load exige thunk auxiliar, não patch imediato.
+- Exceções/unwind (`.pdata`, handlers C/C++).
+- Seção `.xbld` (empacotamento Xbox) não tem semântica conhecida.
+- `jump_to_entry` sem TEB/PEB/stack Windows.
+
+### `gdk-runtime`
+- 5 exports do shim; 14 vtables; slots ambíguos do XUser.
+- Nenhum teste ABI de vtable (só tabelas de slots/aridade).
+
+### `task-queue`
+- Dispatch ports, `XTaskQueueDispatch`, cancelamento, terminado de I/O.
+
+### `xbox-auth`
+- Nenhum HTTP/TLS: device code, browser flow, refresh retornam
+  `NotImplemented`. O fluxo real vive em `loginxbox.sh`.
+- Sem verificação de assinatura JWT, conquistas ou multiplayer.
+
+### `netherite` (CLI)
+- `launch` só procura `dist/netherite`; o ELF não é produzido.
+- `build` não gera `libnetherite_*.so` nem instala na pasta do jogo.
+- Sem verificação de versão do jogo no boot (VAs/slots dependem de
+  `1.26.6301.0`).
+
+### `api-database`
+- 9 entradas embutidas, sem persistência (`analysis/api-database.json`) e sem
+  carga automática dos relatórios.
+
+### `saves`
+- Apenas `version: 1`; migração de formato ainda não existe.
+
+---
+
+## 7. Ferramentas e ambiente
+
+| Item | Situação | Contorno atual |
+|---|---|---|
+| `radare2` / `rizin` | ausentes | Ghidra, REA, `objdump`, parser próprio |
+| `patchelf` | ausente | definir `rpath`/soname no link (quando houver ELF) |
+| `llvm-objdump` / `llvm-readobj` | ausentes | `objdump`/`readelf` |
+| PDB `libHttpClient.GDK.pdb` | ausente | nomes recuperados; tipos incompletos |
+| Ghidra headless | funciona (`/opt/ghidra`) | manter analisadores desabilitados no EXE |
+| CI (`.github/workflows`) | não existe | gates rodam só localmente |
+| `tests/` de integração | não existe | testes são unitários dentro dos crates |
+
+---
+
+## 8. Testes e validação que faltam
+
+- **Execução real**: nenhum teste executa o entry point, callbacks TLS ou
+  imports.
+- **ABI de vtable**: não há teste de tamanho/offset/assinatura das interfaces.
+- **Gráficos/áudio/entrada**: nenhum teste (features não existem).
+- **Boot**: tela inicial, criação/carregamento de mundo, primeiro frame.
+- **Rede/auth**: login dentro do jogo, perfil, multiplayer.
+- **Comparação com o original** (comportamento, saves, versão).
+- Testes que exigem o alvo estão `#[ignore]` (3 hoje) e não rodam no CI.
+
+---
+
+## 9. Riscos e desconhecidos
+
+| Risco | Impacto | Ação necessária |
+|---|---|---|
+| CRT C++ MSVC (416 imports) | Pode inviabilizar bibliotecas C++ (`MSVCP140`, `cohtml`, `fmod`) sem uma ABI compatível | Investigar abordagem por símbolo/chamada real; medir no boot |
+| GDK estático no EXE | Não basta trocar DLL; interfaces são resolvidas por IID | Implementar shim + vtables (ADR 0002/0003) |
+| Exceções C++ | Boot pode abortar na primeira exceção | Unwind + handlers |
+| `.xbld` | Sem semântica documentada | Análise da seção/inicialização |
+| Delay-load | Patch direto do IAT é incorreto | Implementar thunks de delay-load |
+| D3D11/12 → Vulkan | Cobertura de recursos pode ser parcial | Mapear somente o que o boot chama |
+| Versão do jogo | VAs, IIDs e slots podem mudar em update | Detectar versão no boot e falhar explicitamente |
+| Anti-cheat/DRM | Proibido contornar | Não é lacuna a “resolver”; autenticação só oficial |
+
+---
+
+## 10. Ordem recomendada (com critério de pronto)
+
+1. **Tracer + stubs de import explícitos**
+   - Tabela `library!symbol → handler`; não implementado retorna erro e loga.
+   - Pronto quando: um processo filho executa até a primeira chamada e o log
+     mostra biblioteca, símbolo, argumentos e `ENOSYS`.
+2. **TEB/PEB + TLS**
+   - Pronto quando: callbacks TLS de `0xe94b890`/`0xe943700` executam e o
+     entry point é alcançado sem segfault de `gs`.
+3. **Win32 mínimo** (memória, threads, sincronização, arquivos, erros,
+   library-loader, heaps, registro).
+   - Guiado pelo log do passo 1, não por lista de desejos.
+4. **CRT/C++ mínimo** para o subconjunto realmente chamado.
+5. **Shim GDK**: 5 exports + vtable XUser (`0x38`/`0x40`/`0x20` primeiro).
+6. **Gráficos/áudio/entrada** somente após saber o que o boot chama.
+7. **`elf-builder` + `dist/netherite`** e instalação aditiva (ADR 0004).
+8. **Validação** (Fase 7): boot, mundo, frame, áudio, input, login,
+   multiplayer, comparação.
+
+---
+
+## 11. O que **não** está faltando (fora de escopo)
+
+- Reescrever o motor ou criar “Minecraft-like”.
+- Usar Wine/Proton no binário final (só diagnóstico).
+- Contornar DRM, anticheat ou licenciamento.
+- Capturar credenciais ou falsificar tokens.
+- Modificar `Minecraft26.63GDK/` — o alvo permanece read-only.
+
+---
+
+## Apêndice A — imports por DLL
+
+Medido com:
+
+```bash
+cargo run -p netherite --bin netherite-run -- \
+  --game-dir ./Minecraft26.63GDK --all-imports
+```
+
+Total: **1012** símbolos em **88** bibliotecas.
+
+| DLL | imports |
+|---|---:|
+| `CRYPT32.dll` | 7 |
+| `GDI32.dll` | 4 |
+| `IMM32.dll` | 1 |
+| `IPHLPAPI.DLL` | 1 |
+| `KERNEL32.dll` | 2 |
+| `MSVCP140.dll` | 174 |
+| `MallocRedirect.dll` | 18 |
+| `Microsoft.WindowsAppRuntime.Bootstrap.dll` | 2 |
+| `Microsoft.Xbox.Services.C.Thunks.dll` | 84 |
+| `OLEAUT32.dll` | 4 |
+| `PlayFabMultiplayerGDK.dll` | 26 |
+| `SHELL32.dll` | 2 |
+| `SHLWAPI.dll` | 1 |
+| `USER32.dll` | 55 |
+| `VCRUNTIME140.dll` | 24 |
+| `VCRUNTIME140_1.dll` | 1 |
+| `WERHandler.dll` | 1 |
+| `WS2_32.dll` | 39 |
+| `WTSAPI32.dll` | 2 |
+| `api-ms-win-core-com-l1-1-0.dll` | 7 |
+| `api-ms-win-core-console-l1-1-0.dll` | 6 |
+| `api-ms-win-core-console-l2-1-0.dll` | 1 |
+| `api-ms-win-core-console-l2-2-0.dll` | 1 |
+| `api-ms-win-core-console-l3-2-0.dll` | 1 |
+| `api-ms-win-core-debug-l1-1-0.dll` | 3 |
+| `api-ms-win-core-errorhandling-l1-1-0.dll` | 5 |
+| `api-ms-win-core-fibers-l1-1-0.dll` | 3 |
+| `api-ms-win-core-fibers-l2-1-0.dll` | 3 |
+| `api-ms-win-core-file-l1-1-0.dll` | 21 |
+| `api-ms-win-core-file-l1-2-0.dll` | 1 |
+| `api-ms-win-core-file-l1-2-2.dll` | 1 |
+| `api-ms-win-core-file-l2-1-0.dll` | 2 |
+| `api-ms-win-core-handle-l1-1-0.dll` | 1 |
+| `api-ms-win-core-heap-l1-1-0.dll` | 4 |
+| `api-ms-win-core-heap-l2-1-0.dll` | 3 |
+| `api-ms-win-core-heap-obsolete-l1-1-0.dll` | 2 |
+| `api-ms-win-core-interlocked-l1-1-0.dll` | 2 |
+| `api-ms-win-core-io-l1-1-0.dll` | 1 |
+| `api-ms-win-core-kernel32-legacy-l1-1-0.dll` | 2 |
+| `api-ms-win-core-kernel32-legacy-l1-1-1.dll` | 1 |
+| `api-ms-win-core-kernel32-legacy-l1-1-2.dll` | 1 |
+| `api-ms-win-core-libraryloader-l1-2-0.dll` | 9 |
+| `api-ms-win-core-libraryloader-l1-2-1.dll` | 2 |
+| `api-ms-win-core-localization-l1-2-0.dll` | 4 |
+| `api-ms-win-core-memory-l1-1-0.dll` | 6 |
+| `api-ms-win-core-processenvironment-l1-1-0.dll` | 6 |
+| `api-ms-win-core-processthreads-l1-1-0.dll` | 17 |
+| `api-ms-win-core-processthreads-l1-1-1.dll` | 2 |
+| `api-ms-win-core-processtopology-obsolete-l1-1-0.dll` | 1 |
+| `api-ms-win-core-profile-l1-1-0.dll` | 2 |
+| `api-ms-win-core-psapi-l1-1-0.dll` | 1 |
+| `api-ms-win-core-registry-l1-1-0.dll` | 7 |
+| `api-ms-win-core-registry-l2-1-0.dll` | 1 |
+| `api-ms-win-core-rtlsupport-l1-1-0.dll` | 3 |
+| `api-ms-win-core-string-l1-1-0.dll` | 2 |
+| `api-ms-win-core-synch-ansi-l1-1-0.dll` | 2 |
+| `api-ms-win-core-synch-l1-1-0.dll` | 16 |
+| `api-ms-win-core-synch-l1-2-0.dll` | 5 |
+| `api-ms-win-core-sysinfo-l1-1-0.dll` | 8 |
+| `api-ms-win-core-sysinfo-l1-2-0.dll` | 2 |
+| `api-ms-win-core-threadpool-l1-2-0.dll` | 1 |
+| `api-ms-win-core-timezone-l1-1-0.dll` | 2 |
+| `api-ms-win-core-winrt-error-l1-1-0.dll` | 1 |
+| `api-ms-win-core-winrt-error-l1-1-1.dll` | 1 |
+| `api-ms-win-core-winrt-l1-1-0.dll` | 1 |
+| `api-ms-win-core-wow64-l1-1-1.dll` | 1 |
+| `api-ms-win-crt-convert-l1-1-0.dll` | 12 |
+| `api-ms-win-crt-environment-l1-1-0.dll` | 2 |
+| `api-ms-win-crt-filesystem-l1-1-0.dll` | 3 |
+| `api-ms-win-crt-heap-l1-1-0.dll` | 1 |
+| `api-ms-win-crt-locale-l1-1-0.dll` | 2 |
+| `api-ms-win-crt-math-l1-1-0.dll` | 69 |
+| `api-ms-win-crt-runtime-l1-1-0.dll` | 30 |
+| `api-ms-win-crt-stdio-l1-1-0.dll` | 34 |
+| `api-ms-win-crt-string-l1-1-0.dll` | 31 |
+| `api-ms-win-crt-time-l1-1-0.dll` | 12 |
+| `api-ms-win-crt-utility-l1-1-0.dll` | 3 |
+| `api-ms-win-ntuser-sysparams-l1-1-0.dll` | 3 |
+| `api-ms-win-security-base-l1-1-0.dll` | 1 |
+| `api-ms-win-security-cryptoapi-l1-1-0.dll` | 14 |
+| `api-ms-win-security-lsalookup-ansi-l2-1-0.dll` | 1 |
+| `api-ms-win-shcore-obsolete-l1-1-0.dll` | 1 |
+| `bcrypt.dll` | 1 |
+| `cohtml.WindowsDesktop.dll` | 59 |
+| `cohtml_icuuc.dll` | 19 |
+| `dwmapi.dll` | 1 |
+| `fmod.dll` | 62 |
+| `libHttpClient.dll` | 28 |
+
+## Apêndice B — como regenerar
+
+```bash
+# lacunas de import (contagem por DLL)
+cargo run -p netherite --bin netherite-run -- \
+  --game-dir ./Minecraft26.63GDK --all-imports
+
+# interfaces, métodos confirmados e candidatos
+cargo run -p netherite --bin netherite -- report
+
+# estado dos testes
+cargo test --workspace
+
+# integridade do alvo read-only
+./scripts/hash-target.sh
+```
+
+Referências: [`TODO.md`](TODO.md), [`docs/limitations.md`](docs/limitations.md),
+[`docs/adr/0003-port-strategy.md`](docs/adr/0003-port-strategy.md),
+[`analysis/reports/xuser-iid-01acd177.md`](analysis/reports/xuser-iid-01acd177.md).
