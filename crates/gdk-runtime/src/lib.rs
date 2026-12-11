@@ -272,6 +272,54 @@ pub fn total_thunks() -> usize {
     IID_STATS.iter().map(|s| s.thunk_count).sum()
 }
 
+/// A virtual method whose `(IID, vtable slot)` pair is tied to a named GDK API
+/// by direct call-site evidence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KnownMethod {
+    /// Interface the method belongs to.
+    pub iid: Guid,
+    /// Vtable byte offset (the thunks index it as `[obj->vtbl + slot]`).
+    pub slot: u16,
+    /// API name confirmed by the call site and/or an error-string reference.
+    pub name: &'static str,
+    /// Which analysis document proves the mapping.
+    pub evidence: &'static str,
+}
+
+const fn method(iid: Guid, slot: u16, name: &'static str, evidence: &'static str) -> KnownMethod {
+    KnownMethod {
+        iid,
+        slot,
+        name,
+        evidence,
+    }
+}
+
+/// Confirmed `(IID, slot) -> API` mappings.
+///
+/// Only methods with a located call site are listed; observed-but-unnamed
+/// slots stay out of this table on purpose (AGENTS.md: no invented APIs).
+///
+/// Source: `analysis/reports/xuser-addasync.md`.
+pub const KNOWN_METHODS: &[KnownMethod] = &[method(
+    IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0,
+    0x38,
+    "XUserAddAsync",
+    "analysis/reports/xuser-addasync.md",
+)];
+
+/// All confirmed methods for `iid`.
+pub fn methods_for(iid: &Guid) -> impl Iterator<Item = &'static KnownMethod> + use<'_> {
+    KNOWN_METHODS.iter().filter(move |m| m.iid == *iid)
+}
+
+/// Look up a confirmed method by interface and vtable slot.
+pub fn find_method(iid: &Guid, slot: u16) -> Option<&'static KnownMethod> {
+    KNOWN_METHODS
+        .iter()
+        .find(|m| m.iid == *iid && m.slot == slot)
+}
+
 /// Interface vtables implemented by this runtime, keyed by IID.
 ///
 /// Empty today: no interface is implemented yet, so [`QueryApiImpl`] answers
@@ -428,5 +476,30 @@ mod tests {
         assert!(!failed(S_OK));
         assert!(failed(REGDB_E_CLASSNOTREG));
         assert!(!succeeded(REGDB_E_CLASSNOTREG));
+    }
+
+    #[test]
+    fn xuser_add_async_mapping_is_recorded() {
+        let iid = IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0;
+        let found = find_method(&iid, 0x38).expect("XUserAddAsync must be recorded");
+        assert_eq!(found.name, "XUserAddAsync");
+        assert_eq!(found.slot, 0x38);
+        assert!(found.evidence.contains("xuser-addasync"));
+
+        let methods: Vec<_> = methods_for(&iid).collect();
+        assert_eq!(methods.len(), 1);
+
+        // The slot must be one the thunk scan actually observed for this IID,
+        // otherwise the mapping contradicts the recovered table.
+        let stats = find_iid(&iid).expect("IID must be in IID_STATS");
+        assert!(stats.vtable_slots.contains(&0x38));
+    }
+
+    #[test]
+    fn unknown_method_slot_is_not_invented() {
+        let iid = IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0;
+        assert!(find_method(&iid, 0x18).is_none());
+        let unknown = Guid::new(0, 0, 0, [0; 8]);
+        assert!(find_method(&unknown, 0x38).is_none());
     }
 }

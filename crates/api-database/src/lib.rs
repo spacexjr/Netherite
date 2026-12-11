@@ -281,11 +281,11 @@ pub fn bundled_catalog() -> ApiDatabase {
     ));
     db.add(entry(
         "XUserAddAsync",
-        None,
+        Some("01ACD177-91F9-4763-A38E-CCBB55CE32E0"),
         ApiStatus::Documentada,
         DllClass::D,
-        "analysis/reports/exe-gdk-surface.tsv:114",
-        "string de erro presente; assinatura ABI ainda não confirmada",
+        "analysis/reports/xuser-addasync.md",
+        "thunk 0x14e936794; vtable slot 0x38; call site 0x14007a882 com options=1 e XAsyncBlock; assinatura HRESULT(uint32_t, XAsyncBlock*)",
     ));
     db.add(entry(
         "XUserChangeEvent",

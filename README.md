@@ -158,7 +158,7 @@ Ver [`docs/adr/0003-port-strategy.md`](docs/adr/0003-port-strategy.md).
 - Ferramentas ausentes no ambiente: `radare2`, `rizin`, `patchelf`, `llvm-objdump/readobj`.
 - Versão do jogo será validada no boot; versão desconhecida falha explicitamente.
 - Autenticação Xbox Live: fluxo oficial completo vive em `loginxbox.sh` (device code → XBL → XSTS → profile); o crate `xbox-auth` só tem armazenamento seguro, inspeção offline de escopos e falhas tipadas `NotImplemented`.
-- `gdk-runtime` expõe apenas `QueryApiImpl`; nenhuma vtable de interface está implementada, então toda consulta retorna `REGDB_E_CLASSNOTREG`.
+- `gdk-runtime` expõe apenas `QueryApiImpl`; nenhuma vtable de interface está implementada, então toda consulta retorna `REGDB_E_CLASSNOTREG`. O `XUserAddAsync` já está mapeado (IID `01ACD177…`, slot `0x38`, call site `0x14007a882`), mas a vtable ainda não é entregue — ver [`analysis/reports/xuser-addasync.md`](analysis/reports/xuser-addasync.md).
 - `task-queue` implementa fila com thread de trabalho, mas não os dispatch ports nem `XTaskQueueDispatch`.
 - Detalhes por item em [`docs/limitations.md`](docs/limitations.md).
 

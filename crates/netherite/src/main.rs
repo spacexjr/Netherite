@@ -1158,6 +1158,16 @@ fn print_gdk_interfaces() {
         "\nNo interface vtable is implemented yet, so QueryApiImpl answers \
          REGDB_E_CLASSNOTREG for every IID."
     );
+
+    println!("\n### Confirmed methods (IID + vtable slot)\n");
+    println!("| API | IID | slot | evidence |");
+    println!("|---|---|---|---|");
+    for method in gdk_runtime::KNOWN_METHODS {
+        println!(
+            "| `{}` | `{}` | 0x{:02x} | {} |",
+            method.name, method.iid, method.slot, method.evidence
+        );
+    }
 }
 
 /// Print the API catalog with evidence-backed statuses.

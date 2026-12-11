@@ -141,8 +141,9 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 
 ### 4.2 Em andamento
 
+- [x] Localizar o call site real de `XUserAddAsync` e o IID/slot correspondente — **feito**: thunk `0x14e936794`, IID `01ACD177-91F9-4763-A38E-CCBB55CE32E0`, slot `0x38`, call site `0x14007a882` com `options=1` e `XAsyncBlock`; evidência em `analysis/reports/xuser-addasync.md`
 - [ ] Registrar a primeira vtable por IID (nenhuma interface implementada ainda; `QueryApiImpl` responde `REGDB_E_CLASSNOTREG`)
-- [ ] Localizar o call site real de `XUserAddAsync` e o IID/slot correspondente **antes** de escrever qualquer assinatura (as funções `XUser*`/`XStore*` inventadas foram removidas; ver `docs/limitations.md` §1)
+- [ ] Mapear os demais slots do IID `01ACD177…` (`0x18`, `0x20`, `0x28`, `0x40`, `0x48`, `0x58`, `0x60`, `0x68`, `0x98`, `0xa0`, `0xb8`, `0xc0`, `0xc8`, `0x108`, `0x110`) antes de registrar a vtable inteira
 - [ ] Implementar os 5 exports restantes do shim: `InitializeApiImpl`, `InitializeApiImplEx`, `InitializeApiImplEx2`, `XErrorReport`, `UninitializeApiImpl`
 - [ ] `task-queue`: dispatch ports, cancelamento e `XTaskQueueDispatch`
 - [ ] Ligar `gdk-runtime`/`task-queue` ao loader (`pe-loader`) para resolver símbolos em tempo de carga
@@ -229,11 +230,11 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 | GDK estático confirmado (loader shim, não DLL) | ✅ Concluído |
 | 13 IIDs + 82 thunks → slots de vtable | ✅ Concluído |
 | `crates/pe-loader` — image builder em memória | ✅ Concluído (6 testes, 1 ignored) |
-| `crates/gdk-runtime` — IIDs + `QueryApiImpl` com ABI recuperada | ✅ Concluído (8 testes; nenhuma vtable) |
+| `crates/gdk-runtime` — IIDs + `QueryApiImpl` com ABI recuperada + método `XUserAddAsync` localizado | ✅ Concluído (10 testes; nenhuma vtable) |
 | `crates/netherite` — CLI completa | ✅ Concluída |
 | `docs/adr/0002-0005` | ✅ Todas publicadas |
 | `saves.json` em `GAME_DIR/` com `--init`/`--create` | ✅ Concluído |
-| `cargo test --workspace`: 54 testes passando (2 ignored) | ✅ |
+| `cargo test --workspace`: 56 testes passando (2 ignored) | ✅ |
 | `cargo build --workspace`: sem erros | ✅ |
 | `cargo fmt --check` e `cargo clippy -D warnings` | ✅ Limpos |
 | `crates/api-database` — catálogo de APIs + `netherite report` | ✅ Concluído (8 testes) |

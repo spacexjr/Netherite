@@ -28,14 +28,27 @@ evidência. "Arquivo criado" não conta como implementação (AGENTS.md §6).
   chamando `XErrorReport(0x89240107, ...)`.
 - Os outros 5 exports do shim (`InitializeApiImpl`, `InitializeApiImplEx`,
   `InitializeApiImplEx2`, `XErrorReport`, `UninitializeApiImpl`).
-- `XUser*` / `XStore*`. Os nomes observados no alvo são `XUserAddAsync`,
-  `XUserChangeEvent`, `XUserLocalId`, `XUserHandle`, `XStoreContextHandle`.
-  Nenhuma assinatura foi confirmada, então nenhuma foi inventada. As
-  implementações anteriores (`XUserGetHandle`, `XStoreInitialize`, ...) foram
-  **removidas** por não terem evidência e por não corresponderem à ABI real.
+- A implementação real de `XUser*` / `XStore*`. As assinaturas inventadas
+  anteriores (`XUserGetHandle`, `XStoreInitialize`, ...) foram **removidas**.
 
-**Próximo passo** depende de evidência: localizar o call site de `XUserAddAsync`
-(via REA/Ghidra) e o IID/slot correspondente antes de escrever a vtable.
+**Localizado (evidência, ainda não implementado)**
+
+- `XUserAddAsync`: thunk estático `0x14e936794`, IID
+  `01ACD177-91F9-4763-A38E-CCBB55CE32E0`, vtable slot **`0x38`**,
+  assinatura `HRESULT(uint32_t options, XAsyncBlock *async)`. Chamado pelo
+  jogo em `0x14007a882` com `options = 1`, logo após
+  `XGameRuntimeInitialize`. Detalhes e caminho de resultado em
+  [`analysis/reports/xuser-addasync.md`](../analysis/reports/xuser-addasync.md).
+- O `IID_STATS` do crate lista o IID; `KNOWN_METHODS` registra o par
+  `(IID, slot) -> XUserAddAsync`. Nenhuma vtable é entregue ainda.
+- Ainda **não** confirmados: nome da interface `01ACD177…` (só um método
+  conhecido; "XUser" é inferência) e as assinaturas dos slots `0x18`/`0x40`
+  do mesmo IID.
+
+**Próximo passo** depende de evidência: mapear os demais slots do IID
+`01ACD177…` (`0x18`, `0x20`, `0x28`, `0x40`, `0x48`, `0x58`, `0x60`, `0x68`,
+`0x98`, `0xa0`, `0xb8`, `0xc0`, `0xc8`, `0x108`, `0x110`) a símbolos antes de
+registrar a vtable inteira.
 
 ---
 
@@ -143,7 +156,7 @@ migração de formato ainda não existe (só `version: 1`).
 
 ## 7. Cobertura de testes
 
-- `cargo test --workspace`: **54 passing**, 2 ignored. Os ignored exigem o alvo
+- `cargo test --workspace`: **56 passing**, 2 ignored. Os ignored exigem o alvo
   read-only (323 MB) e são executáveis com `--ignored`.
 - `cargo clippy --workspace --all-targets -- -D warnings`: limpo.
 - `cargo fmt --check`: limpo.
