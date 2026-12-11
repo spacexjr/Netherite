@@ -300,6 +300,9 @@ cargo run -p netherite -- test
 
 # Execução nativa
 cargo run -p netherite -- launch
+
+# Mapear o PE original e parar no entry point (Fase 6, Marco A parcial)
+cargo run -p netherite --bin netherite-run -- --game-dir ./Minecraft26.63GDK
 ```
 
 Enquanto os crates não existem, os comandos acima são o **alvo contratual**; implemente-os em vez de criar atalhos. Build C/C++: `cmake -S native -B build/native && cmake --build build/native`.

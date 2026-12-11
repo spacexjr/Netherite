@@ -9,8 +9,13 @@ license.workspace = true
 name = "netherite"
 path = "src/main.rs"
 
+[[bin]]
+name = "netherite-run"
+path = "src/run.rs"
+
 [dependencies]
 pe-analyzer.workspace = true
+pe-loader.workspace = true
 dependency-analyzer.workspace = true
 gdk-runtime = { path = "../gdk-runtime" }
 api-database = { path = "../api-database" }

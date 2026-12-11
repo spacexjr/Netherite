@@ -15,7 +15,7 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 - [x] Fase 3 — Primeiro protótipo (workspace + parser + CLI funcionando)
 - [ ] Fase 4 — Portabilidade de APIs (**parcial**: IIDs + `QueryApiImpl` ABI; nenhuma vtable)
 - [ ] Fase 5 — Xbox Live / autenticação (**parcial**: `saves` pronto, script oficial pronto, crate sem rede)
-- [ ] Fase 6 — ELF nativo
+- [ ] Fase 6 — ELF nativo (**em andamento**: PE mapeado/relocado/protegido e `netherite-run` para no entry point)
 - [ ] Fase 7 — Validação final
 
 > Estado detalhado e honesto por componente: [`docs/limitations.md`](docs/limitations.md).
@@ -188,6 +188,10 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 
 ## 6. Fase 6 — ELF nativo
 
+- [x] `crates/pe-loader::exec` — mapeamento real: `mmap` na base preferida (ou fallback alinhado a 64 KiB), relocações para a base real, patch de IAT e `mprotect` por seção — evidência em testes unitários + teste `--ignored` no EXE real
+- [x] `netherite-run` — mapeia `Minecraft.Windows.exe`, imprime base/entry/proteções e **para no entry point**; 1012 imports reportados como `unresolved` (nenhum stub silencioso)
+- [ ] Camada de imports Win32/api-set/CRT + TEB/PEB mínimos (necessária antes de executar o entry point)
+- [ ] Executar callbacks TLS e transferir para `0x14eea6340` (fecha o Marco A)
 - [ ] `crates/graphics`: mapear D3D11/DXGI usados → Vulkan; shaders, buffers, texturas, sincronização
 - [ ] `crates/audio`: FMOD → PipeWire (fallback PulseAudio/ALSA)
 - [ ] `crates/input`: teclado, mouse, gamepad Xbox/genérico, hotplug, mapeamento
@@ -230,12 +234,13 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 | Parser PE próprio, 89 módulos, 14.697 imports, 1.301 arestas | ✅ Concluído |
 | GDK estático confirmado (loader shim, não DLL) | ✅ Concluído |
 | 13 IIDs + 82 thunks → slots de vtable | ✅ Concluído |
-| `crates/pe-loader` — image builder em memória | ✅ Concluído (6 testes, 1 ignored) |
+| `crates/pe-loader` — image builder em memória + `exec::MappedImage` (mmap/relocação/IAT/proteções) | ✅ Concluído (9 testes, 3 ignored) |
+| `netherite-run` — mapeia o PE e para no entry point, relata imports | ✅ Concluído (1012 unresolved; execução pendente) |
 | `crates/gdk-runtime` — IIDs + `QueryApiImpl` com ABI recuperada + `SLOT_ABI`/`KNOWN_METHODS`/`CANDIDATE_METHODS` do API set XUser | ✅ Concluído (12 testes; nenhuma vtable) |
 | `crates/netherite` — CLI completa | ✅ Concluída |
 | `docs/adr/0002-0005` | ✅ Todas publicadas |
 | `saves.json` em `GAME_DIR/` com `--init`/`--create` | ✅ Concluído |
-| `cargo test --workspace`: 58 testes passando (2 ignored) | ✅ |
+| `cargo test --workspace`: 60 testes passando (3 ignored) | ✅ |
 | `cargo build --workspace`: sem erros | ✅ |
 | `cargo fmt --check` e `cargo clippy -D warnings` | ✅ Limpos |
 | `crates/api-database` — catálogo de APIs + `netherite report` | ✅ Concluído (8 testes) |

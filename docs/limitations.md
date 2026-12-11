@@ -68,6 +68,33 @@ implementação ainda não existe).
 
 ---
 
+## 1.1 `pe-loader` (executor / Fase 6)
+
+**Existe**
+
+- `LoadedImage`: layout de headers + seções, relocações `Dir64`/`High*`,
+  patch de IAT com lista explícita de não resolvidos, callbacks TLS.
+- `exec::MappedImage`: reserva memória com `mmap` (base preferida via
+  `MAP_FIXED_NOREPLACE`, fallback realocado e alinhado a 64 KiB), aplica
+  relocações para a base real, patcha a IAT e aplica `mprotect` por seção
+  (headers `r--`, `.text` `r-x`, `.data` `rw-` etc.).
+- `netherite-run`: mapeia `Minecraft.Windows.exe`, imprime base/entry point,
+  tabela de proteções e imports agrupados por DLL; **para antes do entry
+  point** e não finge executar.
+- Testes: imagem sintética (relocação, IAT, proteções) e, com `--ignored`,
+  o EXE real (1012 imports, base `0x140000000`, entry `0x14eea6340`).
+
+**Não existe**
+
+- Transferência para o entry point utilizável: `MappedImage::jump_to_entry`
+  existe, mas o processo ainda não tem TEB/PEB, kernel32/CRT/GDK nem
+  callbacks TLS executados. Chamá-lo agora falha na primeira dependência
+  Windows — por isso o runner não chama.
+- Camada de imports (Win32/api-sets/CRT) e stubs de import; todos os 1012
+  imports aparecem como `unresolved`, nunca como endereço falso.
+
+---
+
 ## 2. `task-queue`
 
 **Existe**
@@ -172,7 +199,7 @@ migração de formato ainda não existe (só `version: 1`).
 
 ## 7. Cobertura de testes
 
-- `cargo test --workspace`: **58 passing**, 2 ignored. Os ignored exigem o alvo
+- `cargo test --workspace`: **60 passing**, 3 ignored. Os ignored exigem o alvo
   read-only (323 MB) e são executáveis com `--ignored`.
 - `cargo clippy --workspace --all-targets -- -D warnings`: limpo.
 - `cargo fmt --check`: limpo.

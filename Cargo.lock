@@ -25,6 +25,7 @@ dependencies = [
  "dependency-analyzer",
  "gdk-runtime",
  "pe-analyzer",
+ "pe-loader",
 ]
 
 [[package]]

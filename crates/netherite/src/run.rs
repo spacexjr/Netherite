@@ -1,0 +1,205 @@
+//! `netherite-run` — map the original PE into this process and stop at the
+//! entry point.
+//!
+//! This is the phase 6 milestone: the untouched `Minecraft.Windows.exe` is
+//! parsed, laid out, relocated for the address the kernel gives it, and its IAT
+//! is examined. Nothing is executed yet because a Windows PE needs a TEB/PEB
+//! and a complete kernel32/GDK import table; every unresolved import is
+//! reported instead of being replaced by a fake address.
+//!
+//! Usage: `netherite-run [--game-dir DIR] [--all-imports]`
+
+use pe_loader::MappedImage;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+const GAME_MARKER: &str = "Minecraft.Windows.exe";
+const GAME_DIR_ENV: &str = "NETHERITE_GAME_DIR";
+const DEFAULT_TARGET: &str = "./Minecraft26.63GDK";
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "-h" || a == "--help") {
+        usage();
+        return;
+    }
+    let all_imports = args.iter().any(|a| a == "--all-imports");
+    let explicit = flag_value(&args, "--game-dir");
+
+    let Some(dir) = resolve_game_dir(explicit.as_deref()) else {
+        eprintln!(
+            "could not find a game folder containing {GAME_MARKER}.\n\
+             Tried --game-dir, ${GAME_DIR_ENV}, the executable directory, the \
+             current directory and {DEFAULT_TARGET}."
+        );
+        std::process::exit(1);
+    };
+    let exe = dir.join(GAME_MARKER);
+
+    println!("netherite-run — map the original PE, stop before execution\n");
+    println!("target: {}", exe.display());
+
+    let info = match pe_analyzer::parse_file(&exe) {
+        Ok(info) => info,
+        Err(e) => {
+            eprintln!("cannot parse {}: {e}", exe.display());
+            std::process::exit(1);
+        }
+    };
+    let file = match std::fs::read(&exe) {
+        Ok(bytes) => bytes,
+        Err(e) => {
+            eprintln!("cannot read {}: {e}", exe.display());
+            std::process::exit(1);
+        }
+    };
+
+    println!(
+        "parsed: {} {} ({} bytes, {} sections, {} imported functions from {} libraries)",
+        info.machine_name(),
+        info.subsystem_name(),
+        info.file_size,
+        info.sections.len(),
+        info.total_imported_functions(),
+        info.imports.len()
+    );
+
+    // No compatibility layer exists yet: every import is reported, never
+    // silently pointed at a stub that pretends to work.
+    let mapped = match MappedImage::map(&info, &file, |_library, _function| None) {
+        Ok(mapped) => mapped,
+        Err(e) => {
+            eprintln!("mapping failed: {e}");
+            std::process::exit(1);
+        }
+    };
+
+    println!("\n## Mapping\n");
+    println!("preferred base: 0x{:x}", mapped.layout().preferred_base);
+    println!("mapped base:    0x{:x}", mapped.base());
+    println!(
+        "relocated:      {}",
+        if mapped.was_relocated() { "yes" } else { "no" }
+    );
+    println!("image size:     {} bytes", mapped.size());
+    println!(
+        "entry point:    0x{:x} (RVA 0x{:x})",
+        mapped.entry_point(),
+        mapped.layout().entry_point_rva
+    );
+
+    println!("\n## Section protections\n");
+    println!("| range | name | bytes | flags |");
+    println!("|---|---|---|---|");
+    for protection in mapped.protections() {
+        println!(
+            "| 0x{:x} | {} | {} | {} |",
+            protection.start,
+            protection.name,
+            protection.len,
+            flags(protection)
+        );
+    }
+
+    println!("\n## Imports\n");
+    println!(
+        "patched: {}  unresolved: {}",
+        mapped.imports().patched,
+        mapped.imports().unresolved.len()
+    );
+
+    if !mapped.imports().unresolved.is_empty() {
+        let mut by_library: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for missing in &mapped.imports().unresolved {
+            by_library
+                .entry(missing.library.as_str())
+                .or_default()
+                .push(missing.symbol.as_str());
+        }
+        println!("\n| library | unresolved | first symbols |");
+        println!("|---|---|---|");
+        for (library, symbols) in &by_library {
+            let shown: Vec<&str> = if all_imports {
+                symbols.clone()
+            } else {
+                symbols.iter().take(3).copied().collect()
+            };
+            println!(
+                "| {} | {} | {}{} |",
+                library,
+                symbols.len(),
+                shown.join(", "),
+                if !all_imports && symbols.len() > shown.len() {
+                    ", …"
+                } else {
+                    ""
+                }
+            );
+        }
+    }
+
+    println!(
+        "\nexecution not attempted: the Windows runtime (kernel32, CRT, GDK) \
+         and the TEB/PEB are not implemented yet.\n\
+         The image is mapped, relocated and protected; jumping to 0x{:x} is the \
+         next phase (see docs/limitations.md).",
+        mapped.entry_point()
+    );
+}
+
+fn flags(protection: &pe_loader::Protection) -> String {
+    let mut out = String::with_capacity(3);
+    out.push(if protection.read { 'r' } else { '-' });
+    out.push(if protection.write { 'w' } else { '-' });
+    out.push(if protection.execute { 'x' } else { '-' });
+    out
+}
+
+fn flag_value(args: &[String], flag: &str) -> Option<String> {
+    args.iter()
+        .position(|a| a == flag)
+        .and_then(|i| args.get(i + 1))
+        .filter(|v| !v.starts_with("--"))
+        .cloned()
+}
+
+fn resolve_game_dir(explicit: Option<&str>) -> Option<PathBuf> {
+    if let Some(dir) = explicit {
+        let path = PathBuf::from(dir);
+        return path.join(GAME_MARKER).is_file().then_some(path);
+    }
+    if let Some(dir) = std::env::var_os(GAME_DIR_ENV) {
+        let path = PathBuf::from(dir);
+        if path.join(GAME_MARKER).is_file() {
+            return Some(path);
+        }
+    }
+    if let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf))
+    {
+        if dir.join(GAME_MARKER).is_file() {
+            return Some(dir);
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        if cwd.join(GAME_MARKER).is_file() {
+            return Some(cwd);
+        }
+    }
+    let default = PathBuf::from(DEFAULT_TARGET);
+    default.join(GAME_MARKER).is_file().then_some(default)
+}
+
+fn usage() {
+    println!(
+        "netherite-run — map the original Minecraft PE and stop at the entry point\n\n\
+         USAGE:\n  netherite-run [--game-dir DIR] [--all-imports]\n\n\
+         OPTIONS:\n\
+           --game-dir DIR   Folder containing {GAME_MARKER}\n\
+           --all-imports    List every unresolved symbol instead of the first 3\n\
+           -h, --help       Show this help\n\n\
+         The folder is discovered from --game-dir, ${GAME_DIR_ENV}, the\n\
+         executable directory, the current directory, then {DEFAULT_TARGET}."
+    );
+}

@@ -8,15 +8,20 @@
 //! 3. IAT slots resolved and patched;
 //! 4. TLS callbacks exposed for the runtime.
 //!
-//! Nothing here executes the image: it only produces bytes. Mapping into a
-//! process (mmap/mprotect) and jumping to the entry point belong to the next
-//! step, so this crate stays dependency-free and fully testable.
+//! [`exec::MappedImage`] then reserves real memory with `mmap`, relocates the
+//! image for the address it actually got, patches the IAT and applies section
+//! protections. It stops before the entry point: a Windows PE needs a TEB/PEB
+//! and a complete import table, which the compatibility layer will provide.
 //!
 //! provenance: reimplemented — evidence: `analysis/reports/exe-gdk-decompilation.md`,
 //! `analysis/hashes/`, and the PE/COFF specification.
 
+pub mod exec;
+
 use pe_analyzer::{ImportedFunction, PeInfo, RelocationKind};
 use std::fmt;
+
+pub use exec::{MapError, MappedImage, Protection};
 
 /// COFF machine type for AMD64. The loader only handles images whose code is
 /// already Linux-compatible x86-64.

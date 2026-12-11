@@ -1,6 +1,6 @@
 # ADR 0003 — Estratégia de port: carregar o PE original, implementar as fronteiras
 
-- Status: proposto (aguarda decisão)
+- Status: aceito (implementação iniciada em 2026-12-10)
 - Data: 2026-12-10
 - Evidência: `analysis/reports/exe-gdk-decompilation.md` §9,
   `analysis/reports/exe-runtime-cluster.c`, ADR 0002
@@ -87,3 +87,18 @@ biblioteca ou processo do Windows participa.
   passa a ser IID + método de vtable.
 - O trabalho de análise continua obrigatório: cada import/IID implementado
   precisa de evidência em `analysis/`.
+
+## Implementação (2026-12-10)
+
+Opção 1 adotada: o PE é carregado **no mesmo processo** do binário do port,
+sem `dlopen` intermediário.
+
+- `crates/pe-loader/src/exec.rs`: `MappedImage::map` reserva memória com
+  `mmap` na base preferida (`MAP_FIXED_NOREPLACE`) ou realoca para uma base
+  alinhada a 64 KiB, aplica `Dir64`/`High*`, patcha a IAT via resolver e
+  aplica `mprotect` por seção. `jump_to_entry` existe mas não é chamado.
+- `netherite-run`: mapeia o EXE real, imprime a tabela de proteções e os
+  imports não resolvidos, e para no entry point. Nenhum import recebe
+  endereço falso.
+- O Marco A continua **parcial**: falta TEB/PEB, kernel32/api-sets/CRT e a
+  execução dos callbacks TLS antes de saltar para `0x14eea6340`.

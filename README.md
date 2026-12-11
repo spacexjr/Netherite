@@ -114,7 +114,12 @@ cargo run -p netherite -- saves [--init] [--create]
 cargo run -p netherite -- build
 cargo run -p netherite -- test
 cargo run -p netherite -- launch                 # indisponível até a Fase 6
+cargo run -p netherite --bin netherite-run -- --game-dir ./Minecraft26.63GDK
 ```
+
+`netherite-run` mapeia o PE original (relocações, IAT e proteções por seção)
+e **para no entry point**, listando os imports que ainda faltam. Ele não
+executa o jogo e não substitui imports por endereços falsos.
 
 Todos os comandos aceitam `--game-dir DIR`.
 
@@ -144,7 +149,7 @@ Os hashes do alvo ficam em `analysis/hashes/`. O diretório `Minecraft26.63GDK/`
 
 | marco | entrega | critério de pronto |
 |---|---|---|
-| A | loader PE + tracer de imports | entry point `0x14eea6340` executa em processo Linux e as primeiras chamadas Win32 aparecem em log |
+| A | loader PE + tracer de imports | entry point `0x14eea6340` executa em processo Linux e as primeiras chamadas Win32 aparecem em log — **parcial**: imagem mapeada/relocada/protegida, execução ainda bloqueada por TEB/PEB e imports |
 | B | `gdk-runtime` + `task-queue` | `QueryApiImpl` com ABI recuperada; vtables por IID registradas e testes ABI passam |
 | C | primeiro frame | janela + primeiro frame com D3D11/12 → Vulkan no subconjunto chamado no boot |
 | D | análise: `api-database`, `dependency-analyzer` | catálogo de APIs com evidência e estados por classe |
@@ -153,7 +158,7 @@ Ver [`docs/adr/0003-port-strategy.md`](docs/adr/0003-port-strategy.md).
 
 ## Limitações conhecidas
 
-- Ainda não há loader executável rodando o boot completo, camada gráfica Vulkan, áudio PipeWire/ALSA, entrada evdev nem ELF final nativo.
+- Ainda não há loader executável rodando o boot completo, camada gráfica Vulkan, áudio PipeWire/ALSA, entrada evdev nem ELF final nativo. O `netherite-run` já mapeia o PE e para no entry point.
 - PDB de `libHttpClient.GDK` ausente: nomes/tipos incompletos.
 - Ferramentas ausentes no ambiente: `radare2`, `rizin`, `patchelf`, `llvm-objdump/readobj`.
 - Versão do jogo será validada no boot; versão desconhecida falha explicitamente.
