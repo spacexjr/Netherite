@@ -2,7 +2,7 @@
 //!
 //! This crate currently provides **only what the analysis proved**:
 //!
-//! * the 13 interface identifiers observed in the EXE's `Xbl*` thunks, with
+//! * the interface identifiers observed in the EXE's `Xbl*` thunks, with
 //!   their call-site counts and vtable slot offsets;
 //! * an ABI-correct `QueryApiImpl` export matching the dispatcher signature
 //!   recovered at `0x14e9365ac`.
@@ -13,8 +13,15 @@
 //! class, and the EXE already handles it (`XErrorReport(0x89240107, ...)`).
 //!
 //! provenance: recovered — evidence:
-//!   `analysis/reports/exe-xbl-thunks.tsv` (82 thunks → 13 IIDs)
+//!   `analysis/reports/exe-xbl-thunks.tsv` (82 thunks)
+//!   `analysis/reports/xuser-iid-01acd177.md` (slot ABI + interface split)
 //!   `analysis/reports/exe-gdk-decompilation.md` §9.2/§9.3 (loader + dispatcher)
+//!
+//! The thunk scan groups by the **first** GUID passed to `QueryApiImpl`. One
+//! XUser thunk passes a different **second** GUID (`CEF4FAC0-…`), and that
+//! interface has a 5-argument slot `0x18`, while `01ACD177…` has a 2-argument
+//! slot `0x18`. A vtable slot cannot have two arities, so the second GUID is
+//! the interface selector and the hidden interface is tracked separately.
 
 use std::ffi::c_void;
 use std::fmt;
@@ -197,6 +204,17 @@ guid_const!(
     0x4AA8,
     [0xA8, 0x8D, 0x2F, 0x3D, 0xCB, 0x9D, 0xAC, 0x7E]
 );
+// Second GUID passed by thunk `0x14e936af0` (`.rdata` VA `0x14eec8140`).
+// Because its slot `0x18` has five arguments — unlike `01ACD177…`'s
+// two-argument slot `0x18` — it must be the interface selector, not a copy of
+// the API-set GUID. Evidence: `analysis/reports/xuser-iid-01acd177.md`.
+guid_const!(
+    IID_CEF4FAC0_7676_4A94_A119_4C43F9EB5B74,
+    0xCEF4_FAC0,
+    0x7676,
+    0x4A94,
+    [0xA1, 0x19, 0x4C, 0x43, 0xF9, 0xEB, 0x5B, 0x74]
+);
 
 /// Per-IID evidence from the thunk analysis.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -217,11 +235,12 @@ const fn stats(iid: Guid, thunk_count: usize, slots: &'static [u16]) -> IidStats
     }
 }
 
-/// The 13 IIDs, ordered by thunk count (descending).
+/// The interfaces, ordered by thunk count (descending).
 ///
 /// Source: `analysis/reports/exe-xbl-thunks.tsv`, produced by
-/// `scripts/xbl-thunks.py` from deterministic `E8 rel32` scanning.
-pub const IID_STATS: [IidStats; 13] = [
+/// `scripts/xbl-thunks.py` from deterministic `E8 rel32` scanning, plus the
+/// second-GUID split documented in `analysis/reports/xuser-iid-01acd177.md`.
+pub const IID_STATS: [IidStats; 14] = [
     stats(
         IID_0DD112AC_7C24_448C_B92B_3960FB5BD30C,
         28,
@@ -229,8 +248,11 @@ pub const IID_STATS: [IidStats; 13] = [
     ),
     stats(
         IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0,
-        17,
-        &[0x18, 0x20, 0x28, 0x38, 0x40, 0x58],
+        16,
+        &[
+            0x18, 0x20, 0x28, 0x38, 0x40, 0x48, 0x58, 0x60, 0x68, 0x98, 0xa0, 0xb8, 0xc0, 0xc8,
+            0x108, 0x110,
+        ],
     ),
     stats(
         IID_073B7DCB_1FCF_4030_94BE_E3C9EB623428,
@@ -255,6 +277,7 @@ pub const IID_STATS: [IidStats; 13] = [
     stats(IID_8836FE87_EDB9_4FE3_8DAD_05F0D2CD5B40, 1, &[0x18]),
     stats(IID_1B339674_328D_4283_A200_3171F18D3639, 1, &[0x18]),
     stats(IID_AF406016_E850_4AA8_A88D_2F3DCB9DAC7E, 1, &[0x58]),
+    stats(IID_CEF4FAC0_7676_4A94_A119_4C43F9EB5B74, 1, &[0x18]),
 ];
 
 /// All known IIDs with their evidence.
@@ -300,13 +323,27 @@ const fn method(iid: Guid, slot: u16, name: &'static str, evidence: &'static str
 /// Only methods with a located call site are listed; observed-but-unnamed
 /// slots stay out of this table on purpose (AGENTS.md: no invented APIs).
 ///
-/// Source: `analysis/reports/xuser-addasync.md`.
-pub const KNOWN_METHODS: &[KnownMethod] = &[method(
-    IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0,
-    0x38,
-    "XUserAddAsync",
-    "analysis/reports/xuser-addasync.md",
-)];
+/// Source: `analysis/reports/xuser-iid-01acd177.md`.
+pub const KNOWN_METHODS: &[KnownMethod] = &[
+    method(
+        IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0,
+        0x38,
+        "XUserAddAsync",
+        "analysis/reports/xuser-addasync.md",
+    ),
+    method(
+        IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0,
+        0x40,
+        "XUserAddResult",
+        "analysis/reports/xuser-iid-01acd177.md",
+    ),
+    method(
+        IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0,
+        0x20,
+        "XUserCloseHandle",
+        "analysis/reports/xuser-iid-01acd177.md",
+    ),
+];
 
 /// All confirmed methods for `iid`.
 pub fn methods_for(iid: &Guid) -> impl Iterator<Item = &'static KnownMethod> + use<'_> {
@@ -319,6 +356,279 @@ pub fn find_method(iid: &Guid, slot: u16) -> Option<&'static KnownMethod> {
         .iter()
         .find(|m| m.iid == *iid && m.slot == slot)
 }
+
+/// Return kind recovered from a thunk body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AbiReturn {
+    /// The thunk ends without setting `eax` (the callee's return is discarded).
+    Void,
+    /// The thunk returns the callee's `HRESULT` in `eax`.
+    HResult,
+    /// The thunk returns the callee's low byte in `al`.
+    Bool,
+}
+
+/// Measured ABI of one interface slot.
+///
+/// `arity` counts user arguments only (the interface pointer in `rcx` is not
+/// counted). Values come from reading how each thunk forwards `rcx/rdx/r8/r9`
+/// and the stack before the indirect vtable call; see
+/// `analysis/reports/xuser-iid-01acd177.md`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SlotAbi {
+    /// Interface the slot belongs to.
+    pub iid: Guid,
+    /// Vtable byte offset.
+    pub slot: u16,
+    /// Static thunk function implementing the dispatch, as a VA.
+    pub thunk: u64,
+    /// Number of user arguments (registers + stack).
+    pub arity: u8,
+    /// Recovered return kind.
+    pub returns: AbiReturn,
+}
+
+const fn slot(iid: Guid, slot: u16, thunk: u64, arity: u8, returns: AbiReturn) -> SlotAbi {
+    SlotAbi {
+        iid,
+        slot,
+        thunk,
+        arity,
+        returns,
+    }
+}
+
+/// Every `01ACD177…` / `CEF4FAC0…` slot measured from the thunks.
+///
+/// Source: `analysis/reports/xuser-iid-01acd177.md`.
+pub const SLOT_ABI: &[SlotAbi] = &[
+    slot(
+        IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0,
+        0x18,
+        0x14e9_36640,
+        2,
+        AbiReturn::HResult,
+    ),
+    slot(
+        IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0,
+        0x20,
+        0x14e9_366c0,
+        1,
+        AbiReturn::Void,
+    ),
+    slot(
+        IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0,
+        0x28,
+        0x14e9_3671c,
+        2,
+        AbiReturn::HResult,
+    ),
+    slot(
+        IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0,
+        0x38,
+        0x14e9_36794,
+        2,
+        AbiReturn::HResult,
+    ),
+    slot(
+        IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0,
+        0x40,
+        0x14e9_3680c,
+        2,
+        AbiReturn::HResult,
+    ),
+    slot(
+        IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0,
+        0x48,
+        0x14e9_3697c,
+        2,
+        AbiReturn::HResult,
+    ),
+    slot(
+        IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0,
+        0x58,
+        0x14e9_36884,
+        2,
+        AbiReturn::HResult,
+    ),
+    slot(
+        IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0,
+        0x60,
+        0x14e9_368fc,
+        2,
+        AbiReturn::HResult,
+    ),
+    slot(
+        IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0,
+        0x68,
+        0x14e9_36a78,
+        2,
+        AbiReturn::HResult,
+    ),
+    slot(
+        IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0,
+        0x98,
+        0x14e9_36b9c,
+        2,
+        AbiReturn::HResult,
+    ),
+    slot(
+        IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0,
+        0xa0,
+        0x14e9_36c18,
+        5,
+        AbiReturn::HResult,
+    ),
+    slot(
+        IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0,
+        0xb8,
+        0x14e9_36cc4,
+        9,
+        AbiReturn::HResult,
+    ),
+    slot(
+        IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0,
+        0xc0,
+        0x14e9_36da4,
+        2,
+        AbiReturn::HResult,
+    ),
+    slot(
+        IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0,
+        0xc8,
+        0x14e9_36e20,
+        5,
+        AbiReturn::HResult,
+    ),
+    slot(
+        IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0,
+        0x108,
+        0x14e9_36ecc,
+        4,
+        AbiReturn::HResult,
+    ),
+    slot(
+        IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0,
+        0x110,
+        0x14e9_36f70,
+        2,
+        AbiReturn::Bool,
+    ),
+    slot(
+        IID_CEF4FAC0_7676_4A94_A119_4C43F9EB5B74,
+        0x18,
+        0x14e9_36af0,
+        5,
+        AbiReturn::HResult,
+    ),
+];
+
+/// All measured slots for `iid`.
+pub fn slots_for(iid: &Guid) -> impl Iterator<Item = &'static SlotAbi> + use<'_> {
+    SLOT_ABI.iter().filter(move |s| s.iid == *iid)
+}
+
+/// Look up a measured slot by interface and vtable offset.
+pub fn find_slot(iid: &Guid, slot: u16) -> Option<&'static SlotAbi> {
+    SLOT_ABI.iter().find(|s| s.iid == *iid && s.slot == slot)
+}
+
+/// Relative confidence of an inferred name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Confidence {
+    /// Behaviour, arity and an RTTI wrapper name all agree.
+    Medium,
+    /// Arity and an RTTI wrapper name agree, but the precise API is uncertain.
+    Low,
+}
+
+/// A slot whose API name is **inferred**, not confirmed.
+///
+/// These are kept out of [`KNOWN_METHODS`] on purpose (AGENTS.md §6: no
+/// signature or name without evidence). They document the best hypothesis
+/// from the measured arity plus the `XalApiWrapper` RTTI method names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CandidateMethod {
+    /// Interface the slot belongs to.
+    pub iid: Guid,
+    /// Vtable byte offset.
+    pub slot: u16,
+    /// Inferred API name (or the two plausible names when ambiguous).
+    pub name: &'static str,
+    /// How strongly the evidence supports the name.
+    pub confidence: Confidence,
+    /// Why the mapping is plausible, and what is still missing.
+    pub rationale: &'static str,
+}
+
+const fn candidate(
+    iid: Guid,
+    slot: u16,
+    name: &'static str,
+    confidence: Confidence,
+    rationale: &'static str,
+) -> CandidateMethod {
+    CandidateMethod {
+        iid,
+        slot,
+        name,
+        confidence,
+        rationale,
+    }
+}
+
+/// Inferred slot names (never used by [`QueryApiImpl`]).
+///
+/// Source: `analysis/reports/xuser-iid-01acd177.md`.
+pub const CANDIDATE_METHODS: &[CandidateMethod] = &[
+    candidate(
+        IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0,
+        0x18,
+        "XUserDuplicateHandle",
+        Confidence::Medium,
+        "2-arg HRESULT called after XUserAddResult in the add-result path; \
+         the 'Failed to duplicate XUserHandle!' string lives in this flow",
+    ),
+    candidate(
+        IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0,
+        0x58,
+        "XUserGetLocalId / XUserGetId",
+        Confidence::Medium,
+        "2-arg HRESULT writing an 8-byte id immediately after XUserAddResult",
+    ),
+    candidate(
+        IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0,
+        0x108,
+        "XUserRegisterForChangeEvent",
+        Confidence::Medium,
+        "4 pointer args (queue, context, callback, token*), matching the \
+         XalApiWrapper::userRegisterChangeEventHandler signature",
+    ),
+    candidate(
+        IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0,
+        0xb8,
+        "XUserGetTokenAndSignatureAsync",
+        Confidence::Medium,
+        "9 args (ptr, u32, ptr, ptr, u32, ptr, u32, ptr, ptr), matching the \
+         documented token/signature async signature",
+    ),
+    candidate(
+        IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0,
+        0xc8,
+        "XUserGetTokenAndSignatureResult",
+        Confidence::Medium,
+        "5 args (async, size_t, buffer, data**, used*), matching the \
+         documented token/signature result signature exactly",
+    ),
+    candidate(
+        IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0,
+        0x110,
+        "XUserUnregisterForChangeEvent",
+        Confidence::Medium,
+        "bool(ptr, bool) called as (token, wait=1) from destructors; matches \
+         XalApiWrapper::userUnregisterChangeEventHandler storage",
+    ),
+];
 
 /// Interface vtables implemented by this runtime, keyed by IID.
 ///
@@ -364,11 +674,14 @@ pub unsafe extern "system" fn QueryApiImpl(
     // SAFETY: all three pointers were checked for null above and originate
     // from the caller, who owns them for the duration of the call.
     let (iid, iid2) = unsafe { (*iid, *iid2) };
-    if iid != iid2 {
-        return E_INVALIDARG;
-    }
+    // Thunk `0x14e936af0` passes `(01ACD177…, CEF4FAC0…)` and dispatches a
+    // five-argument slot, while `01ACD177…`'s slot 0x18 takes two arguments.
+    // So the GUIDs are not interchangeable: the second one selects the
+    // interface for that thunk. We accept either and prefer `iid2`; with no
+    // vtable registered both paths still answer `REGDB_E_CLASSNOTREG`.
+    let table = vtable_for(&iid2).or_else(|| vtable_for(&iid));
 
-    match vtable_for(&iid) {
+    match table {
         Some(table) => {
             // SAFETY: `out` is non-null and the caller provides storage for one
             // interface pointer, per the recovered signature.
@@ -385,7 +698,7 @@ pub unsafe extern "system" fn QueryApiImpl(
 mod tests {
     use super::*;
 
-    const ALL: [Guid; 13] = [
+    const ALL: [Guid; 14] = [
         IID_0DD112AC_7C24_448C_B92B_3960FB5BD30C,
         IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0,
         IID_073B7DCB_1FCF_4030_94BE_E3C9EB623428,
@@ -399,6 +712,7 @@ mod tests {
         IID_8836FE87_EDB9_4FE3_8DAD_05F0D2CD5B40,
         IID_1B339674_328D_4283_A200_3171F18D3639,
         IID_AF406016_E850_4AA8_A88D_2F3DCB9DAC7E,
+        IID_CEF4FAC0_7676_4A94_A119_4C43F9EB5B74,
     ];
 
     #[test]
@@ -416,7 +730,7 @@ mod tests {
     #[test]
     fn table_accounts_for_all_82_thunks() {
         assert_eq!(total_thunks(), 82);
-        assert_eq!(iid_stats().len(), 13);
+        assert_eq!(iid_stats().len(), 14);
     }
 
     #[test]
@@ -448,13 +762,15 @@ mod tests {
     }
 
     #[test]
-    fn mismatched_iids_are_invalid_arguments() {
-        let a = IID_073B7DCB_1FCF_4030_94BE_E3C9EB623428;
-        let b = IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0;
+    fn mismatched_iids_are_an_api_set_plus_interface_pair() {
+        let api_set = IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0;
+        let interface = IID_CEF4FAC0_7676_4A94_A119_4C43F9EB5B74;
         let mut out: *mut c_void = std::ptr::null_mut();
         // SAFETY: all pointers are valid stack locals.
-        let hr = unsafe { QueryApiImpl(&a, &b, &mut out) };
-        assert_eq!(hr, E_INVALIDARG);
+        let hr = unsafe { QueryApiImpl(&api_set, &interface, &mut out) };
+        // No vtable is registered yet, so a differing pair is not an argument
+        // error: it is the normal "class not registered" answer.
+        assert_eq!(hr, REGDB_E_CLASSNOTREG);
         assert!(failed(hr));
     }
 
@@ -487,12 +803,59 @@ mod tests {
         assert!(found.evidence.contains("xuser-addasync"));
 
         let methods: Vec<_> = methods_for(&iid).collect();
-        assert_eq!(methods.len(), 1);
+        assert!(methods.iter().any(|m| m.name == "XUserAddAsync"));
 
         // The slot must be one the thunk scan actually observed for this IID,
         // otherwise the mapping contradicts the recovered table.
         let stats = find_iid(&iid).expect("IID must be in IID_STATS");
         assert!(stats.vtable_slots.contains(&0x38));
+    }
+
+    #[test]
+    fn slot_abi_accounts_for_every_measured_thunk() {
+        let xuser = IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0;
+        let hidden = IID_CEF4FAC0_7676_4A94_A119_4C43F9EB5B74;
+
+        let xuser_slots: Vec<_> = slots_for(&xuser).collect();
+        assert_eq!(xuser_slots.len(), 16);
+        assert_eq!(slots_for(&hidden).count(), 1);
+
+        // Every measured slot is also listed in the thunk-count table.
+        for abi in SLOT_ABI {
+            let stats = find_iid(&abi.iid).expect("slot IID must be in IID_STATS");
+            assert!(
+                stats.vtable_slots.contains(&abi.slot),
+                "slot 0x{:x} of {} is missing from IID_STATS",
+                abi.slot,
+                abi.iid
+            );
+            assert!(find_slot(&abi.iid, abi.slot).is_some());
+        }
+
+        // The whole reason the second GUID is treated as the interface:
+        // both interfaces expose slot 0x18 but with different arities.
+        let a = find_slot(&xuser, 0x18).expect("01ACD177 slot 0x18");
+        let b = find_slot(&hidden, 0x18).expect("CEF4FAC0 slot 0x18");
+        assert_eq!((a.arity, a.returns), (2, AbiReturn::HResult));
+        assert_eq!((b.arity, b.returns), (5, AbiReturn::HResult));
+
+        // Spot-check the thunks that have distinctive shapes.
+        let close = find_slot(&xuser, 0x20).expect("0x20");
+        assert_eq!((close.arity, close.returns), (1, AbiReturn::Void));
+        assert_eq!(close.thunk, 0x14e9_366c0);
+        let unregister = find_slot(&xuser, 0x110).expect("0x110");
+        assert_eq!((unregister.arity, unregister.returns), (2, AbiReturn::Bool));
+    }
+
+    #[test]
+    fn inferred_names_never_enter_the_confirmed_table() {
+        for candidate in CANDIDATE_METHODS {
+            assert!(
+                find_method(&candidate.iid, candidate.slot).is_none(),
+                "inferred {} must not be treated as confirmed",
+                candidate.name
+            );
+        }
     }
 
     #[test]

@@ -288,6 +288,22 @@ pub fn bundled_catalog() -> ApiDatabase {
         "thunk 0x14e936794; vtable slot 0x38; call site 0x14007a882 com options=1 e XAsyncBlock; assinatura HRESULT(uint32_t, XAsyncBlock*)",
     ));
     db.add(entry(
+        "XUserAddResult",
+        Some("01ACD177-91F9-4763-A38E-CCBB55CE32E0"),
+        ApiStatus::Documentada,
+        DllClass::D,
+        "analysis/reports/xuser-iid-01acd177.md",
+        "thunk 0x14e93680c; vtable slot 0x40; em 0x140cf4920 recebe XAsyncBlock* e devolve o XUserHandle",
+    ));
+    db.add(entry(
+        "XUserCloseHandle",
+        Some("01ACD177-91F9-4763-A38E-CCBB55CE32E0"),
+        ApiStatus::Documentada,
+        DllClass::D,
+        "analysis/reports/xuser-iid-01acd177.md",
+        "thunk 0x14e9366c0; vtable slot 0x20; unico slot (ptr)->void, chamado em toda limpeza de handle",
+    ));
+    db.add(entry(
         "XUserChangeEvent",
         None,
         ApiStatus::Documentada,

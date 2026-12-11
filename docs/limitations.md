@@ -13,8 +13,11 @@ evidência. "Arquivo criado" não conta como implementação (AGENTS.md §6).
 
 **Existe**
 
-- 13 IIDs recuperados (`IID_STATS`, `Guid` com layout Windows), 82 thunks,
-  slots de vtable — evidência `analysis/reports/exe-xbl-thunks.tsv`.
+- 14 interfaces recuperadas (`IID_STATS`, `Guid` com layout Windows), 82
+  thunks, slots de vtable e ABI por slot (`SLOT_ABI`) — evidência
+  `analysis/reports/exe-xbl-thunks.tsv` e
+  `analysis/reports/xuser-iid-01acd177.md`. Uma das interfaces
+  (`CEF4FAC0-…`) só aparece no **segundo** GUID do thunk `0x14e936af0`.
 - Export `QueryApiImpl` com a assinatura ABI recuperada em
   `analysis/reports/exe-gdk-decompilation.md` §9.3:
   `HRESULT QueryApiImpl(const GUID*, const GUID*, void**)`.
@@ -23,9 +26,10 @@ evidência. "Arquivo criado" não conta como implementação (AGENTS.md §6).
 **Não existe**
 
 - Nenhuma vtable de interface. `QueryApiImpl` retorna
-  `REGDB_E_CLASSNOTREG` para todo IID conhecido (e `E_POINTER`/
-  `E_INVALIDARG` para argumentos inválidos). É a falha que o EXE já trata
-  chamando `XErrorReport(0x89240107, ...)`.
+  `REGDB_E_CLASSNOTREG` para toda interface conhecida (e `E_POINTER` para
+  argumentos nulos). Pares de GUIDs diferentes (`API set` + `interface`) são
+  aceitos, não rejeitados. É a falha que o EXE já trata chamando
+  `XErrorReport(0x89240107, ...)`.
 - Os outros 5 exports do shim (`InitializeApiImpl`, `InitializeApiImplEx`,
   `InitializeApiImplEx2`, `XErrorReport`, `UninitializeApiImpl`).
 - A implementação real de `XUser*` / `XStore*`. As assinaturas inventadas
@@ -39,16 +43,28 @@ evidência. "Arquivo criado" não conta como implementação (AGENTS.md §6).
   jogo em `0x14007a882` com `options = 1`, logo após
   `XGameRuntimeInitialize`. Detalhes e caminho de resultado em
   [`analysis/reports/xuser-addasync.md`](../analysis/reports/xuser-addasync.md).
-- O `IID_STATS` do crate lista o IID; `KNOWN_METHODS` registra o par
-  `(IID, slot) -> XUserAddAsync`. Nenhuma vtable é entregue ainda.
-- Ainda **não** confirmados: nome da interface `01ACD177…` (só um método
-  conhecido; "XUser" é inferência) e as assinaturas dos slots `0x18`/`0x40`
-  do mesmo IID.
+- Mapa completo dos **17 thunks** do API set XUser (ABI de cada slot, 16 de
+  `01ACD177…` + 1 de `CEF4FAC0…`) em
+  [`analysis/reports/xuser-iid-01acd177.md`](../analysis/reports/xuser-iid-01acd177.md).
+  Fato importante: o thunk `0x14e936af0` passa um **segundo GUID**
+  `CEF4FAC0-7676-4A94-A119-4C43F9EB5B74`, que é a interface selecionada (seu
+  slot `0x18` tem 5 argumentos, contra 2 do slot `0x18` de `01ACD177…`).
+- Confirmados por evidência de call site: `0x20` `XUserCloseHandle`
+  (`(ptr)→void`, fechamento em vários caminhos), `0x38` `XUserAddAsync`,
+  `0x40` `XUserAddResult` (`XAsyncBlock*` → handle).
+- Candidatos (inferidos, **fora** de `KNOWN_METHODS`): `0x18`
+  `XUserDuplicateHandle`, `0x58` `XUserGetLocalId`/`XUserGetId`, `0x108`
+  `XUserRegisterForChangeEvent`, `0xb8` `XUserGetTokenAndSignatureAsync`,
+  `0xc8` `XUserGetTokenAndSignatureResult`, `0x110`
+  `XUserUnregisterForChangeEvent`. Ver `CANDIDATE_METHODS`.
+- Slots sem nome confiável: `0x28`, `0x48`, `0x60`, `0x68`, `0x98`, `0xa0`,
+  `0xc0` (a aridade não distingue as APIs).
+- Ainda **não** confirmados: o nome da interface `01ACD177…` ("XUser" é
+  inferência a partir das strings/RTTI) e quaisquer tabelas de vtable.
 
-**Próximo passo** depende de evidência: mapear os demais slots do IID
-`01ACD177…` (`0x18`, `0x20`, `0x28`, `0x40`, `0x48`, `0x58`, `0x60`, `0x68`,
-`0x98`, `0xa0`, `0xb8`, `0xc0`, `0xc8`, `0x108`, `0x110`) a símbolos antes de
-registrar a vtable inteira.
+**Próximo passo** depende de evidência: decidir as assinaturas dos slots
+ambíguos e só então registrar a vtable (com `E_NOTIMPL` explícito onde a
+implementação ainda não existe).
 
 ---
 
@@ -156,7 +172,7 @@ migração de formato ainda não existe (só `version: 1`).
 
 ## 7. Cobertura de testes
 
-- `cargo test --workspace`: **56 passing**, 2 ignored. Os ignored exigem o alvo
+- `cargo test --workspace`: **58 passing**, 2 ignored. Os ignored exigem o alvo
   read-only (323 MB) e são executáveis com `--ignored`.
 - `cargo clippy --workspace --all-targets -- -D warnings`: limpo.
 - `cargo fmt --check`: limpo.

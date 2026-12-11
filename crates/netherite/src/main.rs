@@ -1159,6 +1159,21 @@ fn print_gdk_interfaces() {
          REGDB_E_CLASSNOTREG for every IID."
     );
 
+    println!("\n### Measured slot ABI\n");
+    println!("| IID | slot | thunk | args | returns |");
+    println!("|---|---|---|---|---|");
+    for abi in gdk_runtime::SLOT_ABI {
+        let returns = match abi.returns {
+            gdk_runtime::AbiReturn::Void => "void",
+            gdk_runtime::AbiReturn::HResult => "HRESULT",
+            gdk_runtime::AbiReturn::Bool => "bool",
+        };
+        println!(
+            "| `{}` | 0x{:02x} | 0x{:x} | {} | {} |",
+            abi.iid, abi.slot, abi.thunk, abi.arity, returns
+        );
+    }
+
     println!("\n### Confirmed methods (IID + vtable slot)\n");
     println!("| API | IID | slot | evidence |");
     println!("|---|---|---|---|");
@@ -1166,6 +1181,20 @@ fn print_gdk_interfaces() {
         println!(
             "| `{}` | `{}` | 0x{:02x} | {} |",
             method.name, method.iid, method.slot, method.evidence
+        );
+    }
+
+    println!("\n### Candidate methods (inferred, not implemented)\n");
+    println!("| API (inferred) | IID | slot | confidence | rationale |");
+    println!("|---|---|---|---|---|");
+    for candidate in gdk_runtime::CANDIDATE_METHODS {
+        let confidence = match candidate.confidence {
+            gdk_runtime::Confidence::Medium => "medium",
+            gdk_runtime::Confidence::Low => "low",
+        };
+        println!(
+            "| `{}` | `{}` | 0x{:02x} | {} | {} |",
+            candidate.name, candidate.iid, candidate.slot, confidence, candidate.rationale
         );
     }
 }
