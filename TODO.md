@@ -14,7 +14,7 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 - [x] Fase 2 — Engenharia reversa concluída
 - [x] Fase 3 — Primeiro protótipo (workspace + parser + CLI funcionando)
 - [ ] Fase 4 — Portabilidade de APIs (**parcial**: IIDs + `QueryApiImpl` ABI; nenhuma vtable)
-- [ ] Fase 5 — Xbox Live / autenticação (**backend Rust implementado; validação com Client ID próprio pendente após HTTP 403 em Minecraft Services; remoção de `loginxbox.sh` bloqueada até validação**)
+- [ ] Fase 5 — Xbox Live / autenticação (**backend Rust integrado ao CLI; validação com Client ID próprio pendente após HTTP 403 em Minecraft Services**)
 - [ ] Fase 6 — ELF nativo (**em andamento**: PE mapeado/relocado/protegido e `netherite-run` para no entry point)
 - [ ] Fase 7 — Validação final
 
@@ -167,7 +167,7 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 - [x] `crates/xbox-auth` — `AuthStatus`, `XboxProfile`, `TokenInfo`, `AuthResult`, `AuthError` tipado — 10 testes
 - [x] `SecureStorage` — escrita com `OpenOptions::mode(0o600)` na criação, reaperto de permissões de arquivo pré-existente, `sync_all`, diretório pai novo em 0700 — testado no disco
 - [x] `jwt_scopes`/`validate_scopes` — decodificação base64url e leitura do claim `scp` (offline; assinatura não verificada, documentado)
-- [x] Inspeção de `loginxbox.sh`: endpoints, RPS/XSTS, perfil e schema legado de `account.json` mapeados para Rust; script ainda presente até validação da substituição
+- [x] Inspeção do fluxo legado: endpoints, RPS/XSTS, perfil e schema antigo de `account.json` mapeados para Rust; implementação Rust integrada ao CLI
 - [x] `saves.json` em `GAME_DIR/`: leitura/validação/expansão de `~`, `saves --init`, `saves --create` (`crates/netherite/src/saves.rs`, ADR 0005) — 5 testes
 - [x] Recusa de sobrescrita: `saves::init` falha se o arquivo já existe; nenhum write em `Minecraft26.63GDK/` fora das exceções
 - [x] Testes com diretórios temporários e dados sintéticos
@@ -183,7 +183,7 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 - [x] Login real concluído com Client ID alternativo, incluindo perfil Xbox, XUID, perfil Minecraft e entitlements
 - [ ] Validar o fluxo com o Client ID próprio `8702ad77-3ea5-473d-89b3-32c87434f38a`; último resultado documentado: HTTP 403 em Minecraft Services launcher login
 - [ ] Validar refresh/rotação e `session` em uma sessão externa com o Client ID próprio
-- [ ] Remover `loginxbox.sh` somente após validação externa com o Client ID próprio e confirmação de paridade funcional
+- [x] Remover `loginxbox.sh`; o CLI Rust passa a ser a única interface de autenticação (a validação externa com o Client ID próprio permanece pendente)
 - [ ] Fluxo navegador OAuth 2.0 com redirect URI + PKCE
 - [ ] Conquistas e multiplayer via APIs oficiais e integração GDK 
 
@@ -257,7 +257,7 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 | `crates/task-queue` — fila real com thread de trabalho | ✅ Concluído (6 testes; ports pendentes) |
 | `crates/xbox-auth` — OAuth/XBL/XSTS/Minecraft + refresh + registry multi-conta | ✅ Backend implementado; build e 113 testes aprovados (4 ignored); login real com Client ID alternativo |
 | Client ID próprio do Netherite | 🟡 Pendente; HTTP 403 em Minecraft Services launcher login, conforme ADR 0007 |
-| `loginxbox.sh` — remoção após validação da substituição | ⏳ Pendente; remover somente após login com Client ID próprio e paridade confirmada |
+| `loginxbox.sh` — remoção do fluxo legado | ✅ Removido por decisão do projeto; validação externa com Client ID próprio continua pendente |
 | Estratégia de portabilidade GDK estático → .so interposta | ✅ Definida |
 | Validação de hashes do alvo | ✅ Implementada (`scripts/hash-target.sh`) |
 
