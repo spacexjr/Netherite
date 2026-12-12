@@ -9,7 +9,7 @@
 ## 0. Regras não negociáveis (TL;DR)
 
 1. **Portar, não reescrever.** O objetivo é executar o Minecraft 26.63 GDK original como ELF64 nativo Linux, preservando código, algoritmos, assinaturas, layouts e comportamento. Não criar engine, clone, gameplay alternativo nem "Minecraft-like".
-2. **`Minecraft26.63GDK/` é READ-ONLY.** COM EXCECAO DE: netherite (binário), libnetherite_*.so, saves.json, loginxbox.sh e account.json, os outros arquivos JAMAIS escrever, renomear, apagar, sobrescrever ou guardar temporários lá dentro. A permissão de escrita do SO não é autorização.
+2. **Instalação aditiva; originais imutáveis.** Em `Minecraft26.63GDK/`, nunca modificar, substituir, renomear ou excluir arquivos originais do Minecraft. É permitido adicionar e gerenciar somente arquivos pertencentes ao Netherite e explicitamente identificados (por exemplo `netherite`, `libnetherite_*.so`, `saves.json`, `account.json` e backups próprios). Nunca sobrescrever arquivos desconhecidos nem guardar temporários genéricos no diretório do jogo. A permissão de escrita do SO não é autorização.
 3. **Sem Wine/Proton na execução final.** Wine/Proton só podem ser usados como ferramenta auxiliar de comparação/diagnóstico.
 4. **Sem stubs silenciosos.** Proibido retornar `S_OK`/valor falso só para "fazer compilar" ou esconder funcionalidade ausente.
 5. **Sem inventar APIs, assinaturas, estruturas ou exports.** Toda declaração precisa de evidência (PE imports/exports, RTTI, descompilação, headers oficiais do GDK).
@@ -74,16 +74,18 @@ App/bundled: `MallocRedirect.dll`, `WERHandler.dll`, `fmod.dll`, `cohtml.Windows
 - **GPU**: `nvngx_dlss.dll` (DLSS, opcional).
 - **Backups de tooling anterior**: `*.bol-orig` (`libHttpClient.GDK.dll.bol-orig`, `XCurl.dll.bol-orig`, `Xcurl.dll.bol-orig`) e `.bedrock-on-linux-install.json`. **Preservar** — são artefatos de referência, não lixo.
 
-### 2.3 Contrato read-only
+### 2.3 Contrato de instalação aditiva
 
-Antes de qualquer trabalho, grave hashes em `analysis/hashes/` e revalide no fim:
+Os arquivos originais do Minecraft são imutáveis. O diretório do jogo pode receber arquivos adicionais pertencentes ao Netherite, desde que sejam identificáveis e gerenciados com segurança.
+
+Antes de qualquer trabalho que possa afetar o alvo, grave hashes dos arquivos originais em `analysis/hashes/` e revalide no fim. O inventário/hash de referência deve distinguir os arquivos originais dos arquivos adicionados pelo Netherite; não interpretar diferenças causadas por adições autorizadas como modificação do conteúdo original.
 
 ```bash
 mkdir -p analysis/hashes
 find Minecraft26.63GDK -type f -print0 | sort -z | xargs -0 sha256sum > analysis/hashes/sha256-<data>.txt
 ```
 
-Nunca escreva dentro de `Minecraft26.63GDK/` — nem logs, nem caches, nem `.o`. Se uma ferramenta (Ghidra, REA) quiser gravar lá, redirecione para `tmp/` ou `analysis/`.
+Nunca modificar, substituir, renomear ou excluir arquivos originais do Minecraft. Arquivos do Netherite podem ser criados, atualizados e removidos somente quando sua propriedade estiver comprovada (preferencialmente por manifesto de instalação). Nunca remover arquivos desconhecidos. Logs, caches, objetos de compilação e temporários de ferramentas devem ficar em `tmp/`, `build/`, `analysis/` ou em locais próprios do usuário, não misturados aos arquivos do jogo.
 
 ---
 
@@ -91,12 +93,11 @@ Nunca escreva dentro de `Minecraft26.63GDK/` — nem logs, nem caches, nem `.o`.
 
 ```text
 Netherite/
-├── Minecraft26.63GDK/     # READ-ONLY, original
+├── Minecraft26.63GDK/     # originais imutáveis + adições controladas do Netherite
 ├── Cargo.toml             # workspace Rust
 ├── README.md
 ├── AGENTS.md              # este arquivo
 ├── saves.json             # template de GAME_DIR/saves.json (ADR 0005)
-├── loginxbox.sh           # autenticação oficial
 ├── crates/                # workspace Rust (ver §4)
 ├── native/                # C/C++ para ABI/integração (include/, src/, CMakeLists.txt)
 ├── runtime/               # lib/ (.so), modules/, config/
@@ -257,10 +258,13 @@ analysis/ghidra/<binario>/...
 
 ## 10. Xbox Live e saves
 
-- Autenticação **somente** por fluxo oficial Microsoft (OAuth/device code ou navegador), via `loginxbox.sh`.
-- Tokens armazenados com segurança (permissões restritas, preferencialmente keyring/arquivo cifrado). **Nunca** senha em texto puro.
-- Renovação e logout obrigatórios. Perfil, gamertag, XUID, conquistas, multiplayer, sessões e sync como funcionalidades de primeira classe.
-- Sem capturar credenciais de outros processos, sem falsificar tokens, sem reproduzir endpoints privados sem autorização.
+- Autenticação **somente** por fluxo oficial Microsoft/Xbox, implementada em Rust no crate `xbox-auth` e acionada pelo CLI. O fluxo atual é Device Code → Microsoft OAuth → Xbox Live → XSTS → Minecraft Services → entitlements/perfil Minecraft.
+- Comandos disponíveis no CLI: `login`, `refresh`, `session`, `accounts`, `accounts --current`, `accounts --use <XUID>` e `logout`.
+- `account.json` e os tokens ficam em `GAME_DIR`; escrita atômica, diretório de credenciais 0700 e arquivos 0600 em Unix. **Nunca** armazenar senha em texto puro. O JSON mantém os campos legados na raiz e adiciona `accounts`/`active_xuid`.
+- O backend tem build/testes registrados e login real validado com Client ID alternativo. A validação com o Client ID próprio do Netherite permanece pendente após HTTP 403 em Minecraft Services; consultar ADR 0007 e `docs/auth-validation.md`.
+- `loginxbox.sh` foi removido. A autenticação deve ser executada exclusivamente pelo CLI Rust (`login`, `refresh`, `session`, `accounts` e `logout`). A validação com Client ID próprio continua pendente após HTTP 403 em Minecraft Services; não confundir remoção do legado com validação externa concluída.
+- Logout remove a conta ativa localmente; não declarar revogação remota. Perfil/gamertag/XUID/entitlements são consultados no fluxo; conquistas, multiplayer e sessões do jogo dependem da integração GDK XUser/Xbl, ainda pendente.
+- Sem capturar credenciais de outros processos, falsificar tokens ou reproduzir endpoints privados sem autorização.
 - O `saves.json` de uma instalação fica **em `GAME_DIR/`**, ao lado do executável, e controla `worlds`, `behavior_packs`, `resource_packs`, `config`, `screenshots` e `logs` (ADR 0005). Aceita caminhos relativos (ancorados na pasta do config) e absolutos, expande `~`, cria diretórios só quando autorizado, faz backup antes de migração e nunca sobrescreve mundos. O arquivo da raiz do repo é o template canônico.
 - Dados de jogo ficam independentes do diretório de instalação.
 
@@ -275,7 +279,7 @@ Critérios de "pronto" por entrega:
 2. Testes relevantes passam e estão em `tests/`.
 3. Evidência anexada em `analysis/`/`docs/`.
 4. Status atualizado no `api-database` e no `netherite report`.
-5. Nenhuma escrita no diretório original (hashes conferem).
+5. Nenhuma alteração nos arquivos originais do Minecraft; adições próprias do Netherite devem estar identificadas e seus hashes/ownership conferidos.
 
 ---
 

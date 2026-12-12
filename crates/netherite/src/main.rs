@@ -47,6 +47,11 @@ fn main() {
             }
         }
         Some("saves") => saves_cmd(game_dir_arg.as_deref(), &args),
+        Some("login") => auth_login(game_dir_arg.as_deref()),
+        Some("logout") => auth_logout(game_dir_arg.as_deref()),
+        Some("refresh") => auth_refresh(game_dir_arg.as_deref()),
+        Some("session") => auth_session(game_dir_arg.as_deref()),
+        Some("accounts") => auth_accounts(game_dir_arg.as_deref(), &args),
         Some("report") => report(),
         Some("build") => build(),
         Some("test") => test(),
@@ -74,11 +79,205 @@ fn usage() {
          COMMANDS:\n\
            doctor [--game-dir DIR]    Check toolchain, Ghidra, dependencies and the game folder\n\
            analyze [--deep] [DIR]     Parse PE/COFF modules and write reports\n\
-           saves [--init] [--create]  Show/initialize GAME_DIR/saves.json\n           report                     Show the current compatibility summary\n\
+           saves [--init] [--create]  Show/initialize GAME_DIR/saves.json\n           login                      Authenticate Microsoft/Xbox/Minecraft\n           logout                     Remove the active account locally\n           refresh                    Refresh Microsoft/Xbox/Minecraft tokens\n           session                    Validate/refresh the active Minecraft session\n           accounts [--current]       List accounts or show active account\n           accounts --use XUID        Select an account as active\n           report                     Show the current compatibility summary\n\
            build                      Build native components / check dist\n\
            test                       Run the workspace test suite\n\
            launch [--game-dir DIR]    Run dist/netherite (or <game-dir>/netherite)\n"
     );
+}
+
+// ---------------------------------------------------------------------------
+// Microsoft / Xbox account management
+// ---------------------------------------------------------------------------
+
+fn auth_game_dir(explicit: Option<&str>) -> Option<PathBuf> {
+    if let Some(dir) = explicit {
+        return Some(PathBuf::from(dir));
+    }
+    if let Some(dir) = std::env::var_os(GAME_DIR_ENV) {
+        return Some(PathBuf::from(dir));
+    }
+    resolve_game_dir(None).or_else(|| Some(PathBuf::from(".")))
+}
+
+fn auth_login(explicit: Option<&str>) -> i32 {
+    let Some(dir) = auth_game_dir(explicit) else {
+        eprintln!("GAME_DIR não encontrado");
+        return 1;
+    };
+    let client_id = xbox_auth::configured_client_id();
+    let tenant = xbox_auth::configured_authority();
+    println!(
+        "Autenticação Microsoft/Xbox para GAME_DIR: {}",
+        dir.display()
+    );
+    match xbox_auth::login_and_store(&dir, &client_id, &tenant) {
+        Ok(a) => {
+            println!(
+                "Login concluído: {} (XUID {})",
+                a.gamertag.as_deref().unwrap_or("gamertag indisponível"),
+                a.xuid
+            );
+            println!(
+                "Perfil Minecraft: {}",
+                a.minecraft_profile_name
+                    .as_deref()
+                    .unwrap_or("indisponível")
+            );
+            println!(
+                "Entitlements Minecraft: {} item(ns).",
+                a.entitlements.as_ref().map_or(0, Vec::len)
+            );
+            0
+        }
+        Err(e) => {
+            eprintln!("Falha na autenticação: {e}");
+            1
+        }
+    }
+}
+
+fn auth_logout(explicit: Option<&str>) -> i32 {
+    let dir = auth_game_dir(explicit).unwrap_or_else(|| PathBuf::from("."));
+    match xbox_auth::logout_active(&dir) {
+        Ok(()) => {
+            println!("Conta ativa removida localmente; demais contas preservadas. Tokens não foram revogados remotamente.");
+            0
+        }
+        Err(e) => {
+            eprintln!("Logout falhou: {e}");
+            1
+        }
+    }
+}
+
+fn auth_refresh(explicit: Option<&str>) -> i32 {
+    let dir = auth_game_dir(explicit).unwrap_or_else(|| PathBuf::from("."));
+    match xbox_auth::refresh_active_account(&dir, &xbox_auth::configured_client_id()) {
+        Ok(account) => {
+            println!(
+                "Tokens renovados para {} (XUID {}).",
+                account
+                    .gamertag
+                    .as_deref()
+                    .unwrap_or("gamertag indisponível"),
+                account.xuid
+            );
+            0
+        }
+        Err(error) => {
+            eprintln!("Não foi possível renovar a sessão: {error}");
+            1
+        }
+    }
+}
+
+fn auth_session(explicit: Option<&str>) -> i32 {
+    let dir = auth_game_dir(explicit).unwrap_or_else(|| PathBuf::from("."));
+    match xbox_auth::ensure_minecraft_session(&dir, &xbox_auth::configured_client_id()) {
+        Ok(account) => {
+            println!(
+                "Sessão Minecraft válida: {} (XUID {}).",
+                account
+                    .minecraft_profile_name
+                    .as_deref()
+                    .unwrap_or("perfil sem nome"),
+                account.xuid
+            );
+            println!(
+                "Entitlements Minecraft: {} item(ns).",
+                account.entitlements.as_ref().map_or(0, Vec::len)
+            );
+            0
+        }
+        Err(error) => {
+            eprintln!("Sessão Minecraft indisponível: {error}");
+            1
+        }
+    }
+}
+
+fn auth_accounts(explicit: Option<&str>, args: &[String]) -> i32 {
+    let dir = auth_game_dir(explicit).unwrap_or_else(|| PathBuf::from("."));
+    if let Some(xuid) = flag_value(args, "--use") {
+        return match xbox_auth::select_account(&dir, &xuid) {
+            Ok(account) => {
+                println!(
+                    "Conta ativa: {} (XUID {}).",
+                    account
+                        .gamertag
+                        .as_deref()
+                        .unwrap_or("gamertag indisponível"),
+                    account.xuid
+                );
+                0
+            }
+            Err(error) => {
+                eprintln!("Não foi possível selecionar a conta: {error}");
+                1
+            }
+        };
+    }
+    match xbox_auth::account_summaries(&dir) {
+        Ok(accounts) => {
+            if args.iter().any(|arg| arg == "--current") {
+                match accounts.iter().find(|account| account.active) {
+                    Some(account) => {
+                        println!(
+                            "Conta ativa: {} (XUID {}).",
+                            account
+                                .gamertag
+                                .as_deref()
+                                .unwrap_or("gamertag indisponível"),
+                            account.xuid
+                        );
+                        println!(
+                            "Perfil Minecraft: {}",
+                            account
+                                .minecraft_profile_name
+                                .as_deref()
+                                .unwrap_or("indisponível")
+                        );
+                        println!(
+                            "Entitlement Minecraft: {}",
+                            if account.minecraft_owned {
+                                "presente"
+                            } else {
+                                "não confirmado"
+                            }
+                        );
+                    }
+                    None => {
+                        println!("Nenhuma conta ativa.");
+                        return 1;
+                    }
+                }
+            } else if accounts.is_empty() {
+                println!("Nenhuma conta registrada.");
+            } else {
+                for account in accounts {
+                    println!(
+                        "{} {} — XUID {} — Minecraft: {}",
+                        if account.active { "*" } else { " " },
+                        account
+                            .gamertag
+                            .as_deref()
+                            .unwrap_or("gamertag indisponível"),
+                        account.xuid,
+                        account
+                            .minecraft_profile_name
+                            .as_deref()
+                            .unwrap_or("sem perfil")
+                    );
+                }
+            }
+            0
+        }
+        Err(error) => {
+            eprintln!("Não foi possível ler account.json: {error}");
+            1
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------

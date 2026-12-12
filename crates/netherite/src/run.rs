@@ -100,22 +100,33 @@ fn main() {
         if library_lower.starts_with("api-ms-win-core-libraryloader-") {
             if let Some(symbol) = function.name.as_deref() {
                 if symbol == "LoadLibraryA" || symbol == "LoadLibraryW" {
-                    eprintln!("[run.rs resolver] libraryloader LoadLibrary, attempting native.resolve");
+                    eprintln!(
+                        "[run.rs resolver] libraryloader LoadLibrary, attempting native.resolve"
+                    );
                     // Fall through to native.resolve which handles libraryloader
                     // after our fix to NativeImports::resolve in win32-runtime
                     if let Some(address) = native.resolve(library, symbol) {
                         implemented += 1;
-                        eprintln!("[run.rs resolver] native.resolve returned Some({:#x})", address);
+                        eprintln!(
+                            "[run.rs resolver] native.resolve returned Some({:#x})",
+                            address
+                        );
                         return Some(address);
                     }
                 }
             }
         }
         if let Some(symbol) = function.name.as_deref() {
-            eprintln!("[run.rs resolver] about to call native.resolve, symbol={}", symbol);
+            eprintln!(
+                "[run.rs resolver] about to call native.resolve, symbol={}",
+                symbol
+            );
             if let Some(address) = native.resolve(library, symbol) {
                 implemented += 1;
-                eprintln!("[run.rs resolver] native.resolve returned Some({:#x})", address);
+                eprintln!(
+                    "[run.rs resolver] native.resolve returned Some({:#x})",
+                    address
+                );
                 return Some(address);
             } else {
                 eprintln!("[run.rs resolver] native.resolve returned None");

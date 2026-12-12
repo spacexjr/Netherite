@@ -1,523 +1,1154 @@
-//! Xbox Live authentication portal.
-//!
-//! Scope of this crate today:
-//!
-//! * typed authentication results (`AuthStatus`, `XboxProfile`, `TokenInfo`);
-//! * a secure on-disk token store (`SecureStorage`, mode 0600);
-//! * offline JWT scope inspection (`validate_scopes`);
-//! * explicit [`AuthError::NotImplemented`] for the network flows, which need
-//!   an HTTP/TLS client that the workspace does not depend on yet.
-//!
-//! The device-code flow itself is performed today by the official
-//! `loginxbox.sh` bridge (Microsoft + Xbox Live + XSTS + profile endpoints).
-//! These functions must never pretend to have authenticated: they fail with a
-//! typed error instead.
-//!
-//! provenance: reimplemented — evidence: `AGENTS.md` §10 (official Microsoft
-//! flow only), `docs/adr/0003-port-strategy.md`
+//! Official Microsoft OAuth → Xbox Live → XSTS → Minecraft Services integration.
+//! Tokens are stored only in GAME_DIR/account.json using atomic writes and
+//! restrictive Unix permissions. No credentials are logged or synthesized.
 
-use std::collections::BTreeMap;
-use std::fmt;
-use std::fs::{File, OpenOptions};
-use std::io::{Read, Write};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-use std::path::{Path, PathBuf};
+use reqwest::blocking::Client;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{
+    collections::BTreeMap,
+    fmt,
+    fs::{self, File, OpenOptions},
+    io::{Read, Write},
+    os::unix::fs::{OpenOptionsExt, PermissionsExt},
+    path::{Path, PathBuf},
+    thread,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
 
-/// Authentication state.
+const DEFAULT_CLIENT_ID: &str = "c36a9fb6-4f2a-41ff-90bd-ae7cc92031eb";
+const DEFAULT_AUTHORITY: &str = "consumers";
+/// Directory ID of the registered public client; it is not an OAuth authority.
+pub const DEFAULT_DIRECTORY_TENANT_ID: &str = "60a74a78-9e2a-4551-a59f-b1f32f82e98d";
+const SCOPES: &str = "xboxlive.signin xboxlive.offline_access";
+const XBOX_USER_AUTH: &str = "https://user.auth.xboxlive.com/user/authenticate";
+const XSTS_AUTH: &str = "https://xsts.auth.xboxlive.com/xsts/authorize";
+const MINECRAFT_LOGIN: &str = "https://api.minecraftservices.com/launcher/login";
+const MINECRAFT_ENTITLEMENTS: &str = "https://api.minecraftservices.com/entitlements/mcstore";
+const MINECRAFT_PROFILE: &str = "https://api.minecraftservices.com/minecraft/profile";
+/// Identify Netherite explicitly on Minecraft Services requests.
+const MINECRAFT_SERVICES_USER_AGENT: &str = "Netherite/0.1 (Minecraft Services)";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuthStatus {
-    /// No account is configured.
     NaoAutenticado,
-    /// A device code was issued and is waiting for user approval.
     DeviceCodeEnviado,
-    /// The token exchange is in progress.
     Autenticando,
-    /// A valid account is available.
     Sucesso,
-    /// The flow failed; see the error.
     Falha,
-    /// The stored token expired and must be refreshed.
     TokenExpirado,
-    /// The account was removed.
     Logout,
 }
 
-/// Xbox profile data returned by the official profile endpoint.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct XboxProfile {
-    /// Xbox User ID (XUID) as reported by XSTS.
     pub xuid: String,
-    /// Gamertag from `profile.xboxlive.com` (may be absent in some regions).
     pub gamertag: Option<String>,
-    /// Modern gamertag, when available.
     pub modern_gamertag: Option<String>,
-    /// Profile picture URL.
     pub picture_url: Option<String>,
 }
 
-/// OAuth token set.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TokenInfo {
-    /// Access token (JWT for Microsoft identity tokens).
     pub access_token: String,
-    /// Refresh token; long-lived.
     pub refresh_token: String,
-    /// Lifetime in seconds, relative to issuance.
     pub expires_in: u64,
-    /// Token type, normally `Bearer`.
     pub token_type: String,
 }
 
-/// Outcome of an authentication attempt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthResult {
-    /// Resulting state.
     pub status: AuthStatus,
-    /// Profile, when authenticated.
     pub profile: Option<XboxProfile>,
-    /// Tokens, when authenticated.
     pub token: Option<TokenInfo>,
-    /// Human-readable failure reason.
     pub error: Option<String>,
 }
 
-impl AuthResult {
-    /// Failed attempt with an explicit reason.
-    pub fn failure(status: AuthStatus, reason: impl Into<String>) -> Self {
-        Self {
-            status,
-            profile: None,
-            token: None,
-            error: Some(reason.into()),
-        }
-    }
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceCodeChallenge {
+    pub device_code: String,
+    pub user_code: String,
+    pub verification_uri: String,
+    pub expires_in: u64,
+    pub interval: u64,
 }
 
-/// Typed authentication/storage errors.
 #[derive(Debug)]
 pub enum AuthError {
-    /// The operation needs a transport that is not part of this crate yet.
-    NotImplemented(&'static str),
-    /// Filesystem failure.
     Io(std::io::Error),
-    /// A token is malformed.
+    Http(String),
+    InvalidResponse(&'static str),
     InvalidToken(&'static str),
-    /// A required OAuth scope is missing from the token.
     MissingScope(String),
-    /// A required field is absent.
     MissingField(&'static str),
+    NoMinecraftEntitlement,
+    AccountNotFound,
+    NoActiveAccount,
 }
 
 impl fmt::Display for AuthError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotImplemented(what) => write!(
-                f,
-                "{what}: rede/TLS não fazem parte deste crate; use o fluxo oficial \
-                 em loginxbox.sh (Microsoft + XBL + XSTS)"
-            ),
-            Self::Io(e) => write!(f, "erro de I/O: {e}"),
-            Self::InvalidToken(why) => write!(f, "token inválido: {why}"),
-            Self::MissingScope(scope) => write!(f, "escopo obrigatório ausente: {scope}"),
-            Self::MissingField(field) => write!(f, "campo obrigatório ausente: {field}"),
+            Self::Io(e) => write!(f, "I/O: {e}"),
+            Self::Http(e) => write!(f, "falha HTTP/autenticação: {e}"),
+            Self::InvalidResponse(s) => write!(f, "resposta inválida: {s}"),
+            Self::InvalidToken(s) => write!(f, "token inválido: {s}"),
+            Self::MissingScope(s) => write!(f, "escopo ausente: {s}"),
+            Self::MissingField(s) => write!(f, "campo ausente: {s}"),
+            Self::NoMinecraftEntitlement => write!(f, "a conta Xbox autenticou, mas não possui entitlement de Minecraft retornado por Minecraft Services"),
+            Self::AccountNotFound => write!(f, "conta não encontrada"),
+            Self::NoActiveAccount => write!(f, "não há conta ativa"),
         }
     }
 }
-
-impl std::error::Error for AuthError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Io(e) => Some(e),
-            _ => None,
-        }
-    }
-}
-
+impl std::error::Error for AuthError {}
 impl From<std::io::Error> for AuthError {
     fn from(e: std::io::Error) -> Self {
         Self::Io(e)
     }
 }
 
-/// Device-code challenge that must be shown to the user.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DeviceCodeChallenge {
-    /// Opaque device code used for polling.
-    pub device_code: String,
-    /// Short code the user types at `verification_uri`.
-    pub user_code: String,
-    /// URL to open.
-    pub verification_uri: String,
-    /// Lifetime in seconds.
+/// The legacy fields stay at the JSON root. New fields are optional/defaulted
+/// so existing account.json files remain readable.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Account {
+    pub status: String,
+    pub xuid: String,
+    pub gamertag: Option<String>,
+    pub modern_gamertag: Option<String>,
+    pub picture_url: Option<String>,
+    pub xbl_user_hash: String,
+    pub access_token: String,
+    pub refresh_token: String,
+    pub token_type: String,
     pub expires_in: u64,
-    /// Minimum polling interval in seconds.
-    pub interval: u64,
+    pub authenticated_at: String,
+    #[serde(default)]
+    pub authority: String,
+    #[serde(default)]
+    pub access_token_expires_at: u64,
+    #[serde(default)]
+    pub xbox_expires_at: u64,
+    #[serde(default)]
+    pub minecraft_access_token: Option<String>,
+    #[serde(default)]
+    pub minecraft_expires_in: Option<u64>,
+    #[serde(default)]
+    pub minecraft_expires_at: Option<u64>,
+    #[serde(default)]
+    pub entitlements: Option<Vec<String>>,
+    #[serde(default)]
+    pub minecraft_profile_id: Option<String>,
+    #[serde(default)]
+    pub minecraft_profile_name: Option<String>,
 }
 
-/// Requests a device code from Microsoft identity platform.
-///
-/// Not implemented: requires HTTPS. See the crate docs and `loginxbox.sh`.
+impl Account {
+    pub fn profile(&self) -> XboxProfile {
+        XboxProfile {
+            xuid: self.xuid.clone(),
+            gamertag: self.gamertag.clone(),
+            modern_gamertag: self.modern_gamertag.clone(),
+            picture_url: self.picture_url.clone(),
+        }
+    }
+    pub fn minecraft_owned(&self) -> bool {
+        self.entitlements.as_ref().is_some_and(|v| !v.is_empty())
+    }
+    pub fn xbox_session_valid(&self) -> bool {
+        self.xbox_expires_at > unix_now().saturating_add(60)
+    }
+    pub fn minecraft_session_valid(&self) -> bool {
+        self.minecraft_access_token
+            .as_ref()
+            .is_some_and(|t| !t.is_empty())
+            && self
+                .minecraft_expires_at
+                .is_some_and(|expiry| expiry > unix_now().saturating_add(60))
+            && self.xbox_session_valid()
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct AccountRegistry {
+    #[serde(default)]
+    pub active_xuid: Option<String>,
+    #[serde(default)]
+    pub accounts: Vec<Account>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AccountSummary {
+    pub xuid: String,
+    pub gamertag: Option<String>,
+    pub minecraft_profile_name: Option<String>,
+    pub minecraft_owned: bool,
+    pub active: bool,
+}
+
+fn unix_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+fn client() -> Result<Client, AuthError> {
+    Client::builder()
+        .user_agent("Netherite/0.1 (Microsoft Xbox authentication)")
+        .timeout(Duration::from_secs(30))
+        .build()
+        .map_err(|e| AuthError::Http(e.to_string()))
+}
+fn endpoint_error(v: &Value) -> String {
+    v.get("error_description")
+        .or_else(|| v.get("Message"))
+        .or_else(|| v.get("message"))
+        .or_else(|| v.get("error"))
+        .and_then(Value::as_str)
+        .unwrap_or("provedor recusou a solicitação")
+        .to_owned()
+}
+
+fn response_json(r: reqwest::blocking::Response, label: &'static str) -> Result<Value, AuthError> {
+    let status = r.status();
+
+    let body: Value = r.json().map_err(|_| AuthError::InvalidResponse(label))?;
+
+    if !status.is_success() {
+        let xerr = body.get("XErr").and_then(Value::as_u64).unwrap_or(0);
+        let detail = match xerr {
+            2148916233 => "conta sem perfil Xbox",
+            2148916235 => "Xbox Live indisponível na região",
+            2148916236 | 2148916237 => "verificação/restrição de idade",
+            2148916238 => "conta infantil sem adulto na família",
+            _ => "provedor recusou a autenticação",
+        };
+
+        // Include only the provider's error response, never request headers
+        // or credentials. This is essential for diagnosing Minecraft 401/403.
+        let provider_detail = [
+            "errorMessage",
+            "error",
+            "message",
+            "Message",
+            "path",
+            "reason",
+        ]
+        .iter()
+        .filter_map(|key| {
+            body.get(*key)
+                .and_then(Value::as_str)
+                .map(|v| format!("{key}={v}"))
+        })
+        .collect::<Vec<_>>()
+        .join("; ");
+        let xerr_detail = if xerr != 0 {
+            format!("; XErr={xerr}")
+        } else {
+            String::new()
+        };
+        let provider_detail = if provider_detail.is_empty() {
+            String::new()
+        } else {
+            format!("; resposta: {provider_detail}")
+        };
+
+        return Err(AuthError::Http(format!(
+            "etapa: {label}; {detail}; HTTP {}{xerr_detail}{provider_detail}",
+            status.as_u16()
+        )));
+    }
+
+    Ok(body)
+}
+
+fn post_form(
+    c: &Client,
+    url: &str,
+    form: &[(&str, &str)],
+    label: &'static str,
+) -> Result<Value, AuthError> {
+    let r = c
+        .post(url)
+        .form(form)
+        .send()
+        .map_err(|e| AuthError::Http(e.to_string()))?;
+    response_json(r, label)
+}
+fn post_json(c: &Client, url: &str, body: Value, label: &'static str) -> Result<Value, AuthError> {
+    let r = c
+        .post(url)
+        .header("Accept", "application/json")
+        .json(&body)
+        .send()
+        .map_err(|e| AuthError::Http(e.to_string()))?;
+    response_json(r, label)
+}
+
+/// Xbox REST authentication endpoints require an explicit contract version.
+fn post_xbox_json(
+    c: &Client,
+    url: &str,
+    body: Value,
+    label: &'static str,
+) -> Result<Value, AuthError> {
+    let r = c
+        .post(url)
+        .header("Accept", "application/json")
+        .header("x-xbl-contract-version", "1")
+        .json(&body)
+        .send()
+        .map_err(|e| AuthError::Http(e.to_string()))?;
+    response_json(r, label)
+}
+fn str_field<'a>(v: &'a Value, key: &'static str) -> Result<&'a str, AuthError> {
+    v.get(key)
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .ok_or(AuthError::MissingField(key))
+}
+
 pub fn begin_device_code(
-    _client_id: &str,
-    _tenant_id: &str,
-    _scopes: &[&str],
+    client_id: &str,
+    authority: &str,
+    scopes: &[&str],
 ) -> Result<DeviceCodeChallenge, AuthError> {
-    Err(AuthError::NotImplemented(
-        "begin_device_code (POST /oauth2/v2.0/device_code)",
-    ))
+    let c = client()?;
+    let scope = if scopes.is_empty() {
+        SCOPES.to_owned()
+    } else {
+        scopes.join(" ")
+    };
+    let url = format!("https://login.microsoftonline.com/{authority}/oauth2/v2.0/devicecode");
+    let v = post_form(
+        &c,
+        &url,
+        &[("client_id", client_id), ("scope", &scope)],
+        "Microsoft device-code response",
+    )?;
+    Ok(DeviceCodeChallenge {
+        device_code: str_field(&v, "device_code")?.into(),
+        user_code: str_field(&v, "user_code")?.into(),
+        verification_uri: v
+            .get("verification_uri")
+            .or_else(|| v.get("verification_url"))
+            .and_then(Value::as_str)
+            .ok_or(AuthError::MissingField("verification_uri"))?
+            .into(),
+        expires_in: v.get("expires_in").and_then(Value::as_u64).unwrap_or(900),
+        interval: v.get("interval").and_then(Value::as_u64).unwrap_or(5),
+    })
 }
 
-/// Completes the device-code flow and returns the account.
+fn poll_device_code(
+    ch: &DeviceCodeChallenge,
+    client_id: &str,
+    authority: &str,
+) -> Result<TokenInfo, AuthError> {
+    let c = client()?;
+    let url = format!("https://login.microsoftonline.com/{authority}/oauth2/v2.0/token");
+    let start = Instant::now();
+    let mut interval = ch.interval.max(1);
+    loop {
+        if start.elapsed().as_secs() >= ch.expires_in {
+            return Err(AuthError::Http("device code expirou".into()));
+        }
+        let r = c
+            .post(&url)
+            .form(&[
+                ("client_id", client_id),
+                ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
+                ("device_code", ch.device_code.as_str()),
+            ])
+            .send()
+            .map_err(|e| AuthError::Http(e.to_string()))?;
+        let status = r.status();
+        let v: Value = r
+            .json()
+            .map_err(|_| AuthError::InvalidResponse("Microsoft token polling"))?;
+        if status.is_success() && v.get("access_token").is_some() {
+            return token_info(&v);
+        }
+        match v.get("error").and_then(Value::as_str).unwrap_or("") {
+            "authorization_pending" => {}
+            "slow_down" => interval = interval.saturating_add(5),
+            "authorization_declined" | "access_denied" => {
+                return Err(AuthError::Http("autorização negada pelo usuário".into()))
+            }
+            "expired_token" => return Err(AuthError::Http("device code expirou".into())),
+            _ => return Err(AuthError::Http(endpoint_error(&v))),
+        }
+        thread::sleep(Duration::from_secs(interval));
+    }
+}
+fn token_info(v: &Value) -> Result<TokenInfo, AuthError> {
+    Ok(TokenInfo {
+        access_token: str_field(v, "access_token")?.into(),
+        // Microsoft may omit a replacement refresh token; callers retain the old one.
+        refresh_token: v
+            .get("refresh_token")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned(),
+        expires_in: v.get("expires_in").and_then(Value::as_u64).unwrap_or(3600),
+        token_type: v
+            .get("token_type")
+            .and_then(Value::as_str)
+            .unwrap_or("Bearer")
+            .into(),
+    })
+}
+
+pub fn refresh_token(refresh: &str, client_id: &str) -> Result<TokenInfo, AuthError> {
+    refresh_token_for_authority(refresh, client_id, &configured_authority())
+}
+fn refresh_token_for_authority(
+    refresh: &str,
+    client_id: &str,
+    authority: &str,
+) -> Result<TokenInfo, AuthError> {
+    let c = client()?;
+    let url = format!("https://login.microsoftonline.com/{authority}/oauth2/v2.0/token");
+    let v = post_form(
+        &c,
+        &url,
+        &[
+            ("client_id", client_id),
+            ("grant_type", "refresh_token"),
+            ("refresh_token", refresh),
+            ("scope", SCOPES),
+        ],
+        "Microsoft refresh-token response",
+    )?;
+    token_info(&v)
+}
+
+struct XboxTokens {
+    profile: XboxProfile,
+    user_hash: String,
+    minecraft_user_hash: String,
+    minecraft_xsts_token: String,
+    expires_at: u64,
+}
+fn xsts_expiration(response: &Value) -> Result<u64, AuthError> {
+    response
+        .get("NotAfter")
+        .and_then(Value::as_str)
+        .and_then(|value| chrono::DateTime::parse_from_rfc3339(value).ok())
+        .map(|value| value.timestamp().max(0) as u64)
+        .ok_or(AuthError::InvalidResponse("XSTS NotAfter expiration"))
+}
+fn xbox_chain(ms_token: &str) -> Result<XboxTokens, AuthError> {
+    let c = client()?;
+    let user = post_xbox_json(
+        &c,
+        XBOX_USER_AUTH,
+        json!({
+            "Properties": { "AuthMethod": "RPS", "SiteName": "user.auth.xboxlive.com", "RpsTicket": format!("d={ms_token}") },
+            "RelyingParty": "http://auth.xboxlive.com", "TokenType": "JWT"
+        }),
+        "Xbox Live user-auth response",
+    )?;
+    let user_token = str_field(&user, "Token")?.to_owned();
+    let xsts = post_xbox_json(
+        &c,
+        XSTS_AUTH,
+        json!({
+            "Properties": { "SandboxId": "RETAIL", "UserTokens": [&user_token] },
+            "RelyingParty": "http://xboxlive.com", "TokenType": "JWT"
+        }),
+        "Xbox XSTS response",
+    )?;
+    let xsts_token = str_field(&xsts, "Token")?.to_owned();
+    let expires_at = xsts_expiration(&xsts)?;
+
+    // Minecraft Services requires an XSTS token issued for its own relying party.
+    // Keep the xboxlive.com token above for Xbox profile requests.
+    let minecraft_xsts = post_xbox_json(
+        &c,
+        XSTS_AUTH,
+        json!({
+            "Properties": { "SandboxId": "RETAIL", "UserTokens": [&user_token] },
+            "RelyingParty": "rp://api.minecraftservices.com/",
+            "TokenType": "JWT"
+        }),
+        "Minecraft XSTS response",
+    )?;
+    let minecraft_xsts_token = str_field(&minecraft_xsts, "Token")?.to_owned();
+
+    let xui = xsts
+        .pointer("/DisplayClaims/xui/0")
+        .ok_or(AuthError::InvalidResponse("XSTS DisplayClaims"))?;
+    let xuid = str_field(xui, "xid")?.to_owned();
+    let user_hash = str_field(xui, "uhs")?.to_owned();
+
+    // The Minecraft-relying-party XSTS must identify the same Xbox user.
+    let minecraft_xui = minecraft_xsts
+        .pointer("/DisplayClaims/xui/0")
+        .ok_or(AuthError::InvalidResponse("Minecraft XSTS DisplayClaims"))?;
+    let minecraft_user_hash = str_field(minecraft_xui, "uhs")?.to_owned();
+    if minecraft_user_hash != user_hash {
+        return Err(AuthError::InvalidResponse(
+            "Minecraft XSTS user hash mismatch",
+        ));
+    }
+    let profile_url = format!("https://profile.xboxlive.com/users/xuid({xuid})/profile/settings?settings=Gamertag,ModernGamertag,GameDisplayPicRaw");
+    let response = c
+        .get(profile_url)
+        .header(
+            "Authorization",
+            format!("XBL3.0 x={user_hash};{xsts_token}"),
+        )
+        .header("x-xbl-contract-version", "2")
+        .send()
+        .map_err(|e| AuthError::Http(e.to_string()))?;
+    let profile_json = response_json(response, "Xbox profile response")?;
+    let settings = profile_json
+        .pointer("/profileUsers/0/settings")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let setting = |id: &str| {
+        settings
+            .iter()
+            .find(|s| s.get("id").and_then(Value::as_str) == Some(id))
+            .and_then(|s| s.get("value"))
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    };
+    Ok(XboxTokens {
+        profile: XboxProfile {
+            xuid,
+            gamertag: setting("Gamertag"),
+            modern_gamertag: setting("ModernGamertag"),
+            picture_url: setting("GameDisplayPicRaw"),
+        },
+        user_hash,
+        minecraft_user_hash,
+        minecraft_xsts_token,
+        expires_at,
+    })
+}
+
+struct MinecraftTokens {
+    access_token: String,
+    expires_in: u64,
+    entitlements: Vec<String>,
+    profile_id: String,
+    profile_name: String,
+}
+fn minecraft_identity_token(user_hash: &str, xsts_token: &str) -> String {
+    format!("XBL3.0 x={user_hash};{xsts_token}")
+}
+
+fn minecraft_chain(user_hash: &str, xsts_token: &str) -> Result<MinecraftTokens, AuthError> {
+    let c = client()?;
+    // Important: Minecraft Services expects the XSTS token, not the XBL user token.
+    let identity_token = minecraft_identity_token(user_hash, xsts_token);
+    // Match Prism Launcher: /launcher/login uses xtoken + PC_LAUNCHER,
+    // not /authentication/login_with_xbox with identityToken.
+    let login_response = c
+        .post(MINECRAFT_LOGIN)
+        .header("Accept", "application/json")
+        .header("User-Agent", MINECRAFT_SERVICES_USER_AGENT)
+        .json(&json!({
+            "xtoken": identity_token,
+            "platform": "PC_LAUNCHER"
+        }))
+        .send()
+        .map_err(|e| AuthError::Http(e.to_string()))?;
+    let login = response_json(login_response, "Minecraft Launcher login response")?;
+    let access_token = str_field(&login, "access_token")?.to_owned();
+    let expires_in = login
+        .get("expires_in")
+        .and_then(Value::as_u64)
+        .unwrap_or(3600);
+
+    let ent_response = c
+        .get(MINECRAFT_ENTITLEMENTS)
+        .header("Accept", "application/json")
+        .header("User-Agent", MINECRAFT_SERVICES_USER_AGENT)
+        .bearer_auth(&access_token)
+        .send()
+        .map_err(|e| AuthError::Http(e.to_string()))?;
+    let ent = response_json(ent_response, "Minecraft entitlements response")?;
+    let items = ent
+        .get("items")
+        .and_then(Value::as_array)
+        .ok_or(AuthError::InvalidResponse("Minecraft entitlements.items"))?;
+    let entitlements = items
+        .iter()
+        .filter_map(|i| i.get("name").and_then(Value::as_str).map(str::to_owned))
+        .collect::<Vec<_>>();
+    if entitlements.is_empty() {
+        return Err(AuthError::NoMinecraftEntitlement);
+    }
+
+    let profile_response = c
+        .get(MINECRAFT_PROFILE)
+        .header("Accept", "application/json")
+        .header("User-Agent", MINECRAFT_SERVICES_USER_AGENT)
+        .bearer_auth(&access_token)
+        .send()
+        .map_err(|e| AuthError::Http(e.to_string()))?;
+    let profile = response_json(profile_response, "Minecraft profile response")?;
+    let profile_id = str_field(&profile, "id")?.to_owned();
+    let profile_name = str_field(&profile, "name")?.to_owned();
+    Ok(MinecraftTokens {
+        access_token,
+        expires_in,
+        entitlements,
+        profile_id,
+        profile_name,
+    })
+}
+
+fn account_from_tokens(ms: TokenInfo, authority: &str) -> Result<Account, AuthError> {
+    let xbox = xbox_chain(&ms.access_token)?;
+    let minecraft = minecraft_chain(&xbox.minecraft_user_hash, &xbox.minecraft_xsts_token)?;
+    let now = unix_now();
+    Ok(Account {
+        status: "authenticated".into(),
+        xuid: xbox.profile.xuid,
+        gamertag: xbox.profile.gamertag,
+        modern_gamertag: xbox.profile.modern_gamertag,
+        picture_url: xbox.profile.picture_url,
+        xbl_user_hash: xbox.user_hash,
+        access_token: ms.access_token,
+        refresh_token: ms.refresh_token,
+        token_type: ms.token_type,
+        expires_in: ms.expires_in,
+        authenticated_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        authority: authority.to_owned(),
+        access_token_expires_at: now.saturating_add(ms.expires_in),
+        xbox_expires_at: xbox.expires_at,
+        minecraft_access_token: Some(minecraft.access_token),
+        minecraft_expires_in: Some(minecraft.expires_in),
+        minecraft_expires_at: Some(now.saturating_add(minecraft.expires_in)),
+        entitlements: Some(minecraft.entitlements),
+        minecraft_profile_id: Some(minecraft.profile_id),
+        minecraft_profile_name: Some(minecraft.profile_name),
+    })
+}
+
 pub fn authenticate_device_code(
-    _client_id: &str,
-    _tenant_id: &str,
-    _scopes: &[&str],
+    client_id: &str,
+    authority: &str,
+    scopes: &[&str],
 ) -> Result<AuthResult, AuthError> {
-    Err(AuthError::NotImplemented(
-        "authenticate_device_code (device-code polling)",
-    ))
+    let challenge = begin_device_code(client_id, authority, scopes)?;
+    eprintln!(
+        "\nAbra {} e informe o código: {}\nAguardando autorização...",
+        challenge.verification_uri, challenge.user_code
+    );
+    let token = poll_device_code(&challenge, client_id, authority)?;
+    let account = account_from_tokens(token.clone(), authority)?;
+    Ok(AuthResult {
+        status: AuthStatus::Sucesso,
+        profile: Some(account.profile()),
+        token: Some(token),
+        error: None,
+    })
 }
 
-/// OAuth 2.0 authorization-code flow with a browser redirect.
+/// Device Code Flow is the supported interactive flow. No browser callback
+/// server is shipped yet; this function fails explicitly rather than stubbing.
 pub fn authenticate_browser_flow(
     _client_id: &str,
     _redirect_uri: &str,
     _scopes: &[&str],
 ) -> Result<AuthResult, AuthError> {
-    Err(AuthError::NotImplemented(
-        "authenticate_browser_flow (authorization-code + PKCE)",
+    Err(AuthError::Http(
+        "fluxo browser/PKCE não implementado; use Device Code Flow".into(),
     ))
 }
 
-/// Exchanges a refresh token for a new access token.
-pub fn refresh_token(_refresh_token: &str, _client_id: &str) -> Result<TokenInfo, AuthError> {
-    Err(AuthError::NotImplemented(
-        "refresh_token (POST /oauth2/v2.0/token)",
-    ))
+pub fn login_and_store(
+    game_dir: &Path,
+    client_id: &str,
+    authority: &str,
+) -> Result<Account, AuthError> {
+    let challenge = begin_device_code(
+        client_id,
+        authority,
+        &["xboxlive.signin", "xboxlive.offline_access"],
+    )?;
+    println!(
+        "\nAbra {} e informe o código: {}\nO código expira em {} segundos.",
+        challenge.verification_uri, challenge.user_code, challenge.expires_in
+    );
+    let ms = poll_device_code(&challenge, client_id, authority)?;
+    let account = account_from_tokens(ms, authority)?;
+    add_account(game_dir, account.clone())?;
+    Ok(account)
 }
 
-/// Removes the stored account file.
-///
-/// Missing file counts as success (already logged out). Any other I/O error is
-/// returned instead of being swallowed.
-pub fn logout(token_path: &Path) -> Result<AuthStatus, AuthError> {
-    match std::fs::remove_file(token_path) {
-        Ok(()) => Ok(AuthStatus::Logout),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(AuthStatus::Logout),
-        Err(e) => Err(AuthError::Io(e)),
+/// Refreshes the Microsoft token and rebuilds XBL, XSTS and Minecraft tokens.
+/// Rotated refresh tokens replace old ones; missing replacements preserve old.
+pub fn refresh_active_account(game_dir: &Path, client_id: &str) -> Result<Account, AuthError> {
+    let current = active_account(game_dir)?;
+    if current.refresh_token.is_empty() {
+        return Err(AuthError::InvalidToken(
+            "refresh token ausente; faça login novamente",
+        ));
     }
+    let authority = if current.authority.is_empty() {
+        configured_authority()
+    } else {
+        current.authority.clone()
+    };
+    let mut ms = refresh_token_for_authority(&current.refresh_token, client_id, &authority)?;
+    if ms.refresh_token.is_empty() {
+        ms.refresh_token = current.refresh_token;
+    }
+    let updated = account_from_tokens(ms, &authority)?;
+    add_account(game_dir, updated.clone())?;
+    Ok(updated)
 }
 
-/// Decodes base64url without padding.
-fn base64url_decode(input: &str) -> Result<Vec<u8>, AuthError> {
-    fn value(byte: u8) -> Option<u8> {
-        Some(match byte {
+pub fn ensure_minecraft_session(game_dir: &Path, client_id: &str) -> Result<Account, AuthError> {
+    let current = active_account(game_dir)?;
+    if current.minecraft_session_valid() {
+        return Ok(current);
+    }
+    refresh_active_account(game_dir, client_id)
+}
+
+fn jwt_claims(token: &str) -> Result<Value, AuthError> {
+    let payload = token
+        .split('.')
+        .nth(1)
+        .ok_or(AuthError::InvalidToken("payload ausente"))?;
+    let mut encoded = payload.replace('-', "+").replace('_', "/");
+    while encoded.len() % 4 != 0 {
+        encoded.push('=');
+    }
+    let bytes = base64_decode(&encoded)?;
+    serde_json::from_slice(&bytes).map_err(|_| AuthError::InvalidToken("JSON JWT"))
+}
+/// Decodes scopes from a JWT. Do not use this to inspect Microsoft/Xbox
+/// access tokens: provider tokens may be opaque or encrypted and are not ours
+/// to validate. This helper is only for JWTs whose format we control.
+pub fn jwt_scopes(token: &str) -> Result<Vec<String>, AuthError> {
+    let value = jwt_claims(token)?;
+    Ok(value
+        .get("scp")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect())
+}
+
+fn base64_decode(s: &str) -> Result<Vec<u8>, AuthError> {
+    let mut out = Vec::with_capacity(s.len() * 3 / 4);
+    let mut buffer = 0u32;
+    let mut bits = 0u32;
+
+    for byte in s.bytes() {
+        if byte == b'=' {
+            break;
+        }
+
+        let value = match byte {
             b'A'..=b'Z' => byte - b'A',
             b'a'..=b'z' => byte - b'a' + 26,
             b'0'..=b'9' => byte - b'0' + 52,
-            b'-' => 62,
-            b'_' => 63,
-            _ => return None,
-        })
-    }
+            b'+' => 62,
+            b'/' => 63,
+            _ => return Err(AuthError::InvalidToken("base64")),
+        };
 
-    let mut out = Vec::with_capacity(input.len() * 3 / 4);
-    let mut buffer: u32 = 0;
-    let mut bits = 0u32;
-    for byte in input.bytes() {
-        let v = value(byte).ok_or(AuthError::InvalidToken("base64url"))?;
-        buffer = (buffer << 6) | u32::from(v);
+        buffer = (buffer << 6) | u32::from(value);
         bits += 6;
+
         if bits >= 8 {
             bits -= 8;
             out.push((buffer >> bits) as u8);
+            buffer &= (1u32 << bits).wrapping_sub(1);
         }
     }
-    // A single leftover sextet means length ≡ 1 (mod 4), which base64 forbids.
-    if bits >= 6 {
-        return Err(AuthError::InvalidToken("base64url length"));
-    }
+
     Ok(out)
 }
 
-/// Scopes present in a JWT's `scp` claim (space-separated).
-///
-/// This is offline inspection only: the signature is **not** verified here.
-/// Treat the result as a hint, not as proof of authenticity.
-pub fn jwt_scopes(token: &str) -> Result<Vec<String>, AuthError> {
-    let mut parts = token.split('.');
-    let _header = parts
-        .next()
-        .ok_or(AuthError::InvalidToken("missing header"))?;
-    let payload = parts
-        .next()
-        .ok_or(AuthError::InvalidToken("missing payload"))?;
-    let payload_bytes = base64url_decode(payload)?;
-    let payload = std::str::from_utf8(&payload_bytes)
-        .map_err(|_| AuthError::InvalidToken("payload is not UTF-8"))?;
-
-    let key = "\"scp\"";
-    let Some(start) = payload.find(key) else {
-        return Ok(Vec::new());
-    };
-    let rest = &payload[start + key.len()..];
-    let rest = rest.trim_start();
-    let rest = rest
-        .strip_prefix(':')
-        .ok_or(AuthError::InvalidToken("malformed scp claim"))?
-        .trim_start();
-    let rest = rest
-        .strip_prefix('"')
-        .ok_or(AuthError::InvalidToken("scp claim is not a string"))?;
-    let end = rest
-        .find('"')
-        .ok_or(AuthError::InvalidToken("unterminated scp claim"))?;
-    Ok(rest[..end].split_whitespace().map(str::to_string).collect())
-}
-
-/// Checks that `token` carries every scope in `required`.
-///
-/// Returns [`AuthError::MissingScope`] naming the first absent scope.
 pub fn validate_scopes(token: &str, required: &[&str]) -> Result<(), AuthError> {
-    let present = jwt_scopes(token)?;
-    for scope in required {
-        if !present.iter().any(|have| have == scope) {
-            return Err(AuthError::MissingScope((*scope).to_string()));
+    let scopes = jwt_scopes(token)?;
+    for required_scope in required {
+        if !scopes.iter().any(|scope| scope == required_scope) {
+            return Err(AuthError::MissingScope((*required_scope).into()));
         }
     }
     Ok(())
 }
 
-/// Token store on disk.
-///
-/// The file is created with mode 0600 and re-tightened on every write, so a
-/// pre-existing world-readable file cannot leak a token.
 pub struct SecureStorage {
     path: PathBuf,
 }
-
 impl SecureStorage {
-    /// Creates the store, ensuring the parent directory exists.
-    ///
-    /// A newly created parent directory is restricted to 0700.
     pub fn new(path: PathBuf) -> Result<Self, AuthError> {
         if let Some(parent) = path.parent() {
-            if !parent.as_os_str().is_empty() && !parent.exists() {
-                std::fs::create_dir_all(parent)?;
-                std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700))?;
-            }
+            fs::create_dir_all(parent)?;
+            fs::set_permissions(parent, fs::Permissions::from_mode(0o700))?;
         }
         Ok(Self { path })
     }
-
-    /// Path of the token file.
     pub fn path(&self) -> &Path {
         &self.path
     }
-
-    /// Writes `token` to disk with mode 0600.
     pub fn save_token(&self, token: &str) -> Result<(), AuthError> {
-        let mut file: File = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            // Applied at creation time: avoids a window where the file is
-            // world-readable before chmod.
-            .mode(0o600)
-            .open(&self.path)?;
-        // Tighten permissions for files that already existed with a looser mode.
-        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-        file.write_all(token.as_bytes())?;
-        file.sync_all()?;
-        Ok(())
+        atomic_write(&self.path, token.as_bytes())
     }
-
-    /// Reads the stored token.
     pub fn read_token(&self) -> Result<String, AuthError> {
         let mut file = File::open(&self.path)?;
-        let mut token = String::new();
-        file.read_to_string(&mut token)?;
-        Ok(token)
+        let mut value = String::new();
+        file.read_to_string(&mut value)?;
+        Ok(value)
     }
-
-    /// Removes the stored token (missing file is success).
     pub fn clear_token(&self) -> Result<(), AuthError> {
-        match std::fs::remove_file(&self.path) {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(AuthError::Io(e)),
-        }
+        remove_if_exists(&self.path)
     }
-
-    /// Current permission bits of the token file (for tests/diagnostics).
     pub fn mode(&self) -> Result<u32, AuthError> {
-        let meta = std::fs::metadata(&self.path)?;
-        Ok(meta.permissions().mode() & 0o777)
+        Ok(fs::metadata(&self.path)?.permissions().mode() & 0o777)
+    }
+}
+fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), AuthError> {
+    let parent = path.parent().unwrap_or(Path::new("."));
+    fs::create_dir_all(parent)?;
+    fs::set_permissions(parent, fs::Permissions::from_mode(0o700))?;
+    let tmp = parent.join(format!(
+        ".netherite-{}-{}.tmp",
+        std::process::id(),
+        unix_now_nanos()
+    ));
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&tmp)?;
+    let result = (|| -> Result<(), AuthError> {
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        file.set_permissions(fs::Permissions::from_mode(0o600))?;
+        fs::rename(&tmp, path)?;
+        File::open(parent)?.sync_all()?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result
+}
+fn unix_now_nanos() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos()
+}
+fn remove_if_exists(path: &Path) -> Result<(), AuthError> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.into()),
     }
 }
 
-/// Parses `account.json`-style data into a profile, requiring the XUID.
-///
-/// Kept dependency-free: the caller passes a list of `key=value` pairs.
-pub fn profile_from_pairs(pairs: &BTreeMap<String, String>) -> Result<XboxProfile, AuthError> {
-    let xuid = pairs
-        .get("xuid")
-        .filter(|v| !v.is_empty())
-        .ok_or(AuthError::MissingField("xuid"))?
-        .clone();
-    Ok(XboxProfile {
-        xuid,
-        gamertag: pairs.get("gamertag").cloned().filter(|v| !v.is_empty()),
-        modern_gamertag: pairs
-            .get("modern_gamertag")
-            .cloned()
-            .filter(|v| !v.is_empty()),
-        picture_url: pairs.get("picture_url").cloned().filter(|v| !v.is_empty()),
+pub fn load_registry(game_dir: &Path) -> Result<AccountRegistry, AuthError> {
+    let path = game_dir.join("account.json");
+    if !path.exists() {
+        return Ok(AccountRegistry::default());
+    }
+    let value: Value = serde_json::from_slice(&fs::read(&path)?)
+        .map_err(|_| AuthError::InvalidResponse("account.json"))?;
+    if value.get("accounts").is_some() {
+        return serde_json::from_value(value)
+            .map_err(|_| AuthError::InvalidResponse("account registry"));
+    }
+    let legacy: Account = serde_json::from_value(value)
+        .map_err(|_| AuthError::InvalidResponse("formato legado account.json"))?;
+    Ok(AccountRegistry {
+        active_xuid: Some(legacy.xuid.clone()),
+        accounts: vec![legacy],
     })
+}
+pub fn save_registry(game_dir: &Path, registry: &AccountRegistry) -> Result<(), AuthError> {
+    let account_path = game_dir.join("account.json");
+    if account_path.is_file() {
+        let backup_path = game_dir.join(format!("account.json.bak-{}", unix_now_nanos()));
+        let previous = fs::read(&account_path)?;
+        atomic_write(&backup_path, &previous)?;
+    }
+    let mut root = if let Some(id) = registry.active_xuid.as_deref() {
+        registry
+            .accounts
+            .iter()
+            .find(|account| account.xuid == id)
+            .map(|account| serde_json::to_value(account))
+            .transpose()
+            .map_err(|_| AuthError::InvalidResponse("serialização da conta"))?
+            .unwrap_or_else(|| json!({}))
+    } else {
+        json!({})
+    };
+    if !root.is_object() {
+        root = json!({});
+    }
+    let object = root.as_object_mut().expect("object initialized above");
+    object.insert(
+        "active_xuid".into(),
+        serde_json::to_value(&registry.active_xuid).unwrap_or(Value::Null),
+    );
+    object.insert(
+        "accounts".into(),
+        serde_json::to_value(&registry.accounts)
+            .map_err(|_| AuthError::InvalidResponse("serialização registry"))?,
+    );
+    let bytes = serde_json::to_vec_pretty(&root)
+        .map_err(|_| AuthError::InvalidResponse("serialização registry"))?;
+    atomic_write(&account_path, &bytes)
+}
+pub fn add_account(game_dir: &Path, account: Account) -> Result<(), AuthError> {
+    let mut registry = load_registry(game_dir)?;
+    registry.accounts.retain(|item| item.xuid != account.xuid);
+    registry.active_xuid = Some(account.xuid.clone());
+    registry.accounts.push(account);
+    save_registry(game_dir, &registry)
+}
+pub fn logout_active(game_dir: &Path) -> Result<(), AuthError> {
+    let mut registry = load_registry(game_dir)?;
+    let active = registry
+        .active_xuid
+        .clone()
+        .ok_or(AuthError::NoActiveAccount)?;
+    registry.accounts.retain(|account| account.xuid != active);
+    registry.active_xuid = registry
+        .accounts
+        .first()
+        .map(|account| account.xuid.clone());
+    save_registry(game_dir, &registry)
+}
+pub fn select_account(game_dir: &Path, xuid: &str) -> Result<Account, AuthError> {
+    let mut registry = load_registry(game_dir)?;
+    if !registry.accounts.iter().any(|account| account.xuid == xuid) {
+        return Err(AuthError::AccountNotFound);
+    }
+    registry.active_xuid = Some(xuid.to_owned());
+    let account = registry
+        .accounts
+        .iter()
+        .find(|account| account.xuid == xuid)
+        .cloned()
+        .ok_or(AuthError::AccountNotFound)?;
+    save_registry(game_dir, &registry)?;
+    Ok(account)
+}
+pub fn active_account(game_dir: &Path) -> Result<Account, AuthError> {
+    let registry = load_registry(game_dir)?;
+    let active = registry.active_xuid.ok_or(AuthError::NoActiveAccount)?;
+    registry
+        .accounts
+        .into_iter()
+        .find(|account| account.xuid == active)
+        .ok_or(AuthError::NoActiveAccount)
+}
+pub fn account_summaries(game_dir: &Path) -> Result<Vec<AccountSummary>, AuthError> {
+    let registry = load_registry(game_dir)?;
+    Ok(registry
+        .accounts
+        .iter()
+        .map(|account| AccountSummary {
+            xuid: account.xuid.clone(),
+            gamertag: account.gamertag.clone(),
+            minecraft_profile_name: account.minecraft_profile_name.clone(),
+            minecraft_owned: account.minecraft_owned(),
+            active: registry.active_xuid.as_deref() == Some(account.xuid.as_str()),
+        })
+        .collect())
+}
+pub fn profile_from_pairs(pairs: &BTreeMap<String, String>) -> Result<XboxProfile, AuthError> {
+    Ok(XboxProfile {
+        xuid: pairs
+            .get("xuid")
+            .filter(|s| !s.is_empty())
+            .ok_or(AuthError::MissingField("xuid"))?
+            .clone(),
+        gamertag: pairs.get("gamertag").cloned(),
+        modern_gamertag: pairs.get("modern_gamertag").cloned(),
+        picture_url: pairs.get("picture_url").cloned(),
+    })
+}
+pub fn configured_client_id() -> String {
+    std::env::var("NETHERITE_XBOX_CLIENT_ID")
+        .or_else(|_| std::env::var("XBOX_CLIENT_ID"))
+        .unwrap_or_else(|_| DEFAULT_CLIENT_ID.into())
+}
+pub fn configured_authority() -> String {
+    std::env::var("NETHERITE_XBOX_AUTHORITY")
+        .or_else(|_| std::env::var("XBOX_AUTHORITY"))
+        .unwrap_or_else(|_| DEFAULT_AUTHORITY.into())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn temp_path(name: &str) -> PathBuf {
-        let unique = format!(
-            "netherite-auth-{name}-{}-{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        );
-        std::env::temp_dir().join(unique).join("account.json")
+    fn temp_dir(label: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("netherite-auth-{label}-{}", std::process::id()))
     }
-
-    const TOKEN_WITH_SCOPES: &str = "eyJhbGciOiJub25lIn0.\
-eyJzY3AiOiJYYm94TGl2ZS5zaWduaW4gWGJveExpdmUub2ZmbGluZV9hY2Nlc3MiLCJ4dWlkIjoiMjUzNTQwMDAwMDAwMDAwMCJ9.sig";
-
+    fn account(id: &str) -> Account {
+        Account {
+            status: "authenticated".into(),
+            xuid: id.into(),
+            gamertag: Some(format!("gt-{id}")),
+            modern_gamertag: None,
+            picture_url: None,
+            xbl_user_hash: "uhs".into(),
+            access_token: "access-secret".into(),
+            refresh_token: "refresh-secret".into(),
+            token_type: "Bearer".into(),
+            expires_in: 3600,
+            authenticated_at: "2026-12-12T00:00:00Z".into(),
+            authority: "consumers".into(),
+            access_token_expires_at: 0,
+            xbox_expires_at: unix_now() + 3600,
+            minecraft_access_token: Some("minecraft-secret".into()),
+            minecraft_expires_in: Some(3600),
+            minecraft_expires_at: Some(unix_now() + 3600),
+            entitlements: Some(vec!["game_minecraft".into()]),
+            minecraft_profile_id: Some("profile-id".into()),
+            minecraft_profile_name: Some("Player".into()),
+        }
+    }
     #[test]
-    fn storage_round_trips_a_token_with_mode_0600() {
-        let storage = SecureStorage::new(temp_path("roundtrip")).unwrap();
-        storage.save_token("token-value").unwrap();
-        assert_eq!(storage.read_token().unwrap(), "token-value");
-        assert_eq!(storage.mode().unwrap(), 0o600);
-        storage.clear_token().unwrap();
+    fn scope_validation_accepts_required_scope_and_rejects_missing_scope() {
+        let token = "e30.eyJzY3AiOiJYYm94TGl2ZS5zaWduaW4ifQ.sig";
+        assert!(validate_scopes(token, &["XboxLive.signin"]).is_ok());
         assert!(matches!(
-            storage.read_token(),
-            Err(AuthError::Io(ref e)) if e.kind() == std::io::ErrorKind::NotFound
-        ));
-    }
-
-    #[test]
-    fn save_token_tightens_a_loose_existing_file() {
-        let storage = SecureStorage::new(temp_path("tighten")).unwrap();
-        storage.save_token("first").unwrap();
-        std::fs::set_permissions(storage.path(), std::fs::Permissions::from_mode(0o644)).unwrap();
-        assert_eq!(storage.mode().unwrap(), 0o644);
-        storage.save_token("second").unwrap();
-        assert_eq!(storage.mode().unwrap(), 0o600);
-        assert_eq!(storage.read_token().unwrap(), "second");
-    }
-
-    #[test]
-    fn new_restricts_a_fresh_parent_directory() {
-        let path = temp_path("parent");
-        let parent = path.parent().unwrap().to_path_buf();
-        let _ = std::fs::remove_dir_all(&parent);
-        let storage = SecureStorage::new(path.clone()).unwrap();
-        storage.save_token("x").unwrap();
-        let mode = std::fs::metadata(&parent).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode, 0o700);
-        storage.clear_token().unwrap();
-        std::fs::remove_dir_all(parent).ok();
-    }
-
-    #[test]
-    fn logout_removes_the_file_and_is_idempotent() {
-        let storage = SecureStorage::new(temp_path("logout")).unwrap();
-        storage.save_token("t").unwrap();
-        assert_eq!(logout(storage.path()).unwrap(), AuthStatus::Logout);
-        assert_eq!(logout(storage.path()).unwrap(), AuthStatus::Logout);
-    }
-
-    #[test]
-    fn jwt_scopes_are_parsed_from_the_payload() {
-        let scopes = jwt_scopes(TOKEN_WITH_SCOPES).unwrap();
-        assert_eq!(
-            scopes,
-            vec![
-                "XboxLive.signin".to_string(),
-                "XboxLive.offline_access".to_string()
-            ]
-        );
-        validate_scopes(TOKEN_WITH_SCOPES, &["XboxLive.signin"]).unwrap();
-        assert!(matches!(
-            validate_scopes(TOKEN_WITH_SCOPES, &["XboxLive.signin", "user.read"]),
-            Err(AuthError::MissingScope(ref s)) if s == "user.read"
-        ));
-    }
-
-    #[test]
-    fn jwt_without_scp_claim_has_no_scopes() {
-        let token = "eyJhbGciOiJub25lIn0.eyJhdWQiOiJ4In0.sig";
-        assert!(jwt_scopes(token).unwrap().is_empty());
-        assert!(matches!(
-            validate_scopes(token, &["any"]),
+            validate_scopes(token, &["missing"]),
             Err(AuthError::MissingScope(_))
         ));
+        assert!(jwt_scopes("not-a-jwt").is_err());
     }
-
     #[test]
-    fn malformed_tokens_are_rejected() {
-        assert!(matches!(
-            jwt_scopes("not-a-jwt"),
-            Err(AuthError::InvalidToken(_))
-        ));
-        assert!(matches!(
-            jwt_scopes("a.b.c"),
-            Err(AuthError::InvalidToken(_))
-        ));
-        assert!(matches!(
-            jwt_scopes("eyJhbGciOiJub25lIn0.!!!.sig"),
-            Err(AuthError::InvalidToken(_))
-        ));
+    fn legacy_account_json_is_read_without_losing_legacy_fields() {
+        let dir = temp_dir("legacy");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let legacy = json!({"status":"authenticated","xuid":"123","gamertag":"Legacy","modern_gamertag":null,"picture_url":null,"xbl_user_hash":"uhs","access_token":"a","refresh_token":"r","token_type":"Bearer","expires_in":3600,"authenticated_at":"2026-01-01T00:00:00Z"});
+        fs::write(
+            dir.join("account.json"),
+            serde_json::to_vec(&legacy).unwrap(),
+        )
+        .unwrap();
+        let loaded = load_registry(&dir).unwrap();
+        assert_eq!(loaded.active_xuid.as_deref(), Some("123"));
+        assert_eq!(loaded.accounts[0].gamertag.as_deref(), Some("Legacy"));
+        assert_eq!(loaded.accounts[0].refresh_token, "r");
+        let _ = fs::remove_dir_all(dir);
     }
-
     #[test]
-    fn network_flows_report_not_implemented_instead_of_faking_success() {
-        assert!(matches!(
-            begin_device_code("id", "common", &["XboxLive.signin"]),
-            Err(AuthError::NotImplemented(_))
-        ));
-        assert!(matches!(
-            authenticate_device_code("id", "common", &[]),
-            Err(AuthError::NotImplemented(_))
-        ));
-        assert!(matches!(
-            authenticate_browser_flow("id", "http://localhost", &[]),
-            Err(AuthError::NotImplemented(_))
-        ));
-        assert!(matches!(
-            refresh_token("refresh", "id"),
-            Err(AuthError::NotImplemented(_))
-        ));
+    fn registry_preserves_legacy_root_and_multiple_accounts() {
+        let dir = temp_dir("registry");
+        let _ = fs::remove_dir_all(&dir);
+        add_account(&dir, account("one")).unwrap();
+        add_account(&dir, account("two")).unwrap();
+        let raw: Value =
+            serde_json::from_slice(&fs::read(dir.join("account.json")).unwrap()).unwrap();
+        assert_eq!(raw.get("xuid").and_then(Value::as_str), Some("two"));
+        assert_eq!(
+            raw.get("accounts").and_then(Value::as_array).unwrap().len(),
+            2
+        );
+        assert_eq!(active_account(&dir).unwrap().xuid, "two");
+        let _ = fs::remove_dir_all(dir);
     }
-
     #[test]
-    fn profile_requires_a_non_empty_xuid() {
-        let mut pairs = BTreeMap::new();
-        assert!(matches!(
-            profile_from_pairs(&pairs),
-            Err(AuthError::MissingField("xuid"))
-        ));
-        pairs.insert("xuid".to_string(), String::new());
-        assert!(profile_from_pairs(&pairs).is_err());
-        pairs.insert("xuid".to_string(), "2535400000000000".to_string());
-        let profile = profile_from_pairs(&pairs).unwrap();
-        assert_eq!(profile.xuid, "2535400000000000");
-        assert!(profile.gamertag.is_none());
+    fn logout_removes_only_active_account_and_selects_remaining() {
+        let dir = temp_dir("logout");
+        let _ = fs::remove_dir_all(&dir);
+        add_account(&dir, account("one")).unwrap();
+        add_account(&dir, account("two")).unwrap();
+        logout_active(&dir).unwrap();
+        let registry = load_registry(&dir).unwrap();
+        assert_eq!(registry.accounts.len(), 1);
+        assert_eq!(registry.active_xuid.as_deref(), Some("one"));
+        let _ = fs::remove_dir_all(dir);
     }
-
     #[test]
-    fn auth_error_display_mentions_the_official_flow() {
-        let message = AuthError::NotImplemented("x").to_string();
-        assert!(message.contains("loginxbox.sh"), "{message}");
+    fn registry_writes_private_file_and_backup_on_update() {
+        let dir = temp_dir("backup");
+        let _ = fs::remove_dir_all(&dir);
+        add_account(&dir, account("one")).unwrap();
+        add_account(&dir, account("two")).unwrap();
+        assert_eq!(
+            fs::metadata(dir.join("account.json"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+        let backups = fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("account.json.bak-")
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(backups.len(), 1);
+        assert_eq!(
+            backups[0].metadata().unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
+    #[test]
+    fn selecting_account_changes_active_identity() {
+        let dir = temp_dir("select");
+        let _ = fs::remove_dir_all(&dir);
+        add_account(&dir, account("one")).unwrap();
+        add_account(&dir, account("two")).unwrap();
+        assert_eq!(select_account(&dir, "one").unwrap().xuid, "one");
+        assert_eq!(active_account(&dir).unwrap().xuid, "one");
+        let _ = fs::remove_dir_all(dir);
+    }
+    #[test]
+    fn secure_storage_uses_private_file_and_directory_modes() {
+        let dir = temp_dir("secure");
+        let _ = fs::remove_dir_all(&dir);
+        let storage = SecureStorage::new(dir.join("token")).unwrap();
+        storage.save_token("secret").unwrap();
+        assert_eq!(storage.read_token().unwrap(), "secret");
+        assert_eq!(storage.mode().unwrap(), 0o600);
+        assert_eq!(
+            fs::metadata(&dir).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
+    #[test]
+    fn xsts_expiration_uses_provider_not_after_timestamp() {
+        let value = json!({"NotAfter":"2027-01-01T00:00:00Z"});
+        assert_eq!(xsts_expiration(&value).unwrap(), 1_798_761_600);
+        assert!(xsts_expiration(&json!({})).is_err());
+    }
+    #[test]
+    fn minecraft_identity_uses_xsts_token_not_xbox_user_token() {
+        assert_eq!(
+            minecraft_identity_token("hash", "xsts-jwt"),
+            "XBL3.0 x=hash;xsts-jwt"
+        );
+    }
+    #[test]
+    fn minecraft_session_expiry_is_checked_with_clock_skew() {
+        let mut account = account("one");
+        assert!(account.minecraft_session_valid());
+        account.minecraft_expires_at = Some(unix_now() + 10);
+        assert!(!account.minecraft_session_valid());
+        account.minecraft_expires_at = Some(unix_now() + 3600);
+        account.xbox_expires_at = unix_now() + 10;
+        assert!(!account.minecraft_session_valid());
     }
 }

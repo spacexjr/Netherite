@@ -135,52 +135,54 @@ pub extern "win64" fn strncpy(destination: *mut u8, source: *const u8, count: us
     destination
 }
 
-/// `errno_t strncpy_s(char *destination, rsize_t destination_size, const char *source, rsize_t count)`
+/// `errno_t strncpy_s(char *destination, rsize_t destination_size,
+///                    const char *source, rsize_t count)`
 pub extern "win64" fn strncpy_s(
     destination: *mut u8,
     destination_size: usize,
     source: *const u8,
     count: usize,
 ) -> i32 {
-    eprintln!("[dbg] strncpy_s called: dest_size={}, count={}, first_src_byte={}", destination_size, count, unsafe { *source });
     if destination.is_null() || destination_size == 0 {
         return 22; // EINVAL
     }
+
+    // The destination must be empty on constraint violations.
     unsafe { *destination = 0 };
-    eprintln!("[dbg] after init: dest[0]={}", unsafe { *destination });
+
     if source.is_null() {
-        return 22;
+        return 22; // EINVAL
     }
-    eprintln!("[dbg] src not null");
+
     if count == 0 {
         return 0;
     }
-    eprintln!("[dbg] count != 0");
-    // We can write at most `destination_size - 1` characters plus a NUL terminator.
+
     let capacity = destination_size - 1;
-    eprintln!("[dbg] capacity={}", capacity);
-    if capacity == 0 {
-        return 0;
+
+    // Check the complete requested source length before copying.
+    let mut source_length = 0;
+    while source_length < count {
+        let byte = unsafe { *source.add(source_length) };
+        if byte == 0 {
+            break;
+        }
+        source_length += 1;
     }
-    let to_copy = count.min(capacity);
-    let mut index = 0;
-    while index < to_copy {
-        // SAFETY: `index < to_copy <= capacity <= destination_size - 1`,
-        // and the caller must ensure `source` points to readable memory
-        // of at least `to_copy` bytes.
+
+    if source_length > capacity {
+        return 34; // ERANGE
+    }
+
+    // Copy only after confirming that the destination can hold the string.
+    for index in 0..source_length {
         let byte = unsafe { *source.add(index) };
         unsafe { *destination.add(index) = byte };
-        index += 1;
     }
-    // NUL-terminate the destination at the position we stopped.
-    unsafe { *destination.add(index) = 0 };
-    // If we copied fewer than `count` bytes, the destination buffer was too small
-    // to hold the full source string; return ERANGE per the Secure CRT spec.
-    if index < count {
-        return 34 // ERANGE
-    } else {
-        return 0
-    }
+
+    unsafe { *destination.add(source_length) = 0 };
+
+    0
 }
 
 /// `char *strcat(char *destination, const char *source)`
