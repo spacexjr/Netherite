@@ -79,26 +79,55 @@ implementação ainda não existe).
   relocações para a base real, patcha a IAT e aplica `mprotect` por seção
   (headers `r--`, `.text` `r-x`, `.data` `rw-` etc.).
 - `netherite-run`: mapeia `Minecraft.Windows.exe`, imprime base/entry point,
-  tabela de proteções e imports agrupados por DLL; **para antes do entry
-  point** e não finge executar.
-- `stubs`: um stub x86-64 por import (1012), com log
+  tabela de proteções e imports agrupados por DLL.
+- `netherite-run --enter`: instala um reporter de `SIGSEGV`/`SIGILL`/`SIGBUS`
+  (RIP/RSP/fault), instala TEB/PEB e TLS, e chama o entry point; no primeiro
+  import sem implementação o stub imprime o símbolo e aborta.
+- `stubs`: um stub x86-64 por import não implementado (986), com log
   `UNIMPLEMENTED import <lib>!<sym>` e `SIGABRT` na primeira chamada; nunca
   devolve sucesso falso. Teste de abort em processo filho.
-- Testes: imagem sintética (relocação, IAT, proteções), stubs (patch + abort)
-  e, com `--ignored`, o EXE real (1012 imports, base `0x140000000`, entry
-  `0x14eea6340`).
+- Testes: imagem sintética (relocação, IAT, proteções, `call_entry`), stubs
+  (patch + abort) e, com `--ignored`, o EXE real (1012 imports, base
+  `0x140000000`, entry `0x14eea6340`).
 
 **Não existe**
 
-- Transferência para o entry point utilizável: `MappedImage::jump_to_entry`
-  existe, mas o processo ainda não tem TEB/PEB, kernel32/CRT/GDK nem
-  callbacks TLS executados. Chamá-lo agora falha na primeira dependência
-  Windows — por isso o runner não chama.
-- Camada de imports (Win32/api-sets/CRT) **implementada**: os 1012 slots
-  apontam para stubs de falha explícita (`ImportStubs`), nunca para um
-  endereço falso. Falta a implementação real de cada símbolo.
+- Import real para a maioria dos 1012 símbolos: 26 têm implementação,
+  986 continuam em stub de falha explícita.
+- `LoadLibraryA/W` e o carregamento das 88 DLLs.
 - Semântica correta de delay-load: a flag é registrada no stub, mas o IAT é
   patcheado direto (o thunk de delay-load ainda não existe).
+
+---
+
+## 1.2 `win32-runtime` (camada Win32 real)
+
+**Existe** (26 imports do alvo, com teste)
+
+- **TEB/PEB** (`teb`): `gs` base via `arch_prctl(ARCH_SET_GS)`, `Self`,
+  `StackBase`/`StackLimit` do pthread atual, `ClientId`,
+  `ThreadLocalStoragePointer`, `PEB.ImageBaseAddress`.
+- **TLS estática** (`tls`): copia o template da `.tls` (11.600 bytes neste
+  alvo), instala o slot 0 em `TEB+0x58`, grava `_tls_index` e executa os
+  callbacks com `DLL_PROCESS_ATTACH`.
+- **Tempo/processo**: `GetSystemTimeAsFileTime`, `GetCurrentThreadId`,
+  `GetCurrentProcessId`, `QueryPerformanceCounter/Frequency`,
+  `GetTickCount(64)`, `Sleep`, `IsDebuggerPresent`,
+  `IsProcessorFeaturePresent`.
+- **CRT**: `_initterm(_e)`, `_set_app_type`, `_set_fmode`, `__p__commode`,
+  `_crt_atexit`, `_configure_wide_argv`, `_configthreadlocale`,
+  `_initialize_wide/narrow_environment`.
+- **Win32**: `InitializeSListHead`, `GetEnvironmentVariableA/W`,
+  `FlsAlloc/Free/GetValue/SetValue`, `GetSystemInfo`/`GetNativeSystemInfo`.
+- ABI: todas as funções exportadas usam `extern "win64"`.
+
+**Não existe**
+
+- Heap (`HeapAlloc`, `malloc`), arquivos/stdio, threads, sincronização,
+  erros por thread, `LoadLibrary`/`GetProcAddress`.
+- Locale real, C++ ABI (`MSVCP140`/`VCRUNTIME140`), SEH/unwind.
+- `GetLastError`/`SetLastError` por thread (as funções que falhariam por
+  último erro ainda não existem).
 
 ---
 

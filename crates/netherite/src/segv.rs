@@ -1,0 +1,86 @@
+//! Minimal crash reporter for the experimental entry-point run.
+//!
+//! When the mapped PE faults, the default Linux behavior is a bare `SIGSEGV`
+//! with no location. `netherite-run --enter` installs this handler so the
+//! faulting instruction pointer, stack pointer and fault address are printed,
+//! which tells us whether the next frontier is a `gs:[...]` access, a null
+//! function pointer, etc.
+//!
+//! It only reports and aborts: it never pretends the fault was handled.
+//! The `ucontext_t` offsets are the x86_64 glibc layout (`REG_RIP = 16`,
+//! `REG_RSP = 15`, `REG_CR2 = 22` inside `gregs`, which starts at byte 40).
+//!
+//! provenance: reimplemented — evidence: Linux `sigaction(2)`,
+//! `/usr/include/x86_64-linux-gnu/sys/ucontext.h`.
+
+use std::ffi::c_void;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+const SIGILL: i32 = 4;
+const SIGBUS: i32 = 7;
+const SIGSEGV: i32 = 11;
+const SA_SIGINFO: i32 = 4;
+
+/// `ucontext_t.uc_mcontext.gregs` starts after
+/// `uc_flags (8) + uc_link (8) + uc_stack (24)`.
+const GREGS_OFFSET: usize = 40;
+const REG_RBP: usize = 10;
+const REG_RSP: usize = 15;
+const REG_RIP: usize = 16;
+const REG_CR2: usize = 22;
+
+static IMAGE_BASE: AtomicU64 = AtomicU64::new(0);
+
+/// glibc `struct sigaction` (handler, 128-byte mask, flags, restorer).
+#[repr(C)]
+struct SigAction {
+    handler: usize,
+    mask: [u64; 16],
+    flags: i32,
+    _pad: i32,
+    restorer: usize,
+}
+
+extern "C" {
+    fn sigaction(signal: i32, action: *const SigAction, old: *mut SigAction) -> i32;
+}
+
+fn reg(ucontext: *const u8, index: usize) -> u64 {
+    // SAFETY: the kernel passes a valid ucontext_t; these offsets are within
+    // its gregs array for x86_64 glibc.
+    unsafe { *(ucontext.add(GREGS_OFFSET + index * 8) as *const u64) }
+}
+
+extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
+    let ucontext = ucontext as *const u8;
+    let rip = reg(ucontext, REG_RIP);
+    let rsp = reg(ucontext, REG_RSP);
+    let rbp = reg(ucontext, REG_RBP);
+    let fault = reg(ucontext, REG_CR2);
+    let base = IMAGE_BASE.load(Ordering::Relaxed);
+    let rva = rip.wrapping_sub(base);
+    eprintln!(
+        "[netherite] signal {signal}: rip=0x{rip:x} (image+0x{rva:x}) \
+         rsp=0x{rsp:x} rbp=0x{rbp:x} fault=0x{fault:x}"
+    );
+    eprintln!("[netherite] no signal handler is faked; aborting");
+    std::process::abort();
+}
+
+/// Install the reporter and record the image base for RVA reporting.
+pub fn install(image_base: u64) {
+    IMAGE_BASE.store(image_base, Ordering::Relaxed);
+    let action = SigAction {
+        handler: report as extern "C" fn(i32, *mut c_void, *mut c_void) as usize,
+        mask: [0; 16],
+        flags: SA_SIGINFO,
+        _pad: 0,
+        restorer: 0,
+    };
+    for signal in [SIGILL, SIGBUS, SIGSEGV] {
+        // SAFETY: `action` matches the glibc ABI for `sigaction`.
+        unsafe {
+            sigaction(signal, &action, std::ptr::null_mut());
+        }
+    }
+}

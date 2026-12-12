@@ -26,6 +26,7 @@ dependencies = [
  "gdk-runtime",
  "pe-analyzer",
  "pe-loader",
+ "win32-runtime",
 ]
 
 [[package]]
@@ -42,6 +43,13 @@ dependencies = [
 [[package]]
 name = "task-queue"
 version = "0.1.0"
+
+[[package]]
+name = "win32-runtime"
+version = "0.1.0"
+dependencies = [
+ "pe-analyzer",
+]
 
 [[package]]
 name = "xbox-auth"

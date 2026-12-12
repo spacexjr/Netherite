@@ -1,0 +1,11 @@
+[package]
+name = "win32-runtime"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Real Win32/kernel32 implementations for the Netherite PE runtime"
+
+[dependencies]
+pe-analyzer = { workspace = true }

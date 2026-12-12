@@ -25,28 +25,41 @@ mas depois · **RISCO** = precisa de investigação antes de estimar.
   (`pe-loader`), validado no EXE real.
 - `netherite-run`: mapeia o alvo em `0x140000000`, entry point
   `0x14eea6340`, 8 seções protegidas.
-- **Entry point executa até a primeira chamada Win32** (opt-in `--enter`):
-  `GetSystemTimeAsFileTime` é chamado e o stub aborta com o símbolo — ver
+- **Entry point, TEB/PEB e TLS do PE executam** (opt-in `--enter`): o CRT
+  inicializa o security cookie, instala o startup lock, roda `_initterm_e`/
+  `_initterm`, configura app type/argv/environment e chega aos callbacks TLS
+  (`0x14e94b890`, `0x14e943700`) — ver
   [`analysis/reports/entry-execution.md`](analysis/reports/entry-execution.md).
-- Stubs explícitos para os **1012 imports**: cada slot aponta para um stub que
-  imprime `UNIMPLEMENTED import <lib>!<sym>` e aborta, sem devolver sucesso
-  falso.
+- **26 imports com implementação real** (`win32-runtime`), incluindo
+  `GetSystemTimeAsFileTime`, `GetCurrentThreadId`,
+  `QueryPerformanceCounter`, `_initterm_e`, `_initterm`, `_set_app_type`,
+  `_configure_wide_argv`, `FlsAlloc`/`FlsGetValue`/`FlsSetValue`,
+  `GetSystemInfo` e `GetEnvironmentVariableA/W`. Nenhum devolve sucesso falso.
+- **TEB/PEB reais** com `gs` base via `arch_prctl`, `StackBase`/`StackLimit`
+  do pthread atual e `PEB.ImageBaseAddress`.
+- **TLS estática**: bloco de 11.600 bytes copiado da `.tls`, ponteiro em
+  `TEB+0x58`, `_tls_index` gravado e os 2 callbacks executados com
+  `DLL_PROCESS_ATTACH`.
+- Stubs explícitos para os **986 imports restantes**: cada slot aponta para um
+  stub que imprime `UNIMPLEMENTED import <lib>!<sym>` e aborta.
 - Catálogo de 14 interfaces / 82 thunks / ABI por slot (`gdk-runtime`).
 - `saves.json`, `loginxbox.sh` oficial, CLI `netherite` (doctor/analyze/
   report/saves/build/test).
-- 64 testes passando, 4 ignorados (exigem o alvo ou são filhos de propósito).
+- 90 testes passando, 4 ignorados (exigem o alvo ou são filhos de propósito).
 
 **Não funciona**
 
-- O jogo não roda: só o entry do CRT executou até a primeira dependência.
-- **0 dos 1012 imports têm implementação real**; todos apontam para stubs de
+- O jogo não roda: o entry e os callbacks TLS executam, mas param no primeiro
+  import sem implementação (hoje `LoadLibraryA`).
+- **26 dos 1012 imports têm implementação real**; os outros 986 são stubs de
   falha explícita.
+- `LoadLibraryA/W` e o carregamento das 88 DLLs ainda não existem.
 - Nenhuma vtable de interface existe; `QueryApiImpl` responde
   `REGDB_E_CLASSNOTREG`.
 - Não há janela, frame, áudio, entrada, login dentro do jogo nem ELF final.
 
-O caminho crítico atual é: **implementar os primeiros imports → TEB/PEB/TLS
-quando o código exigir → callbacks TLS → boot**.
+O caminho crítico atual é: **loader de DLLs (`LoadLibraryA`) → imports que os
+callbacks TLS pedem → inicialização GDK → boot**.
 
 ---
 
@@ -54,22 +67,22 @@ quando o código exigir → callbacks TLS → boot**.
 
 | # | Lacuna | Por que bloqueia | Estado/evidência |
 |---|---|---|---|
-| 1 | **TEB/PEB e base do `gs`** | O código Windows lê `gs:[0x30]` (TEB) e `gs:[0x60]` (PEB) logo no início; sem isso o primeiro acesso segfaulta. | Não existe. `MappedImage::jump_to_entry` está exportado mas não é chamado. |
-| 2 | **TLS do PE** | `.tls` tem 2 callbacks (`base+0xe94b890`, `base+0xe943700`) e slots que `FlsAlloc`/`FlsSetValue` usam. | `pe-loader` expõe `tls_callbacks`, mas nada inicializa a TLS nem executa callbacks. |
-| 3 | **Camada de imports** | São 1012 símbolos em 88 DLLs. Sem resolução, a primeira chamada indireta cai em endereço inválido. | **Parcial**: `ImportStubs` gera um stub por import (log + `SIGABRT`); teste em processo filho valida a mensagem. Falta a implementação real de cada símbolo. |
-| 4 | **Win32 núcleo** | Memória, arquivos, threads, sincronização, heaps, erros, bibliotecas e registro são pré-requisito de qualquer boot. | Nenhum crate implementa Win32/api-sets hoje. 183 imports em 50 bibliotecas (`api-ms-win-core-*`, KERNEL32, OLEAUT32, WTSAPI32). |
-| 5 | **CRT / C++ runtime** | 416 imports: `MSVCP140` (174, C++ ABI), `VCRUNTIME140*` (25), `api-ms-win-crt-*` (199), `MallocRedirect` (18). Não dá para linkar `libstdc++` direto. | Nada implementado. É o maior risco escondido do port. |
+| 1 | **TEB/PEB e base do `gs`** | O código Windows lê `gs:[0x30]` (TEB) e `gs:[0x60]` (PEB) logo no início; sem isso o primeiro acesso segfaulta. | **Feito**: `win32-runtime::teb` aloca TEB/PEB, preenche `Self`, `StackBase/Limit`, `ClientId`, `PEB.ImageBaseAddress` e instala via `arch_prctl(ARCH_SET_GS)`. |
+| 2 | **TLS do PE** | `.tls` tem 2 callbacks (`base+0xe94b890`, `base+0xe943700`) e slots que `FlsAlloc`/`FlsSetValue` usam. | **Feito**: 11.600 bytes de template copiados, `TEB+0x58` aponta para o slot 0, `_tls_index` gravado e os 2 callbacks rodam com `DLL_PROCESS_ATTACH`. |
+| 3 | **Camada de imports** | São 1012 símbolos em 88 DLLs. Sem resolução, a primeira chamada indireta cai em endereço inválido. | **Parcial**: 26 implementações reais em `win32-runtime`; os 986 restantes são stubs que logam o símbolo e abortam. |
+| 4 | **Win32 núcleo** | Memória, arquivos, threads, sincronização, heaps, erros, bibliotecas e registro são pré-requisito de qualquer boot. | **Iniciado**: tempo, processo/thread, ambiente, FLS, `SYSTEM_INFO`, `InitializeSListHead`. Faltam heap, arquivos, `LoadLibrary`, erros e sincronização. |
+| 5 | **CRT / C++ runtime** | 416 imports: `MSVCP140` (174, C++ ABI), `VCRUNTIME140*` (25), `api-ms-win-crt-*` (199), `MallocRedirect` (18). Não dá para linkar `libstdc++` direto. | **Iniciado**: `_initterm(_e)`, `_set_app_type`, `_set_fmode`, `_configure_wide_argv`, environment, atexit. Faltam locale, stdio, malloc e todo o C++ ABI. |
 | 6 | **Exceções/unwind** | O alvo usa `.pdata`, `__C_specific_handler`, `__CxxFrameHandler3`/`4` e `RaiseException`; sem unwind, qualquer exceção C++ aborta. | Nenhum suporte a SEH/unwind. |
 | 7 | **Shim GDK** | `QueryApiImpl` existe, mas faltam 5 dos 6 exports e todas as vtables. `XGameRuntimeInitialize` é chamado no sign-in. | Ver §4. |
-| 8 | **Tracer de chamadas** | Para implementar só o que o boot usa, é preciso logar cada import chamado e cada IID consultado, em ordem. | Não existe. |
+| 8 | **Loader de DLLs** | `LoadLibraryA` é a primeira coisa que os callbacks TLS pedem; 88 DLLs precisam ser mapeadas, relocadas e resolvidas em ordem. | Não existe. Próximo bloqueio real. |
 
 **Critério para fechar o Marco A:** um processo Linux executa
 `base+0xeea6340`, os callbacks TLS rodam e as primeiras chamadas Win32
 aparecem em log, com falha explícita onde ainda não há implementação.
 
-> Estado: os stubs de import já existem e falham explicitamente quando
-> chamados (teste real em processo filho). O que falta para o critério é o
-> TEB/PEB/TLS e a transferência de controle para o entry point.
+> Estado: **Marco A atingido**. Entry, TEB/PEB, TLS e callbacks executam; 26
+> imports têm comportamento real e o próximo símbolo sem implementação
+> (`LoadLibraryA`) aborta explicitamente.
 
 ---
 
@@ -143,11 +156,11 @@ Tabela completa das 88 bibliotecas no [Apêndice A](#apêndice-a--imports-por-dl
 | `audio` (FMOD → PipeWire/PulseAudio/ALSA) | não existe | som; 62 imports C++ |
 | `input` (teclado/mouse/gamepad) | não existe | jogabilidade |
 | `elf-builder` (link final, `rpath`, `.so`) | não existe | `dist/netherite` |
-| Camada Win32/api-set | não existe (nenhum crate é dono) | entry point e todo o boot |
+| Camada Win32/api-set | **iniciada** em `win32-runtime` (ADR 0006): 26 imports reais | boot completo |
+| `win32-runtime` (TEB/PEB, TLS, Win32 real) | TEB/PEB + TLS + tempo/processo/ambiente/FLS/`SYSTEM_INFO` | `LoadLibrary`, heap, arquivos, threads |
 
-> O ADR 0003 fixa o carregamento in-process; não há decisão registrada ainda
-> sobre qual crate hospeda a camada Win32. Isso precisa de ADR antes do
-> primeiro import implementado.
+> O ADR 0006 registra `win32-runtime` como dono da camada Win32; o
+> `pe-loader` continua só mapeando/relocando/protegendo/patcheando.
 
 ---
 

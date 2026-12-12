@@ -9,6 +9,7 @@ members = [
     "crates/api-database",
     "crates/task-queue",
     "crates/xbox-auth",
+    "crates/win32-runtime",
 ]
 
 [workspace.package]
@@ -22,6 +23,7 @@ authors = ["Netherite contributors"]
 pe-analyzer = { path = "crates/pe-analyzer" }
 pe-loader = { path = "crates/pe-loader" }
 dependency-analyzer = { path = "crates/dependency-analyzer" }
+win32-runtime = { path = "crates/win32-runtime" }
 
 [profile.release]
 lto = "thin"

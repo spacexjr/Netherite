@@ -129,6 +129,17 @@ impl ImportedFunction {
     }
 }
 
+/// Decoded `IMAGE_TLS_DIRECTORY` (addresses are preferred-base VAs).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TlsDirectory {
+    pub start_address_of_raw_data: u64,
+    pub end_address_of_raw_data: u64,
+    pub address_of_index: u64,
+    pub address_of_callbacks: u64,
+    pub size_of_zero_fill: u32,
+    pub characteristics: u32,
+}
+
 #[derive(Debug, Clone)]
 pub struct ImportLibrary {
     pub name: String,
@@ -180,6 +191,8 @@ pub struct PeInfo {
     pub exports: Vec<ExportSymbol>,
     pub export_name: Option<String>,
     pub tls_present: bool,
+    /// Raw TLS directory when the image has one.
+    pub tls: Option<TlsDirectory>,
     /// Function boundaries from the x64 exception directory (`.pdata`).
     /// These are authoritative unwind records, not heuristic code discovery.
     pub exception_functions: Vec<FunctionRange>,
@@ -472,14 +485,44 @@ pub fn parse_bytes(path: PathBuf, bytes: &[u8]) -> Result<PeInfo> {
     exception_functions.shrink_to_fit();
 
     // TLS callbacks: pointer array in the TLS directory's AddressOfCallBacks.
+    let mut tls = None;
     let mut tls_callbacks = Vec::new();
     if let Some((rva, _)) = dir(9) {
         if let Some(off) = rva_to_offset(rva) {
-            let callbacks_va = if is_64 {
+            let address_of_callbacks = if is_64 {
                 u64_at(bytes, off + 24, "TLS.AddressOfCallBacks")?
             } else {
                 u32_at(bytes, off + 12, "TLS.AddressOfCallBacks")? as u64
             };
+            tls = Some(TlsDirectory {
+                start_address_of_raw_data: if is_64 {
+                    u64_at(bytes, off, "TLS.StartAddressOfRawData")?
+                } else {
+                    u32_at(bytes, off, "TLS.StartAddressOfRawData")? as u64
+                },
+                end_address_of_raw_data: if is_64 {
+                    u64_at(bytes, off + 8, "TLS.EndAddressOfRawData")?
+                } else {
+                    u32_at(bytes, off + 4, "TLS.EndAddressOfRawData")? as u64
+                },
+                address_of_index: if is_64 {
+                    u64_at(bytes, off + 16, "TLS.AddressOfIndex")?
+                } else {
+                    u32_at(bytes, off + 8, "TLS.AddressOfIndex")? as u64
+                },
+                address_of_callbacks,
+                size_of_zero_fill: if is_64 {
+                    u32_at(bytes, off + 32, "TLS.SizeOfZeroFill")?
+                } else {
+                    u32_at(bytes, off + 16, "TLS.SizeOfZeroFill")?
+                },
+                characteristics: if is_64 {
+                    u32_at(bytes, off + 36, "TLS.Characteristics")?
+                } else {
+                    u32_at(bytes, off + 20, "TLS.Characteristics")?
+                },
+            });
+            let callbacks_va = address_of_callbacks;
             let va_to_rva = |va: u64| -> Option<u32> {
                 va.checked_sub(image_base)
                     .and_then(|r| u32::try_from(r).ok())
@@ -569,6 +612,7 @@ pub fn parse_bytes(path: PathBuf, bytes: &[u8]) -> Result<PeInfo> {
         exports,
         export_name,
         tls_present,
+        tls,
         exception_functions,
         tls_callbacks,
         relocation_count,

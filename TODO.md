@@ -237,13 +237,15 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 | GDK estático confirmado (loader shim, não DLL) | ✅ Concluído |
 | 13 IIDs + 82 thunks → slots de vtable | ✅ Concluído |
 | `crates/pe-loader` — image builder em memória + `exec::MappedImage` (mmap/relocação/IAT/proteções) | ✅ Concluído (9 testes, 3 ignored) |
-| `netherite-run` — mapeia o PE e para no entry point, relata imports | ✅ Concluído (1012 stubs; execução pendente) |
+| `netherite-run` — mapeia o PE e para no entry point, relata imports | ✅ Concluído (1012 stubs; `--enter`) |
 | `pe-loader::stubs` — falha explícita por import (log + abort) | ✅ Concluído (teste de abort em filho) |
+| `win32-runtime` — TEB/PEB + `gs` base + TLS estática + 26 imports reais | ✅ Concluído (26 testes) |
+| Entry point + TLS callbacks executam até `LoadLibraryA` | ✅ Concluído (`analysis/reports/entry-execution.md`) |
 | `crates/gdk-runtime` — IIDs + `QueryApiImpl` com ABI recuperada + `SLOT_ABI`/`KNOWN_METHODS`/`CANDIDATE_METHODS` do API set XUser | ✅ Concluído (12 testes; nenhuma vtable) |
 | `crates/netherite` — CLI completa | ✅ Concluída |
-| `docs/adr/0002-0005` | ✅ Todas publicadas |
+| `docs/adr/0002-0006` | ✅ Todas publicadas |
 | `saves.json` em `GAME_DIR/` com `--init`/`--create` | ✅ Concluído |
-| `cargo test --workspace`: 63 testes passando (4 ignored) | ✅ |
+| `cargo test --workspace`: 90 testes passando (4 ignored) | ✅ |
 | `cargo build --workspace`: sem erros | ✅ |
 | `cargo fmt --check` e `cargo clippy -D warnings` | ✅ Limpos |
 | `crates/api-database` — catálogo de APIs + `netherite report` | ✅ Concluído (8 testes) |

@@ -13,6 +13,9 @@ use pe_loader::{ImportStubs, MappedImage};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use win32_runtime::NativeImports;
+
+mod segv;
 
 const GAME_MARKER: &str = "Minecraft.Windows.exe";
 const GAME_DIR_ENV: &str = "NETHERITE_GAME_DIR";
@@ -85,10 +88,24 @@ fn main() {
         }
     };
 
+    let native = NativeImports::new();
+    let mut implemented = 0usize;
+    let mut trapped = 0usize;
     let mapped = match MappedImage::map(&info, &file, |library, function| {
-        stubs
+        // A real implementation wins over the explicit-failure stub.
+        if let Some(symbol) = function.name.as_deref() {
+            if let Some(address) = native.resolve(library, symbol) {
+                implemented += 1;
+                return Some(address);
+            }
+        }
+        let stub = stubs
             .as_ref()
-            .and_then(|stubs| stubs.resolve(library, function))
+            .and_then(|stubs| stubs.resolve(library, function));
+        if stub.is_some() {
+            trapped += 1;
+        }
+        stub
     }) {
         Ok(mapped) => mapped,
         Err(e) => {
@@ -132,12 +149,17 @@ fn main() {
     );
     if let Some(stubs) = &stubs {
         println!(
-            "trap stubs: {} (implemented: 0, delay-load: {})",
-            stubs.len(),
+            "trap stubs: {} (implemented: {}, delay-load: {})",
+            trapped,
+            implemented,
             stubs.delay_load_count()
         );
+        if implemented > 0 {
+            let names: Vec<&str> = native.symbols().collect();
+            println!("real implementations: {}", names.join(", "));
+        }
         println!(
-            "every patched slot points to a stub that prints \
+            "every remaining patched slot points to a stub that prints \
              `UNIMPLEMENTED import <library>!<symbol>` and aborts on the first call"
         );
     }
@@ -188,6 +210,62 @@ fn main() {
             mapped.entry_point()
         );
         let _ = std::io::stdout().flush();
+        win32_runtime::argv::set_command_line(&exe.to_string_lossy());
+        segv::install(mapped.base());
+        match win32_runtime::teb::install(mapped.base()) {
+            Ok(teb) => println!("TEB installed at 0x{teb:x} (gs base)"),
+            Err(e) => {
+                eprintln!("cannot install TEB/PEB: {e}");
+                std::process::exit(1);
+            }
+        }
+        if let Some(tls) = &info.tls {
+            let preferred = info.image_base;
+            let rva_of = |va: u64| {
+                va.checked_sub(preferred)
+                    .and_then(|rva| u32::try_from(rva).ok())
+            };
+            let initial = match (
+                rva_of(tls.start_address_of_raw_data),
+                rva_of(tls.end_address_of_raw_data),
+            ) {
+                (Some(start), Some(end)) if end >= start => {
+                    match mapped.read_bytes(start, (end - start) as usize) {
+                        Some(bytes) => bytes.to_vec(),
+                        None => {
+                            eprintln!("TLS template range is outside the mapped image");
+                            std::process::exit(1);
+                        }
+                    }
+                }
+                _ => Vec::new(),
+            };
+            let index_address =
+                rva_of(tls.address_of_index).map(|rva| mapped.base() + u64::from(rva));
+            let callbacks: Vec<u64> = info
+                .tls_callbacks
+                .iter()
+                .map(|rva| mapped.base() + u64::from(*rva))
+                .collect();
+            match win32_runtime::tls::install(
+                mapped.base(),
+                &initial,
+                tls.size_of_zero_fill as usize,
+                index_address,
+                &callbacks,
+            ) {
+                Ok(()) => println!(
+                    "TLS installed: {} template bytes, {} zero-fill, {} callback(s)",
+                    initial.len(),
+                    tls.size_of_zero_fill,
+                    callbacks.len()
+                ),
+                Err(e) => {
+                    eprintln!("cannot install TLS: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
         // SAFETY: imports are patched with explicit-failure stubs, so any
         // Windows dependency fails loudly instead of jumping to garbage.
         let code = unsafe { mapped.call_entry() };

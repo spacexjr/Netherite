@@ -115,11 +115,14 @@ cargo run -p netherite -- build
 cargo run -p netherite -- test
 cargo run -p netherite -- launch                 # indisponível até a Fase 6
 cargo run -p netherite --bin netherite-run -- --game-dir ./Minecraft26.63GDK
+cargo run -p netherite --bin netherite-run -- --game-dir ./Minecraft26.63GDK --enter
 ```
 
-`netherite-run` mapeia o PE original (relocações, IAT e proteções por seção),
-patcha os 1012 imports com stubs de falha explícita e **para no entry point**.
-Nenhum import devolve sucesso falso: a primeira chamada imprime
+`netherite-run` mapeia o PE original (relocações, IAT e proteções por seção) e
+patcha os 1012 imports: 26 com implementação real e 986 com stubs de falha
+explícita. Com `--enter` ele instala TEB/PEB, `gs` base, TLS e os callbacks TLS
+e chama o entry point `0x14eea6340`. Nenhum import devolve sucesso falso: o
+primeiro símbolo sem implementação (hoje `LoadLibraryA`) imprime
 `UNIMPLEMENTED import <lib>!<sym>` e aborta.
 
 Todos os comandos aceitam `--game-dir DIR`.
@@ -150,7 +153,7 @@ Os hashes do alvo ficam em `analysis/hashes/`. O diretório `Minecraft26.63GDK/`
 
 | marco | entrega | critério de pronto |
 |---|---|---|
-| A | loader PE + tracer de imports | entry point `0x14eea6340` executa em processo Linux e as primeiras chamadas Win32 aparecem em log — **parcial**: imagem mapeada/relocada/protegida, execução ainda bloqueada por TEB/PEB e imports |
+| A | loader PE + tracer de imports | entry point `0x14eea6340`, TEB/PEB e callbacks TLS executam em processo Linux e as primeiras chamadas Win32 aparecem em log — **parcial**: 26 imports reais, próximo bloqueio `LoadLibraryA` |
 | B | `gdk-runtime` + `task-queue` | `QueryApiImpl` com ABI recuperada; vtables por IID registradas e testes ABI passam |
 | C | primeiro frame | janela + primeiro frame com D3D11/12 → Vulkan no subconjunto chamado no boot |
 | D | análise: `api-database`, `dependency-analyzer` | catálogo de APIs com evidência e estados por classe |
@@ -160,7 +163,7 @@ Ver [`docs/adr/0003-port-strategy.md`](docs/adr/0003-port-strategy.md).
 ## Limitações conhecidas
 
 - Lista completa e priorizada do que falta: [`MISSING.md`](MISSING.md).
-- Ainda não há loader executável rodando o boot completo, camada gráfica Vulkan, áudio PipeWire/ALSA, entrada evdev nem ELF final nativo. O `netherite-run` já mapeia o PE e para no entry point.
+- Ainda não há loader executável rodando o boot completo, camada gráfica Vulkan, áudio PipeWire/ALSA, entrada evdev nem ELF final nativo. O `netherite-run` já mapeia o PE, executa entry/TLS e chega a `LoadLibraryA`.
 - PDB de `libHttpClient.GDK` ausente: nomes/tipos incompletos.
 - Ferramentas ausentes no ambiente: `radare2`, `rizin`, `patchelf`, `llvm-objdump/readobj`.
 - Versão do jogo será validada no boot; versão desconhecida falha explicitamente.
