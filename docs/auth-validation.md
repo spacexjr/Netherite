@@ -67,7 +67,7 @@ O ADR 0007 registra `cargo check --workspace`, 113 testes aprovados, 4 ignorados
 
 ## Critério de conclusão e remoção do legado
 
-Não remover `loginxbox.sh` nem marcar a migração como totalmente validada até que build e testes locais estejam verdes, o login externo funcione com o Client ID próprio e entitlement real, refresh/rotação e `session` tenham sido verificados, o formato legado tenha sido migrado sem perda e as permissões estejam comprovadas. Após esses critérios e confirmação de paridade funcional, remover o script e todas as referências restantes a ele. A compatibilidade com APIs XUser/Xbl do jogo é uma validação separada.
+`loginxbox.sh` foi removido por decisão do projeto e o CLI Rust é a única interface de autenticação. Isso não significa que a validação externa esteja concluída: o Client ID próprio ainda precisa completar o login com entitlement real, e refresh/rotação, `session`, migração do formato legado e permissões devem ser verificados no ambiente de teste. A compatibilidade com APIs XUser/Xbl do jogo é uma validação separada.
 
 ## Referências de protocolo
 
