@@ -17,11 +17,13 @@
 //! `analysis/hashes/`, and the PE/COFF specification.
 
 pub mod exec;
+pub mod stubs;
 
 use pe_analyzer::{ImportedFunction, PeInfo, RelocationKind};
 use std::fmt;
 
 pub use exec::{MapError, MappedImage, Protection};
+pub use stubs::{ImportStubs, StubError};
 
 /// COFF machine type for AMD64. The loader only handles images whose code is
 /// already Linux-compatible x86-64.

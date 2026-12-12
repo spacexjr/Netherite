@@ -9,7 +9,7 @@
 //!
 //! Usage: `netherite-run [--game-dir DIR] [--all-imports]`
 
-use pe_loader::MappedImage;
+use pe_loader::{ImportStubs, MappedImage};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -24,6 +24,7 @@ fn main() {
         return;
     }
     let all_imports = args.iter().any(|a| a == "--all-imports");
+    let no_stubs = args.iter().any(|a| a == "--no-stubs");
     let explicit = flag_value(&args, "--game-dir");
 
     let Some(dir) = resolve_game_dir(explicit.as_deref()) else {
@@ -64,9 +65,25 @@ fn main() {
         info.imports.len()
     );
 
-    // No compatibility layer exists yet: every import is reported, never
-    // silently pointed at a stub that pretends to work.
-    let mapped = match MappedImage::map(&info, &file, |_library, _function| None) {
+    // Build one explicit-failure stub per import. A patched slot never points
+    // at a fake success: calling it logs the symbol and aborts.
+    let stubs = if no_stubs {
+        None
+    } else {
+        match ImportStubs::build(&info) {
+            Ok(stubs) => Some(stubs),
+            Err(e) => {
+                eprintln!("cannot build import stubs: {e}");
+                std::process::exit(1);
+            }
+        }
+    };
+
+    let mapped = match MappedImage::map(&info, &file, |library, function| {
+        stubs
+            .as_ref()
+            .and_then(|stubs| stubs.resolve(library, function))
+    }) {
         Ok(mapped) => mapped,
         Err(e) => {
             eprintln!("mapping failed: {e}");
@@ -107,6 +124,17 @@ fn main() {
         mapped.imports().patched,
         mapped.imports().unresolved.len()
     );
+    if let Some(stubs) = &stubs {
+        println!(
+            "trap stubs: {} (implemented: 0, delay-load: {})",
+            stubs.len(),
+            stubs.delay_load_count()
+        );
+        println!(
+            "every patched slot points to a stub that prints \
+             `UNIMPLEMENTED import <library>!<symbol>` and aborts on the first call"
+        );
+    }
 
     if !mapped.imports().unresolved.is_empty() {
         let mut by_library: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
@@ -194,11 +222,14 @@ fn resolve_game_dir(explicit: Option<&str>) -> Option<PathBuf> {
 fn usage() {
     println!(
         "netherite-run — map the original Minecraft PE and stop at the entry point\n\n\
-         USAGE:\n  netherite-run [--game-dir DIR] [--all-imports]\n\n\
+         USAGE:\n  netherite-run [--game-dir DIR] [--all-imports] [--no-stubs]\n\n\
          OPTIONS:\n\
            --game-dir DIR   Folder containing {GAME_MARKER}\n\
            --all-imports    List every unresolved symbol instead of the first 3\n\
+           --no-stubs       Do not patch imports with explicit-failure stubs\n\
            -h, --help       Show this help\n\n\
+         By default every import is patched with a stub that logs the symbol\n\
+         and aborts if called; no slot receives a fabricated success.\n\n\
          The folder is discovered from --game-dir, ${GAME_DIR_ENV}, the\n\
          executable directory, the current directory, then {DEFAULT_TARGET}."
     );

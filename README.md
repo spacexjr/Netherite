@@ -117,9 +117,10 @@ cargo run -p netherite -- launch                 # indisponível até a Fase 6
 cargo run -p netherite --bin netherite-run -- --game-dir ./Minecraft26.63GDK
 ```
 
-`netherite-run` mapeia o PE original (relocações, IAT e proteções por seção)
-e **para no entry point**, listando os imports que ainda faltam. Ele não
-executa o jogo e não substitui imports por endereços falsos.
+`netherite-run` mapeia o PE original (relocações, IAT e proteções por seção),
+patcha os 1012 imports com stubs de falha explícita e **para no entry point**.
+Nenhum import devolve sucesso falso: a primeira chamada imprime
+`UNIMPLEMENTED import <lib>!<sym>` e aborta.
 
 Todos os comandos aceitam `--game-dir DIR`.
 

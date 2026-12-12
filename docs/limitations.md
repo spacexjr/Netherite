@@ -81,8 +81,12 @@ implementação ainda não existe).
 - `netherite-run`: mapeia `Minecraft.Windows.exe`, imprime base/entry point,
   tabela de proteções e imports agrupados por DLL; **para antes do entry
   point** e não finge executar.
-- Testes: imagem sintética (relocação, IAT, proteções) e, com `--ignored`,
-  o EXE real (1012 imports, base `0x140000000`, entry `0x14eea6340`).
+- `stubs`: um stub x86-64 por import (1012), com log
+  `UNIMPLEMENTED import <lib>!<sym>` e `SIGABRT` na primeira chamada; nunca
+  devolve sucesso falso. Teste de abort em processo filho.
+- Testes: imagem sintética (relocação, IAT, proteções), stubs (patch + abort)
+  e, com `--ignored`, o EXE real (1012 imports, base `0x140000000`, entry
+  `0x14eea6340`).
 
 **Não existe**
 
@@ -90,8 +94,11 @@ implementação ainda não existe).
   existe, mas o processo ainda não tem TEB/PEB, kernel32/CRT/GDK nem
   callbacks TLS executados. Chamá-lo agora falha na primeira dependência
   Windows — por isso o runner não chama.
-- Camada de imports (Win32/api-sets/CRT) e stubs de import; todos os 1012
-  imports aparecem como `unresolved`, nunca como endereço falso.
+- Camada de imports (Win32/api-sets/CRT) **implementada**: os 1012 slots
+  apontam para stubs de falha explícita (`ImportStubs`), nunca para um
+  endereço falso. Falta a implementação real de cada símbolo.
+- Semântica correta de delay-load: a flag é registrada no stub, mas o IAT é
+  patcheado direto (o thunk de delay-load ainda não existe).
 
 ---
 
@@ -199,8 +206,8 @@ migração de formato ainda não existe (só `version: 1`).
 
 ## 7. Cobertura de testes
 
-- `cargo test --workspace`: **60 passing**, 3 ignored. Os ignored exigem o alvo
-  read-only (323 MB) e são executáveis com `--ignored`.
+- `cargo test --workspace`: **63 passing**, 4 ignored. Os ignored exigem o alvo
+  read-only (323 MB) ou são o filho de abort dos stubs.
 - `cargo clippy --workspace --all-targets -- -D warnings`: limpo.
 - `cargo fmt --check`: limpo.
 - `cargo test -p pe-analyzer -- --ignored`: valida IAT/relocações no EXE real

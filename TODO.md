@@ -190,8 +190,9 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 ## 6. Fase 6 — ELF nativo
 
 - [x] `crates/pe-loader::exec` — mapeamento real: `mmap` na base preferida (ou fallback alinhado a 64 KiB), relocações para a base real, patch de IAT e `mprotect` por seção — evidência em testes unitários + teste `--ignored` no EXE real
-- [x] `netherite-run` — mapeia `Minecraft.Windows.exe`, imprime base/entry/proteções e **para no entry point**; 1012 imports reportados como `unresolved` (nenhum stub silencioso)
-- [ ] Camada de imports Win32/api-set/CRT + TEB/PEB mínimos (necessária antes de executar o entry point)
+- [x] `netherite-run` — mapeia `Minecraft.Windows.exe`, imprime base/entry/proteções e **para no entry point**; patcha os 1012 imports com stubs de falha explícita (`--no-stubs` desliga)
+- [x] `pe-loader::stubs` — stub x86-64 por import: log `UNIMPLEMENTED import <lib>!<sym>` + `SIGABRT`; teste em processo filho valida a mensagem e o sinal
+- [ ] Camada de imports Win32/api-set/CRT com implementações reais (guiada pelo tracer) + TEB/PEB mínimos
 - [ ] Executar callbacks TLS e transferir para `0x14eea6340` (fecha o Marco A)
 - [ ] `crates/graphics`: mapear D3D11/DXGI usados → Vulkan; shaders, buffers, texturas, sincronização
 - [ ] `crates/audio`: FMOD → PipeWire (fallback PulseAudio/ALSA)
@@ -236,12 +237,13 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 | GDK estático confirmado (loader shim, não DLL) | ✅ Concluído |
 | 13 IIDs + 82 thunks → slots de vtable | ✅ Concluído |
 | `crates/pe-loader` — image builder em memória + `exec::MappedImage` (mmap/relocação/IAT/proteções) | ✅ Concluído (9 testes, 3 ignored) |
-| `netherite-run` — mapeia o PE e para no entry point, relata imports | ✅ Concluído (1012 unresolved; execução pendente) |
+| `netherite-run` — mapeia o PE e para no entry point, relata imports | ✅ Concluído (1012 stubs; execução pendente) |
+| `pe-loader::stubs` — falha explícita por import (log + abort) | ✅ Concluído (teste de abort em filho) |
 | `crates/gdk-runtime` — IIDs + `QueryApiImpl` com ABI recuperada + `SLOT_ABI`/`KNOWN_METHODS`/`CANDIDATE_METHODS` do API set XUser | ✅ Concluído (12 testes; nenhuma vtable) |
 | `crates/netherite` — CLI completa | ✅ Concluída |
 | `docs/adr/0002-0005` | ✅ Todas publicadas |
 | `saves.json` em `GAME_DIR/` com `--init`/`--create` | ✅ Concluído |
-| `cargo test --workspace`: 60 testes passando (3 ignored) | ✅ |
+| `cargo test --workspace`: 63 testes passando (4 ignored) | ✅ |
 | `cargo build --workspace`: sem erros | ✅ |
 | `cargo fmt --check` e `cargo clippy -D warnings` | ✅ Limpos |
 | `crates/api-database` — catálogo de APIs + `netherite report` | ✅ Concluído (8 testes) |

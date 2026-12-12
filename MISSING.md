@@ -25,21 +25,25 @@ mas depois · **RISCO** = precisa de investigação antes de estimar.
   (`pe-loader`), validado no EXE real.
 - `netherite-run`: mapeia o alvo em `0x140000000`, entry point
   `0x14eea6340`, 8 seções protegidas e **para antes de executar**.
+- Stubs explícitos para os **1012 imports**: cada slot aponta para um stub que
+  imprime `UNIMPLEMENTED import <lib>!<sym>` e aborta, sem devolver sucesso
+  falso.
 - Catálogo de 14 interfaces / 82 thunks / ABI por slot (`gdk-runtime`).
 - `saves.json`, `loginxbox.sh` oficial, CLI `netherite` (doctor/analyze/
   report/saves/build/test).
-- 60 testes passando, 3 ignorados (exigem o alvo).
+- 63 testes passando, 4 ignorados (exigem o alvo ou são filhos de propósito).
 
 **Não funciona**
 
 - Nenhuma instrução do jogo foi executada.
-- 0 dos 1012 imports estão resolvidos.
+- **0 dos 1012 imports têm implementação real**; todos apontam para stubs de
+  falha explícita.
 - Nenhuma vtable de interface existe; `QueryApiImpl` responde
   `REGDB_E_CLASSNOTREG`.
 - Não há janela, frame, áudio, entrada, login dentro do jogo nem ELF final.
 
-O caminho crítico atual é: **imports → TEB/PEB/TLS → entry point → primeira
-chamada Win32 observada**.
+O caminho crítico atual é: **TEB/PEB/TLS → entry point → primeira chamada
+Win32 observada**.
 
 ---
 
@@ -49,7 +53,7 @@ chamada Win32 observada**.
 |---|---|---|---|
 | 1 | **TEB/PEB e base do `gs`** | O código Windows lê `gs:[0x30]` (TEB) e `gs:[0x60]` (PEB) logo no início; sem isso o primeiro acesso segfaulta. | Não existe. `MappedImage::jump_to_entry` está exportado mas não é chamado. |
 | 2 | **TLS do PE** | `.tls` tem 2 callbacks (`base+0xe94b890`, `base+0xe943700`) e slots que `FlsAlloc`/`FlsSetValue` usam. | `pe-loader` expõe `tls_callbacks`, mas nada inicializa a TLS nem executa callbacks. |
-| 3 | **Camada de imports** | São 1012 símbolos em 88 DLLs. Sem resolução, a primeira chamada indireta cai em endereço inválido. | `netherite-run` reporta 1012 `unresolved`; não há stubs nem tabela de dispatch. |
+| 3 | **Camada de imports** | São 1012 símbolos em 88 DLLs. Sem resolução, a primeira chamada indireta cai em endereço inválido. | **Parcial**: `ImportStubs` gera um stub por import (log + `SIGABRT`); teste em processo filho valida a mensagem. Falta a implementação real de cada símbolo. |
 | 4 | **Win32 núcleo** | Memória, arquivos, threads, sincronização, heaps, erros, bibliotecas e registro são pré-requisito de qualquer boot. | Nenhum crate implementa Win32/api-sets hoje. 183 imports em 50 bibliotecas (`api-ms-win-core-*`, KERNEL32, OLEAUT32, WTSAPI32). |
 | 5 | **CRT / C++ runtime** | 416 imports: `MSVCP140` (174, C++ ABI), `VCRUNTIME140*` (25), `api-ms-win-crt-*` (199), `MallocRedirect` (18). Não dá para linkar `libstdc++` direto. | Nada implementado. É o maior risco escondido do port. |
 | 6 | **Exceções/unwind** | O alvo usa `.pdata`, `__C_specific_handler`, `__CxxFrameHandler3`/`4` e `RaiseException`; sem unwind, qualquer exceção C++ aborta. | Nenhum suporte a SEH/unwind. |
@@ -59,6 +63,10 @@ chamada Win32 observada**.
 **Critério para fechar o Marco A:** um processo Linux executa
 `base+0xeea6340`, os callbacks TLS rodam e as primeiras chamadas Win32
 aparecem em log, com falha explícita onde ainda não há implementação.
+
+> Estado: os stubs de import já existem e falham explicitamente quando
+> chamados (teste real em processo filho). O que falta para o critério é o
+> TEB/PEB/TLS e a transferência de controle para o entry point.
 
 ---
 
@@ -144,9 +152,11 @@ Tabela completa das 88 bibliotecas no [Apêndice A](#apêndice-a--imports-por-dl
 
 ### `pe-loader`
 - Executar TLS (diretório, slots, callbacks) — hoje só lista os endereços.
-- Camada de stubs de import com falha explícita e log por símbolo.
-- **Delay-load**: `ImportLibrary::delay_load` é lido, mas `resolve_imports`
-  patcha o IAT direto. Delay-load exige thunk auxiliar, não patch imediato.
+- **Stubs de import**: existem (`ImportStubs`, log + abort). Falta o dispatch
+  para implementações reais conforme cada símbolo for portado.
+- **Delay-load**: `ImportLibrary::delay_load` é lido e o stub registra a flag,
+  mas `resolve_imports` ainda patcha o IAT direto. Delay-load exige thunk
+  auxiliar, não patch imediato.
 - Exceções/unwind (`.pdata`, handlers C/C++).
 - Seção `.xbld` (empacotamento Xbox) não tem semântica conhecida.
 - `jump_to_entry` sem TEB/PEB/stack Windows.
@@ -195,13 +205,14 @@ Tabela completa das 88 bibliotecas no [Apêndice A](#apêndice-a--imports-por-dl
 ## 8. Testes e validação que faltam
 
 - **Execução real**: nenhum teste executa o entry point, callbacks TLS ou
-  imports.
+  imports a partir do PE. Os stubs têm teste de abort em processo filho.
 - **ABI de vtable**: não há teste de tamanho/offset/assinatura das interfaces.
 - **Gráficos/áudio/entrada**: nenhum teste (features não existem).
 - **Boot**: tela inicial, criação/carregamento de mundo, primeiro frame.
 - **Rede/auth**: login dentro do jogo, perfil, multiplayer.
 - **Comparação com o original** (comportamento, saves, versão).
-- Testes que exigem o alvo estão `#[ignore]` (3 hoje) e não rodam no CI.
+- Testes que exigem o alvo estão `#[ignore]` (4 hoje, incluindo o filho de
+  abort) e não rodam no CI.
 
 ---
 
@@ -222,10 +233,10 @@ Tabela completa das 88 bibliotecas no [Apêndice A](#apêndice-a--imports-por-dl
 
 ## 10. Ordem recomendada (com critério de pronto)
 
-1. **Tracer + stubs de import explícitos**
+1. **Tracer + stubs de import explícitos** — **stubs prontos**
    - Tabela `library!symbol → handler`; não implementado retorna erro e loga.
-   - Pronto quando: um processo filho executa até a primeira chamada e o log
-     mostra biblioteca, símbolo, argumentos e `ENOSYS`.
+   - Feito: `ImportStubs` patcha os 1012 slots, loga e aborta; teste em filho.
+   - Falta: um handler real por símbolo, guiado pelo primeiro boot.
 2. **TEB/PEB + TLS**
    - Pronto quando: callbacks TLS de `0xe94b890`/`0xe943700` executam e o
      entry point é alcançado sem segfault de `gs`.
