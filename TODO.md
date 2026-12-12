@@ -14,7 +14,7 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 - [x] Fase 2 — Engenharia reversa concluída
 - [x] Fase 3 — Primeiro protótipo (workspace + parser + CLI funcionando)
 - [ ] Fase 4 — Portabilidade de APIs (**parcial**: IIDs + `QueryApiImpl` ABI; nenhuma vtable)
-- [x] Fase 5 — Xbox Live / autenticação: implementação Rust sucedida (usando clientID do  Prism Launcher)
+- [ ] Fase 5 — Xbox Live / autenticação (**backend Rust implementado; validação com Client ID próprio pendente após HTTP 403 em Minecraft Services; remoção de `loginxbox.sh` bloqueada até validação**)
 - [ ] Fase 6 — ELF nativo (**em andamento**: PE mapeado/relocado/protegido e `netherite-run` para no entry point)
 - [ ] Fase 7 — Validação final
 
@@ -175,10 +175,17 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 ### 5.2 Em andamento
 
 - [x] Consumir `GAME_DIR/account.json` no crate/CLI; suporte ao formato legado e registry multi-conta
-- [ ] Fluxo navegador OAuth 2.0 com redirect URI + PKCE (crate retorna `NotImplemented`)
-- [x] `refresh_token` funcional no backend OAuth (refresh automático ao consumir sessão permanece pendente)
-- [ ] Conquistas e multiplayer via endpoints oficiais Microsoft
-- [x] Build/testes e validação do fluxo real Microsoft → XBL → XSTS → Minecraft Services 
+- [ ] Fluxo navegador OAuth 2.0 com redirect URI + PKCE (fora do escopo do Device Code Flow atual)
+- [x] Refresh OAuth e reconstrução da cadeia XBL → XSTS → Minecraft Services no backend
+- [x] Comandos CLI `login`, `refresh`, `session`, `accounts`, `accounts --current`, `accounts --use <XUID>` e `logout`
+- [x] Build `cargo check --workspace` registrado no ADR 0007
+- [x] Testes `cargo test --workspace`: 113 aprovados, 4 ignorados, nenhum falho (evidência registrada no ADR 0007)
+- [x] Login real concluído com Client ID alternativo, incluindo perfil Xbox, XUID, perfil Minecraft e entitlements
+- [ ] Validar o fluxo com o Client ID próprio `8702ad77-3ea5-473d-89b3-32c87434f38a`; último resultado documentado: HTTP 403 em Minecraft Services launcher login
+- [ ] Validar refresh/rotação e `session` em uma sessão externa com o Client ID próprio
+- [ ] Remover `loginxbox.sh` somente após validação externa com o Client ID próprio e confirmação de paridade funcional
+- [ ] Fluxo navegador OAuth 2.0 com redirect URI + PKCE
+- [ ] Conquistas e multiplayer via APIs oficiais e integração GDK 
 
 ---
 
@@ -206,8 +213,9 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 - [ ] Renderização (Vulkan) estável
 - [ ] Áudio (PipeWire) funcional
 - [ ] Teclado/mouse/gamepad
-- [ ] Validar login Microsoft/Xbox/Minecraft com conta real e entitlement
-- [ ] Validar refresh/rotação de refresh token e expiração da sessão
+- [x] Validar login Microsoft/Xbox/Minecraft com conta real e entitlement usando Client ID alternativo
+- [ ] Validar login com o Client ID próprio do Netherite (HTTP 403 documentado em Minecraft Services)
+- [ ] Validar refresh/rotação de refresh token e expiração da sessão com o Client ID próprio
 - [ ] Implementar/validar APIs GDK Xbl de perfil, conquistas e sessões
 - [ ] Multiplayer (quando disponível oficialmente)
 - [ ] Comparação de comportamento com o original
@@ -247,8 +255,9 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 | `cargo fmt --check` e `cargo clippy -D warnings` | ✅ Limpos |
 | `crates/api-database` — catálogo de APIs + `netherite report` | ✅ Concluído (8 testes) |
 | `crates/task-queue` — fila real com thread de trabalho | ✅ Concluído (6 testes; ports pendentes) |
-| `crates/xbox-auth` — transporte OAuth/XBL/XSTS/Minecraft + registry | 🟡 Implementação adicionada; build e testes ainda não executados |
-| `loginxbox.sh` — remoção após validação do backend Rust | ⏳ Pendente; não remover antes do teste real |
+| `crates/xbox-auth` — OAuth/XBL/XSTS/Minecraft + refresh + registry multi-conta | ✅ Backend implementado; build e 113 testes aprovados (4 ignored); login real com Client ID alternativo |
+| Client ID próprio do Netherite | 🟡 Pendente; HTTP 403 em Minecraft Services launcher login, conforme ADR 0007 |
+| `loginxbox.sh` — remoção após validação da substituição | ⏳ Pendente; remover somente após login com Client ID próprio e paridade confirmada |
 | Estratégia de portabilidade GDK estático → .so interposta | ✅ Definida |
 | Validação de hashes do alvo | ✅ Implementada (`scripts/hash-target.sh`) |
 
