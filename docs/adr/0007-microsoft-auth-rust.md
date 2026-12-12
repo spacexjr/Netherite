@@ -1,6 +1,6 @@
 # ADR 0007 — Autenticação Microsoft/Xbox no backend Rust
 
-- Status: Implementado no backend; login concluído
+- Status: Backend Rust implementado; validação com Client ID próprio pendente
 - Data: 2026-12-12
 
 ## Contexto
@@ -39,7 +39,8 @@ O logout remove apenas a conta ativa do armazenamento local e seleciona outra co
 - O workspace passou por `cargo check --workspace`.
 - A suíte `cargo test --workspace` registrou 113 testes aprovados, 4 ignorados e nenhum falho.
 - Uma autenticação real foi concluída com um Client ID alternativo, retornando perfil Xbox, XUID, perfil Minecraft e entitlements.
-- O Client ID próprio do Netherite ainda recebeu HTTP 403 na etapa Minecraft Services launcher login. O formulário de revisão do aplicativo foi enviado, mas a aprovação não está confirmada.
+- O Client ID próprio do Netherite (`8702ad77-3ea5-473d-89b3-32c87434f38a`) recebeu HTTP 403 na etapa Minecraft Services launcher login. O formulário de revisão do aplicativo foi enviado, mas a aprovação não está confirmada.
+- `loginxbox.sh` ainda é mantido temporariamente; sua remoção depende da validação do fluxo com o Client ID próprio e da confirmação de paridade funcional.
 
 A validação com Client ID alternativo comprova que o fluxo de autenticação implementado consegue completar as etapas externas naquele cenário. Ela não comprova que o Client ID próprio esteja autorizado, nem que as APIs GDK do jogo estejam integradas.
 
@@ -53,7 +54,8 @@ A validação com Client ID alternativo comprova que o fluxo de autenticação i
 ## Consequências e pendências
 
 - A autenticação Microsoft/Xbox no backend Rust está implementada e possui testes automatizados.
-- A validação externa foi concluída com um Client ID alternativo; a validação com o Client ID próprio continua bloqueada por HTTP 403.
+- A validação externa com Client ID alternativo comprovou o fluxo ponta a ponta nesse cenário; não comprova autorização do Client ID próprio.
+- A validação com o Client ID próprio continua bloqueada por HTTP 403 em Minecraft Services launcher login. Até resolver esse bloqueio e repetir o fluxo, a migração não deve ser considerada totalmente validada.
 - A aprovação do Client ID próprio depende da análise do aplicativo pela Microsoft.
 - Browser/PKCE não faz parte desta entrega.
 - Revogação remota de tokens não faz parte desta entrega.
