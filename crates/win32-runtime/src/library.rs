@@ -21,14 +21,26 @@ fn is_native_library(name: &str) -> bool {
 }
 
 pub fn read_ansi(p: *const std::ffi::c_char) -> Option<String> {
-    if p.is_null() { None } else { Some(unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()) }
+    if p.is_null() {
+        None
+    } else {
+        Some(unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned())
+    }
 }
 
 pub extern "win64" fn load_library_a(name: *const std::ffi::c_char) -> usize {
-    let s = if name.is_null() { "<null>".into() } else { unsafe { CStr::from_ptr(name) }.to_string_lossy().into_owned() };
+    let s = if name.is_null() {
+        "<null>".into()
+    } else {
+        unsafe { CStr::from_ptr(name) }
+            .to_string_lossy()
+            .into_owned()
+    };
     if is_native_library(&s) {
         let mut m = NATIVE_MODULES.lock().unwrap();
-        if let Some((h, _)) = m.iter().find(|(_, x)| x.eq_ignore_ascii_case(&s)) { return *h; }
+        if let Some((h, _)) = m.iter().find(|(_, x)| x.eq_ignore_ascii_case(&s)) {
+            return *h;
+        }
         let h = Box::into_raw(Box::new(0u8)) as usize;
         m.push((h, s));
         h
@@ -51,5 +63,10 @@ pub extern "win64" fn get_proc_address(module: usize, name: *const std::ffi::c_c
 
 pub extern "win64" fn free_library(module: usize) -> i32 {
     let mut m = NATIVE_MODULES.lock().unwrap();
-    if let Some(i) = m.iter().position(|(c, _)| *c == module) { m.remove(i); 1 } else { 0 }
+    if let Some(i) = m.iter().position(|(c, _)| *c == module) {
+        m.remove(i);
+        1
+    } else {
+        0
+    }
 }

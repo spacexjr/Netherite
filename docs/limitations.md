@@ -175,60 +175,17 @@ implementação ainda não existe).
 
 ---
 
-## 4. `xbox-auth`
+## 4. `xbox-auth` e migração do login
 
-**Existe**
+O crate Rust implementa a sequência de autenticação oficial: Microsoft Device Code Flow, Xbox Live user token, XSTS, perfil Xbox, Minecraft Services login, consulta de entitlements e perfil Minecraft. O token XSTS — e não o token Xbox user — é usado no `identityToken` enviado a Minecraft Services. A ausência de itens de entitlement é erro explícito e impede registrar uma sessão Minecraft como válida.
 
-- Estruturas `AuthStatus`, `XboxProfile`, `TokenInfo`, `AuthResult`.
-- `AuthError` tipado (`NotImplemented`, `Io`, `InvalidToken`, `MissingScope`,
-  `MissingField`).
-- `SecureStorage`: grava com `OpenOptions::mode(0o600)` **na criação**,
-  re-aperta permissões de arquivo pré-existente, `sync_all`, diretório pai novo
-  em 0700.
-- `jwt_scopes` / `validate_scopes`: decodifica base64url e lê o claim `scp`
-  offline (assinatura **não** é verificada — documentado).
-- 10 testes, incluindo permissões reais no disco e tokens malformados.
+O CLI oferece `login`, `refresh`, `session`, `accounts`, `accounts --current`, `accounts --use <XUID>` e `logout`. O refresh renova o token Microsoft e reconstrói os tokens Xbox/XSTS/Minecraft; os tokens XBL/XSTS transitórios são usados em memória e não persistidos. A validade local da sessão considera as expirações XSTS e Minecraft com margem de 60 segundos. A conta ativa mantém todos os campos legados na raiz de `account.json`, com `accounts` e `active_xuid` para múltiplas contas. Os campos novos guardam autoridade, expirações XSTS/Minecraft, token Minecraft, entitlements e perfil Minecraft. Listagens do CLI nunca exibem tokens.
 
-**Não existe**
+A escrita é atômica (`fsync`, rename), com arquivo 0600 e diretório 0700 em Unix. O logout remove a conta ativa localmente e preserva as demais; não revoga tokens remotamente. O fluxo browser/PKCE não está implementado.
 
-- Qualquer requisição HTTP/TLS. O workspace não depende de cliente HTTP, então
-  `begin_device_code`, `authenticate_device_code`, `authenticate_browser_flow`
-  e `refresh_token` retornam `AuthError::NotImplemented` com a razão explícita.
-- Verificação de assinatura JWT, refresh automático, conquistas, multiplayer.
+**Ainda não validado:** não foi possível executar `cargo check`, `cargo test`, `cargo fmt` ou login real porque este ambiente não possui `rustc`/`cargo`. O `Cargo.lock` precisa ser regenerado em ambiente Rust com acesso ao registry. Portanto, o código é uma implementação não verificada, não uma integração comprovadamente funcional. `loginxbox.sh` permanece até validação real.
 
-**Fluxo funcional hoje:** `./loginxbox.sh` (device code → XBL → XSTS →
-`profile.xboxlive.com`), que grava `GAME_DIR/account.json` com XUID e gamertag
-reais. O crate ainda não consome esse arquivo.
-
----
-
-## 5. `loginxbox.sh`
-
-**Existe**
-
-- Fluxo 100% oficial: `login.microsoftonline.com` (device code) →
-  `user.auth.xboxlive.com` → `xsts.auth.xboxlive.com` → `profile.xboxlive.com`.
-- XUID vem de `DisplayClaims.xui[0].xid`; gamertag/modern gamertag/picture do
-  endpoint de perfil. Se o perfil falhar, `gamertag` fica `null` — nunca é
-  inventada.
-- `jq -n` para montar o JSON (sem injeção por interpolação de shell),
-  `umask 077`, arquivo temporário + `mv`, `chmod 600`, backup do
-  `account.json` anterior.
-- Mensagens para erros XSTS conhecidos (conta sem perfil Xbox, região, conta
-  infantil).
-
-**Não existe**
-
-- Nenhum consumidor de `account.json` (o binário `netherite` e o crate
-  `xbox-auth` ainda não leem o arquivo).
-- Refresh token automático no script (é feito no crate, quando implementado).
-- Navegador com redirect/PKCE (só device code).
-
-**Pré-requisito:** `XBOX_CLIENT_ID` de um app público no Azure com permissão
-delegada `XboxLive.signin`/`XboxLive.offline_access` e "public client flows"
-habilitado.
-
----
+**Fora do escopo validado deste crate:** chamadas Xbox Services pelo jogo exigem `XUserGetTokenAndSignatureUtf16Async` para cada requisição, incluindo assinatura e gestão de expiração; o token XSTS usado no login Minecraft não deve ser reutilizado como substituto genérico. Conquistas, multiplayer e sessões GDK ainda exigem interfaces XUser/Xbl reais no `gdk-runtime`; não são simuladas nem declaradas como concluídas.
 
 ## 6. `saves` (Fase 5.1)
 

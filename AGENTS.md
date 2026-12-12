@@ -9,7 +9,7 @@
 ## 0. Regras não negociáveis (TL;DR)
 
 1. **Portar, não reescrever.** O objetivo é executar o Minecraft 26.63 GDK original como ELF64 nativo Linux, preservando código, algoritmos, assinaturas, layouts e comportamento. Não criar engine, clone, gameplay alternativo nem "Minecraft-like".
-2. **`Minecraft26.63GDK/` é READ-ONLY.** COM EXCECAO DE: netherite (binário), libnetherite_*.so, saves.json, loginxbox.sh e account.json, os outros arquivos JAMAIS escrever, renomear, apagar, sobrescrever ou guardar temporários lá dentro. A permissão de escrita do SO não é autorização.
+2. **`Minecraft26.63GDK/` é READ-ONLY.** COM EXCECAO DE: netherite (binário), libnetherite_*.so, saves.json, account.json e arquivos próprios do Netherite explicitamente identificados, os outros arquivos JAMAIS escrever, renomear, apagar, sobrescrever ou guardar temporários lá dentro. A permissão de escrita do SO não é autorização.
 3. **Sem Wine/Proton na execução final.** Wine/Proton só podem ser usados como ferramenta auxiliar de comparação/diagnóstico.
 4. **Sem stubs silenciosos.** Proibido retornar `S_OK`/valor falso só para "fazer compilar" ou esconder funcionalidade ausente.
 5. **Sem inventar APIs, assinaturas, estruturas ou exports.** Toda declaração precisa de evidência (PE imports/exports, RTTI, descompilação, headers oficiais do GDK).
@@ -96,7 +96,6 @@ Netherite/
 ├── README.md
 ├── AGENTS.md              # este arquivo
 ├── saves.json             # template de GAME_DIR/saves.json (ADR 0005)
-├── loginxbox.sh           # autenticação oficial
 ├── crates/                # workspace Rust (ver §4)
 ├── native/                # C/C++ para ABI/integração (include/, src/, CMakeLists.txt)
 ├── runtime/               # lib/ (.so), modules/, config/
@@ -257,8 +256,8 @@ analysis/ghidra/<binario>/...
 
 ## 10. Xbox Live e saves
 
-- Autenticação **somente** por fluxo oficial Microsoft (OAuth/device code ou navegador), via `loginxbox.sh`.
-- Tokens armazenados com segurança (permissões restritas, preferencialmente keyring/arquivo cifrado). **Nunca** senha em texto puro.
+- Autenticação **somente** por fluxo oficial Microsoft (OAuth/device code ou navegador), diretamente pelo crate Rust `xbox-auth` (Device Code Flow).
+- `account.json` e tokens ficam em `GAME_DIR`; escrita atômica, diretório de credenciais 0700 e arquivos 0600 em Unix. **Nunca** senha em texto puro. O JSON mantém os campos legados na raiz e adiciona `accounts`/`active_xuid`.
 - Renovação e logout obrigatórios. Perfil, gamertag, XUID, conquistas, multiplayer, sessões e sync como funcionalidades de primeira classe.
 - Sem capturar credenciais de outros processos, sem falsificar tokens, sem reproduzir endpoints privados sem autorização.
 - O `saves.json` de uma instalação fica **em `GAME_DIR/`**, ao lado do executável, e controla `worlds`, `behavior_packs`, `resource_packs`, `config`, `screenshots` e `logs` (ADR 0005). Aceita caminhos relativos (ancorados na pasta do config) e absolutos, expande `~`, cria diretórios só quando autorizado, faz backup antes de migração e nunca sobrescreve mundos. O arquivo da raiz do repo é o template canônico.

@@ -43,7 +43,7 @@ mas depois · **RISCO** = precisa de investigação antes de estimar.
 - Stubs explícitos para os **986 imports restantes**: cada slot aponta para um
   stub que imprime `UNIMPLEMENTED import <lib>!<sym>` e aborta.
 - Catálogo de 14 interfaces / 82 thunks / ABI por slot (`gdk-runtime`).
-- `saves.json`, `loginxbox.sh` oficial, CLI `netherite` (doctor/analyze/
+- `saves.json`, autenticação Microsoft em migração Rust, CLI `netherite` (doctor/analyze/
   report/saves/build/test).
 - 90 testes passando, 4 ignorados (exigem o alvo ou são filhos de propósito).
 
@@ -188,7 +188,7 @@ Tabela completa das 88 bibliotecas no [Apêndice A](#apêndice-a--imports-por-dl
 
 ### `xbox-auth`
 - Nenhum HTTP/TLS: device code, browser flow, refresh retornam
-  `NotImplemented`. O fluxo real vive em `loginxbox.sh`.
+  O transporte OAuth/XBL/XSTS/Minecraft foi adicionado ao crate `xbox-auth`; build e validação real ainda pendentes.
 - Sem verificação de assinatura JWT, conquistas ou multiplayer.
 
 ### `netherite` (CLI)

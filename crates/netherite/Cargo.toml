@@ -21,3 +21,5 @@ dependency-analyzer.workspace = true
 win32-runtime.workspace = true
 gdk-runtime = { path = "../gdk-runtime" }
 api-database = { path = "../api-database" }
+
+xbox-auth = { path = "../xbox-auth" }

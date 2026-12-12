@@ -15,3 +15,7 @@
 /analysis/functions/
 /logs/
 *.log
+
+# Microsoft / Xbox credentials (never commit account material).
+account.json
+account.json.bak-*
