@@ -1,5 +1,10 @@
 //! Real Win32 (`kernel32` / api-set) implementations for the PE runtime.
 //!
+//! `#![allow(clippy::not_unsafe_ptr_arg_deref)]` — several functions accept
+//! raw pointer parameters (`*mut u8`, `*const u8`, etc.) that are documented
+//! as "the caller owns the buffer"; the body uses `unsafe` as appropriate.
+#![allow(clippy::not_unsafe_ptr_arg_deref)]
+//!
 //! The original `Minecraft.Windows.exe` is Win64 code: when it calls an
 //! imported function it uses the Microsoft x64 calling convention
 //! (`rcx, rdx, r8, r9`, 32-byte shadow space). Every function here is exported
@@ -22,8 +27,13 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub mod argv;
+pub mod cpp;
+pub mod crt_string;
 pub mod env;
 pub mod fibers;
+pub mod heap;
+pub mod library;
+pub mod memory;
 pub mod teb;
 pub mod tls;
 
@@ -332,6 +342,232 @@ extern "win64" fn get_system_info(out: *mut SystemInfo) {
     unsafe { out.write_unaligned(system_info()) };
 }
 
+/// `void *memset(void *destination, int value, size_t count)`
+pub extern "win64" fn memset(destination: *mut u8, value: i32, count: usize) -> *mut u8 {
+    if !destination.is_null() {
+        unsafe { std::ptr::write_bytes(destination, value as u8, count) };
+    }
+    destination
+}
+
+/// `void *memcpy(void *destination, const void *source, size_t count)`
+pub extern "win64" fn memcpy(destination: *mut u8, source: *const u8, count: usize) -> *mut u8 {
+    if count != 0 && !destination.is_null() && !source.is_null() {
+        unsafe { std::ptr::copy_nonoverlapping(source, destination, count) };
+    }
+    destination
+}
+
+/// `void *memmove(void *destination, const void *source, size_t count)`
+pub extern "win64" fn memmove(destination: *mut u8, source: *const u8, count: usize) -> *mut u8 {
+    if count != 0 && !destination.is_null() && !source.is_null() {
+        unsafe { std::ptr::copy(source, destination, count) };
+    }
+    destination
+}
+
+/// `int memcmp(const void *left, const void *right, size_t count)`
+pub extern "win64" fn memcmp(left: *const u8, right: *const u8, count: usize) -> i32 {
+    for index in 0..count {
+        let a = unsafe { *left.add(index) };
+        let b = unsafe { *right.add(index) };
+        if a != b {
+            return i32::from(a) - i32::from(b);
+        }
+    }
+    0
+}
+
+/// `void *memchr(const void *buffer, int value, size_t count)`
+pub extern "win64" fn memchr(buffer: *const u8, value: i32, count: usize) -> *const u8 {
+    for index in 0..count {
+        if unsafe { *buffer.add(index) } == value as u8 {
+            // SAFETY: `index` is inside the caller's buffer.
+            return unsafe { buffer.add(index) };
+        }
+    }
+    std::ptr::null()
+}
+
+/// `size_t strlen(const char *text)`
+pub extern "win64" fn strlen(text: *const i8) -> usize {
+    let mut length = 0;
+    unsafe {
+        while *text.add(length) != 0 {
+            length += 1;
+        }
+    }
+    length
+}
+
+/// `size_t wcslen(const wchar_t *text)`
+pub extern "win64" fn wcslen(text: *const u16) -> usize {
+    let mut length = 0;
+    unsafe {
+        while *text.add(length) != 0 {
+            length += 1;
+        }
+    }
+    length
+}
+
+/// `int strcmp(const char *left, const char *right)`
+pub extern "win64" fn strcmp(left: *const u8, right: *const u8) -> i32 {
+    let mut index = 0;
+    loop {
+        let a = unsafe { *left.add(index) };
+        let b = unsafe { *right.add(index) };
+        if a != b || a == 0 {
+            return i32::from(a) - i32::from(b);
+        }
+        index += 1;
+    }
+}
+
+/// `int strncmp(const char *left, const char *right, size_t count)`
+pub extern "win64" fn strncmp(left: *const u8, right: *const u8, count: usize) -> i32 {
+    for index in 0..count {
+        let a = unsafe { *left.add(index) };
+        let b = unsafe { *right.add(index) };
+        if a != b || a == 0 {
+            return i32::from(a) - i32::from(b);
+        }
+    }
+    0
+}
+
+/// `char *strcpy(char *destination, const char *source)`
+pub extern "win64" fn strcpy(destination: *mut u8, source: *const u8) -> *mut u8 {
+    let mut index = 0;
+    loop {
+        let byte = unsafe { *source.add(index) };
+        unsafe { *destination.add(index) = byte };
+        if byte == 0 {
+            return destination;
+        }
+        index += 1;
+    }
+}
+
+/// `char *strncpy(char *destination, const char *source, size_t count)`
+pub extern "win64" fn strncpy(destination: *mut u8, source: *const u8, count: usize) -> *mut u8 {
+    let mut index = 0;
+    while index < count {
+        let byte = unsafe { *source.add(index) };
+        unsafe { *destination.add(index) = byte };
+        index += 1;
+        if byte == 0 {
+            break;
+        }
+    }
+    // `strncpy` pads the remainder with NUL.
+    while index < count {
+        // SAFETY: `index < count` and destination has `count` bytes.
+        unsafe { *destination.add(index) = 0 };
+        index += 1;
+    }
+    destination
+}
+
+/// `errno_t strncpy_s(char *destination, rsize_t destination_size, const char *source, rsize_t count)`
+pub extern "win64" fn strncpy_s(
+    destination: *mut u8,
+    destination_size: usize,
+    source: *const u8,
+    count: usize,
+) -> i32 {
+    if destination.is_null() || destination_size == 0 {
+        return 22; // EINVAL
+    }
+    // SAFETY: `destination` has `destination_size` bytes.
+    unsafe { *destination = 0 };
+    if source.is_null() {
+        return 22;
+    }
+    // `count == 0` copies nothing; not an error per the Secure CRT spec.
+    if count == 0 {
+        return 0;
+    }
+    let limit = count.min(destination_size - 1);
+    let mut index = 0;
+    while index < limit {
+        // SAFETY: `source` is NUL-terminated; destination has `destination_size`.
+        let byte = unsafe { *source.add(index) };
+        if byte == 0 {
+            unsafe { *destination.add(index) = 0 };
+            return 0;
+        }
+        unsafe { *destination.add(index) = byte };
+        index += 1;
+    }
+    // SAFETY: `index <= destination_size - 1`.
+    unsafe { *destination.add(index) = 0 };
+    // ERANGE when the destination buffer was fully used and the source still has data.
+    if unsafe { *source.add(index) } != 0 {
+        // Secure CRT: the destination becomes the empty string.
+        unsafe { *destination = 0 };
+        34 // ERANGE
+    } else {
+        0
+    }
+}
+
+/// `char *strcat(char *destination, const char *source)`
+pub extern "win64" fn strcat(destination: *mut u8, source: *const u8) -> *mut u8 {
+    let length = strlen(destination.cast());
+    strcpy(destination.wrapping_add(length), source);
+    destination
+}
+
+/// `char *strchr(const char *text, int character)`
+pub extern "win64" fn strchr(text: *const u8, character: i32) -> *mut u8 {
+    let mut index = 0;
+    loop {
+        let byte = unsafe { *text.add(index) };
+        if byte == character as u8 {
+            return text.wrapping_add(index) as *mut u8;
+        }
+        if byte == 0 {
+            return std::ptr::null_mut();
+        }
+        index += 1;
+    }
+}
+
+/// `char *strrchr(const char *text, int character)`
+pub extern "win64" fn strrchr(text: *const u8, character: i32) -> *mut u8 {
+    let mut found = std::ptr::null_mut();
+    let mut index = 0;
+    loop {
+        let byte = unsafe { *text.add(index) };
+        if byte == character as u8 {
+            found = text.wrapping_add(index) as *mut u8;
+        }
+        if byte == 0 {
+            return found;
+        }
+        index += 1;
+    }
+}
+
+/// `char *strstr(const char *haystack, const char *needle)`
+pub extern "win64" fn strstr(haystack: *const u8, needle: *const u8) -> *mut u8 {
+    let needle_length = strlen(needle.cast());
+    if needle_length == 0 {
+        return haystack as *mut u8;
+    }
+    let haystack_length = strlen(haystack.cast());
+    if needle_length > haystack_length {
+        return std::ptr::null_mut();
+    }
+    for start in 0..=haystack_length - needle_length {
+        if memcmp(haystack.wrapping_add(start), needle, needle_length) == 0 {
+            return haystack.wrapping_add(start) as *mut u8;
+        }
+    }
+    std::ptr::null_mut()
+}
+
 /// UCRT `_crt_app_type` recorded by `_set_app_type`.
 static APP_TYPE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
 
@@ -557,6 +793,22 @@ const SYMBOLS: &[&str] = &[
     "FlsSetValue",
     "GetSystemInfo",
     "GetNativeSystemInfo",
+    "memset",
+    "memcpy",
+    "memmove",
+    "memcmp",
+    "memchr",
+    "strlen",
+    "wcslen",
+    "strcpy",
+    "strncpy",
+    "strncpy_s",
+    "strcat",
+    "strcmp",
+    "strncmp",
+    "strchr",
+    "strrchr",
+    "strstr",
 ];
 
 /// Address of a real implementation, or `None`.
@@ -596,6 +848,22 @@ pub fn implementation_address(symbol: &str) -> Option<u64> {
         "FlsSetValue" => address_of!(fls_set_value),
         "GetSystemInfo" => address_of!(get_system_info),
         "GetNativeSystemInfo" => address_of!(get_system_info),
+        "memset" => address_of!(crate::memory::memset),
+        "memcpy" => address_of!(crate::memory::memcpy),
+        "memmove" => address_of!(crate::memory::memmove),
+        "memcmp" => address_of!(crate::memory::memcmp),
+        "memchr" => address_of!(crate::memory::memchr),
+        "strlen" => address_of!(crate::memory::strlen),
+        "wcslen" => address_of!(crate::memory::wcslen),
+        "strcpy" => address_of!(crate::memory::strcpy),
+        "strncpy" => address_of!(crate::memory::strncpy),
+        "strncpy_s" => address_of!(crate::memory::strncpy_s),
+        "strcat" => address_of!(crate::memory::strcat),
+        "strcmp" => address_of!(crate::memory::strcmp),
+        "strncmp" => address_of!(crate::memory::strncmp),
+        "strchr" => address_of!(crate::memory::strchr),
+        "strrchr" => address_of!(crate::memory::strrchr),
+        "strstr" => address_of!(crate::memory::strstr),
         _ => return None,
     };
     Some(address)

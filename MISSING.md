@@ -51,8 +51,10 @@ mas depois · **RISCO** = precisa de investigação antes de estimar.
 
 - O jogo não roda: o entry e os callbacks TLS executam, mas param no primeiro
   import sem implementação (hoje `LoadLibraryA`).
-- **26 dos 1012 imports têm implementação real**; os outros 986 são stubs de
-  falha explícita.
+- **26 dos 1012 imports têm implementação real**, incluindo tempo/processo,
+  inicializadores CRT, ambiente, FLS, `GetEnvironmentVariableA/W`,
+  `InitializeSListHead`, `GetSystemInfo` e `strlen`/etc.; os outros 986 são
+  stubs de falha explícita que nunca retornam sucesso falso.
 - `LoadLibraryA/W` e o carregamento das 88 DLLs ainda não existem.
 - Nenhuma vtable de interface existe; `QueryApiImpl` responde
   `REGDB_E_CLASSNOTREG`.

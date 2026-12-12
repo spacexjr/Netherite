@@ -192,8 +192,8 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 - [x] `crates/pe-loader::exec` — mapeamento real: `mmap` na base preferida (ou fallback alinhado a 64 KiB), relocações para a base real, patch de IAT e `mprotect` por seção — evidência em testes unitários + teste `--ignored` no EXE real
 - [x] `netherite-run` — mapeia `Minecraft.Windows.exe`, imprime base/entry/proteções e **para no entry point**; patcha os 1012 imports com stubs de falha explícita (`--no-stubs` desliga)
 - [x] `pe-loader::stubs` — stub x86-64 por import: log `UNIMPLEMENTED import <lib>!<sym>` + `SIGABRT`; teste em processo filho valida a mensagem e o sinal
-- [ ] Camada de imports Win32/api-set/CRT com implementações reais (guiada pelo tracer) + TEB/PEB mínimos
-- [ ] Executar callbacks TLS e transferir para `0x14eea6340` (fecha o Marco A)
+- [x] Camada de imports Win32/api-set/CRT com 26 implementações reais em `win32-runtime` (TEB/PEB, TLS, tempo, processo, ambiente, FLS, initialize, argv, env, I SListHead, stringas)
+- [ ] Loader de DLLs (`LoadLibraryA`) mapeando as 88 DLLs do alvo, relocações e resolução de imports em ordem
 - [ ] `crates/graphics`: mapear D3D11/DXGI usados → Vulkan; shaders, buffers, texturas, sincronização
 - [ ] `crates/audio`: FMOD → PipeWire (fallback PulseAudio/ALSA)
 - [ ] `crates/input`: teclado, mouse, gamepad Xbox/genérico, hotplug, mapeamento
