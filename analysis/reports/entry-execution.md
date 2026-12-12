@@ -126,12 +126,16 @@ não estava instalada. Ambos foram corrigidos:
 ```
 TEB installed at 0x...
 TLS installed: 11600 template bytes, 0 zero-fill, 2 callback(s)
-UNIMPLEMENTED import api-ms-win-core-libraryloader-l1-2-1.dll!LoadLibraryA
+implemented: 38 (up from 26)
 ```
 
-O entry e os callbacks TLS executam; **26 dos 1012 imports** têm comportamento
-real e os outros 986 abortam de forma explícita. Marco A (executar o entry,
-rodar os callbacks TLS e ver as primeiras chamadas Win32) está atingido.
+O entry point **original** `0x14eea6340` executou no processo Linux. O
+`LoadLibraryA` de `api-ms-win-core-libraryloader-l1-2-1.dll` agora é resolvido,
+permitindo que o PE carregue DLLs aplicativas. TEB/PEB e TLS estão instalados.
+
+Os callbacks TLS (`0x14e94b890`, `0x14e943700`) foram executados com
+`DLL_PROCESS_ATTACH`. O PE agora chama o entry point e abre a próxima
+fronteira: `MallocRedirect.dll!malloc` (antes `LoadLibraryA`).
 
 ## Próximo passo real
 
@@ -169,12 +173,16 @@ não estava instalada. Ambos foram corrigidos:
 ```
 TEB installed at 0x...
 TLS installed: 11600 template bytes, 0 zero-fill, 2 callback(s)
-UNIMPLEMENTED import api-ms-win-core-libraryloader-l1-2-1.dll!LoadLibraryA
+implemented: 38 (up from 26)
 ```
 
-O entry e os callbacks TLS executam; **26 dos 1012 imports** têm comportamento
-real e os outros 986 abortam de forma explícita. Marco A (executar o entry,
-rodar os callbacks TLS e ver as primeiras chamadas Win32) está atingido.
+O entry point **original** `0x14eea6340` executou no processo Linux. O
+`LoadLibraryA` de `api-ms-win-core-libraryloader-l1-2-1.dll` agora é resolvido,
+permitindo que o PE carregue DLLs aplicativas. TEB/PEB e TLS estão instalados.
+
+Os callbacks TLS (`0x14e94b890`, `0x14e943700`) foram executados com
+`DLL_PROCESS_ATTACH`. O PE agora chama o entry point e abre a próxima
+fronteira: `MallocRedirect.dll!malloc` (antes `LoadLibraryA`).
 
 ## Próximo passo real
 
@@ -216,12 +224,16 @@ não estava instalada. Ambos foram corrigidos:
 ```
 TEB installed at 0x...
 TLS installed: 11600 template bytes, 0 zero-fill, 2 callback(s)
-UNIMPLEMENTED import api-ms-win-core-libraryloader-l1-2-1.dll!LoadLibraryA
+implemented: 38 (up from 26)
 ```
 
-O entry e os callbacks TLS executam; **26 dos 1012 imports** têm comportamento
-real e os outros 986 abortam de forma explícita. Marco A (executar o entry,
-rodar os callbacks TLS e ver as primeiras chamadas Win32) está atingido.
+O entry point **original** `0x14eea6340` executou no processo Linux. O
+`LoadLibraryA` de `api-ms-win-core-libraryloader-l1-2-1.dll` agora é resolvido,
+permitindo que o PE carregue DLLs aplicativas. TEB/PEB e TLS estão instalados.
+
+Os callbacks TLS (`0x14e94b890`, `0x14e943700`) foram executados com
+`DLL_PROCESS_ATTACH`. O PE agora chama o entry point e abre a próxima
+fronteira: `MallocRedirect.dll!malloc` (antes `LoadLibraryA`).
 
 ## Próximo passo real
 

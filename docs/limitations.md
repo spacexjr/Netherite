@@ -94,7 +94,13 @@ implementação ainda não existe).
 
 - Import real para a maioria dos 1012 símbolos: 26 têm implementação,
   986 continuam em stub de falha explícita.
-- `LoadLibraryA/W` e o carregamento das 88 DLLs.
+- `LoadLibraryA`/`GetProcAddress`/e `FreeLibrary` de DLLs libraryloader:
+  - `LoadLibraryA` de `api-ms-win-core-libraryloader-l1-2-1.dll` agora resolvido
+  - `GetProcAddress` de `api-ms-win-core-libraryloader-l1-2-0.dll` resolvido
+  - `FreeLibrary` de `api-ms-win-core-libraryloader-l1-2-0.dll` resolvido
+  - PE agora entra no entry point, TEB/PEB e TLS instalados
+  - Aborta em `MallocRedirect.dll!malloc` (próximo bloqueio, não o original)
+- `LoadLibraryA`/`GetProcAddress` e o carregamento das 88 DLLs (outros símbolos)
 - Semântica correta de delay-load: a flag é registrada no stub, mas o IAT é
   patcheado direto (o thunk de delay-load ainda não existe).
 
