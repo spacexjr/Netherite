@@ -24,7 +24,7 @@ Nenhuma biblioteca ou processo do Windows participa da execução. Wine/Proton a
 - Parser PE/COFF próprio: headers, seções, imports clássicos e delay-load (com **slot IAT** por função), exports, TLS, `.pdata` e **relocations reais** (blocos e entradas).
 - Varredura do alvo: **89 módulos** (1 EXE + 88 DLLs), **0 falhas de parse**, **14.697 funções importadas**, **1.301 arestas** de dependência, **180 imports não resolvidos**.
 - Relatórios por binário, grafo, classificação A–F e hashes em `analysis/`.
-- **Novos crates**: `api-database` (catálogo de APIs com evidência), `task-queue` (fila real com worker thread), `xbox-auth` (storage 0600 + escopos offline), `gdk-runtime` (IIDs + export `QueryApiImpl`), `pe-loader` (image builder).
+- **Crates adicionais**: `api-database` (catálogo de APIs com evidência), `task-queue` (fila com worker thread), `xbox-auth` (OAuth Microsoft, Xbox Live, XSTS, Minecraft Services, refresh e registry multi-conta), `gdk-runtime` (IIDs + export `QueryApiImpl`), `pe-loader` (image builder).
 
 ### Engenharia reversa (Fase 2)
 
@@ -61,6 +61,7 @@ O artefato é um ELF chamado `netherite`, colocado **dentro** da pasta do jogo. 
 ├── Minecraft.Windows.exe   # original, intocado
 ├── netherite               # ELF64 do port
 ├── saves.json              # configuração de saves (opcional)
+├── account.json            # contas e credenciais do Netherite (quando autenticado)
 ├── *.dll                   # DLLs originais, intocadas
 ├── libnetherite_*.so       # bibliotecas do port (adicionadas)
 └── ...                     # demais arquivos originais, intocados
@@ -187,9 +188,9 @@ As contas e tokens permanecem em `GAME_DIR/account.json`. O formato mantém os c
 
 `refresh` renova o token Microsoft (mantendo o refresh token anterior se o servidor não devolver rotação) e reconstrói toda a cadeia Xbox/XSTS/Minecraft. `session` valida a expiração local com margem de 60 segundos e renova quando necessário. `accounts --use <XUID>` troca a conta ativa; `accounts` e `accounts --current` mostram apenas metadados, nunca tokens. `logout` remove a conta ativa do arquivo local e preserva as demais; não revoga tokens remotamente. Cada atualização de `account.json` cria backup `account.json.bak-*` com permissão 0600.
 
-**Limites explícitos:** o fluxo browser/PKCE não está implementado. Os tokens XBL/XSTS transitórios não são persistidos. Para chamadas Xbox Services do jogo, o GDK exige `XUserGetTokenAndSignatureUtf16Async` por requisição, que obtém token válido e assinatura; não se deve reutilizar o XSTS de login como token genérico nem ignorar a assinatura. As interfaces XUser/Xbl, conquistas, multiplayer e sessões ainda dependem da implementação e validação no `gdk-runtime`; esta entrega de autenticação não simula essas APIs. `loginxbox.sh` permanece no repositório até build, testes e login real serem validados.
+**Limites explícitos:** o fluxo browser/PKCE não está implementado. Os tokens XBL/XSTS transitórios não são persistidos. Para chamadas Xbox Services do jogo, o GDK exige `XUserGetTokenAndSignatureUtf16Async` por requisição, que obtém token válido e assinatura; não se deve reutilizar o XSTS de login como token genérico nem ignorar a assinatura. As interfaces XUser/Xbl, conquistas, multiplayer e sessões ainda dependem da implementação e validação no `gdk-runtime`; a autenticação do CLI não equivale à integração dessas APIs com o jogo.
 
-**Estado de validação:** código atualizado, mas sem build/testes executáveis ou autenticação real neste ambiente (Rust/Cargo indisponíveis). O `Cargo.lock` precisa ser regenerado por `cargo check` no ambiente Rust com acesso ao registry. Consulte [`docs/auth-validation.md`](docs/auth-validation.md) para o roteiro de validação. Não considerar a migração concluída.
+**Estado da migração:** o fluxo foi migrado para Rust e está conectado ao CLI. A branch registra `cargo check --workspace`, 113 testes aprovados e 4 ignorados, além de um login real concluído com um Client ID alternativo. O Client ID próprio do Netherite ainda recebeu HTTP 403 na etapa Minecraft Services launcher login; portanto, o login com o aplicativo próprio permanece pendente. `loginxbox.sh` ainda não deve ser removido até validar o fluxo com o Client ID próprio e confirmar a paridade funcional. Consulte [`docs/auth-validation.md`](docs/auth-validation.md) e [ADR 0007](docs/adr/0007-microsoft-auth-rust.md).
 
 ## Limitações conhecidas
 
@@ -198,7 +199,7 @@ As contas e tokens permanecem em `GAME_DIR/account.json`. O formato mantém os c
 - PDB de `libHttpClient.GDK` ausente: nomes/tipos incompletos.
 - Ferramentas ausentes no ambiente: `radare2`, `rizin`, `patchelf`, `llvm-objdump/readobj`.
 - Versão do jogo será validada no boot; versão desconhecida falha explicitamente.
-- Autenticação: `xbox-auth` contém o fluxo Device Code → XBL → XSTS → Minecraft Services, entitlements, perfis, refresh e registry multi-conta; o CLI oferece `login`, `refresh`, `session`, `accounts [--current|--use XUID]` e `logout`. A migração ainda não foi validada por build nem por login real neste ambiente; `loginxbox.sh` permanece até validação.
+- Autenticação: backend Rust e comandos CLI implementados (`login`, `refresh`, `session`, `accounts [--current|--use XUID]`, `logout`). Há evidência de build/testes e login real com Client ID alternativo; validação com o Client ID próprio está bloqueada por HTTP 403 em Minecraft Services. `loginxbox.sh` permanece até essa validação e a confirmação de paridade.
 - `gdk-runtime` expõe apenas `QueryApiImpl`; nenhuma vtable de interface está implementada, então toda consulta retorna `REGDB_E_CLASSNOTREG`. O API set XUser já está mapeado: 17 thunks, ABI de cada slot, `XUserAddAsync` (slot `0x38`) e `XUserAddResult`/`XUserCloseHandle` confirmados — ver [`analysis/reports/xuser-iid-01acd177.md`](analysis/reports/xuser-iid-01acd177.md).
 - `task-queue` implementa fila com thread de trabalho, mas não os dispatch ports nem `XTaskQueueDispatch`.
 - Detalhes por item em [`docs/limitations.md`](docs/limitations.md).
