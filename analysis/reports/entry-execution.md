@@ -1,6 +1,6 @@
 # Execução do entry point original (Marco A — parcial)
 
-Data: 2026-12-13
+Data: 2026-12-14
 Alvo: `Minecraft26.63GDK/Minecraft.Windows.exe`
 SHA-256: `882890ed77159c62af37c7d2df3570289bf0bc1d3f40b4fc2591b0687d7175f8`
 
@@ -108,7 +108,37 @@ foi implementada e a execução reexecutada:
 | 12 | `_initialize_wide_environment` | bloco UTF-16 do ambiente real |
 | 13 | `GetEnvironmentVariableA/W` | `std::env` |
 | 14 | `FlsAlloc`/`FlsFree`/`FlsGetValue`/`FlsSetValue` | 128 slots + callbacks |
-| 14.5 | `GetSystemInfo` | `/proc`/`available_parallelism` + CPUID |
+
+Entre 13 e 14 apareceu o primeiro `SIGSEGV` em `gs:[0x30]`
+(`__scrt_acquire_startup_lock`, `0x14e935ce4`): o TEB não existia.
+Entre 14 e 15 apareceu `gs:[0x58]` (ThreadLocalStoragePointer): a TLS do PE
+não estava instalada. Ambos foram corrigidos:
+
+- `win32-runtime::teb` — TEB/PEB de verdade; `gs` base via
+  `arch_prctl(ARCH_SET_GS)`; `StackBase`/`StackLimit` vêm de
+  `pthread_getattr_np`; `PEB.ImageBaseAddress = base`.
+- `win32-runtime::tls` — bloco de 11.600 bytes copiado da `.tls`, slot 0 em
+  `TEB+0x58`, `_tls_index` em `0x1528767c8` e os 2 callbacks executados com
+  `DLL_PROCESS_ATTACH`.
+
+## Estado atual
+
+```
+TEB installed at 0x...
+TLS installed: 11600 template bytes, 0 zero-fill, 2 callback(s)
+UNIMPLEMENTED import api-ms-win-core-libraryloader-l1-2-1.dll!LoadLibraryA
+```
+
+O entry e os callbacks TLS executam; **26 dos 1012 imports** têm comportamento
+real e os outros 986 abortam de forma explícita. Marco A (executar o entry,
+rodar os callbacks TLS e ver as primeiras chamadas Win32) está atingido.
+
+## Próximo passo real
+
+`LoadLibraryA` é a próxima fronteira: é preciso um loader de DLLs que mapeie
+as 88 DLLs do alvo, aplique relocações, resolva imports em ordem e devolva um
+`HMODULE` estável. Isso é trabalho de `pe-loader` (mapeamento) +
+`win32-runtime` (API de bibliotecas), não de um stub.
 | 4 | `QueryPerformanceCounter` | `Instant` monotônico, 1 GHz |
 | 5 | `GetTickCount`/`GetTickCount64`/`Sleep` | relógio + `thread::sleep` |
 | 6 | `_initterm_e` / `_initterm` | percorre a tabela e chama os inicializadores |

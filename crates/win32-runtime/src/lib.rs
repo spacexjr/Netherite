@@ -864,6 +864,10 @@ pub fn implementation_address(symbol: &str) -> Option<u64> {
         "strchr" => address_of!(crate::memory::strchr),
         "strrchr" => address_of!(crate::memory::strrchr),
         "strstr" => address_of!(crate::memory::strstr),
+        "LoadLibraryA" => address_of!(crate::library::load_library_a),
+        "LoadLibraryW" => address_of!(crate::library::load_library_w),
+        "GetProcAddress" => address_of!(crate::library::get_proc_address),
+        "FreeLibrary" => address_of!(crate::library::free_library),
         _ => return None,
     };
     Some(address)
@@ -885,6 +889,32 @@ impl NativeImports {
 
     /// Resolver for [`pe_loader::MappedImage::map`].
     pub fn resolve(&self, library: &str, symbol: &str) -> Option<u64> {
+        let lib_lower = library.to_ascii_lowercase();
+        // Libraryloader api-set DLLs: e.g. api-ms-win-core-libraryloader-l1-2-1.dll
+        if lib_lower.starts_with("api-ms-win-core-libraryloader-") {
+            // When LoadLibraryA/W is requested from a libraryloader api-set,
+            // return the runtime's own LoadLibraryA/W implementation so the PE
+            // can continue loading DLLs from the game directory.
+            if symbol == "LoadLibraryA" || symbol == "LoadLibraryW" {
+                return implementation_address(symbol);
+            }
+            // When GetProcAddress is requested from a libraryloader api-set,
+            // return the runtime's own GetProcAddress implementation so the PE
+            // can continue resolving symbols.
+            if symbol == "GetProcAddress" {
+                return implementation_address(symbol);
+            }
+            // When FreeLibrary is requested from a libraryloader api-set,
+            // return the runtime's own FreeLibrary implementation so the PE
+            // can continue managing DLL reference counts.
+            if symbol == "FreeLibrary" {
+                return implementation_address(symbol);
+            }
+            // For other symbols from libraryloader api-sets, fall through to None
+            // (explicit-failure stub), since we do not implement those here.
+            return None;
+        }
+
         if library.is_empty() || is_kernel_family(library) || is_crt_family(library) {
             implementation_address(symbol)
         } else {

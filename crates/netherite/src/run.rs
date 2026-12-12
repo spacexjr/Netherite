@@ -93,11 +93,35 @@ fn main() {
     let mut trapped = 0usize;
     let mapped = match MappedImage::map(&info, &file, |library, function| {
         // A real implementation wins over the explicit-failure stub.
+        let library_lower = library.to_ascii_lowercase();
+        // Handle libraryloader api-set DLLs: when LoadLibraryA/W is requested
+        // from api-ms-win-core-libraryloader-*, use the runtime's own
+        // LoadLibraryA/W implementation so the PE can continue loading DLLs.
+        if library_lower.starts_with("api-ms-win-core-libraryloader-") {
+            if let Some(symbol) = function.name.as_deref() {
+                if symbol == "LoadLibraryA" || symbol == "LoadLibraryW" {
+                    eprintln!("[run.rs resolver] libraryloader LoadLibrary, attempting native.resolve");
+                    // Fall through to native.resolve which handles libraryloader
+                    // after our fix to NativeImports::resolve in win32-runtime
+                    if let Some(address) = native.resolve(library, symbol) {
+                        implemented += 1;
+                        eprintln!("[run.rs resolver] native.resolve returned Some({:#x})", address);
+                        return Some(address);
+                    }
+                }
+            }
+        }
         if let Some(symbol) = function.name.as_deref() {
+            eprintln!("[run.rs resolver] about to call native.resolve, symbol={}", symbol);
             if let Some(address) = native.resolve(library, symbol) {
                 implemented += 1;
+                eprintln!("[run.rs resolver] native.resolve returned Some({:#x})", address);
                 return Some(address);
+            } else {
+                eprintln!("[run.rs resolver] native.resolve returned None");
             }
+        } else {
+            eprintln!("[run.rs resolver] function.name is None");
         }
         let stub = stubs
             .as_ref()
