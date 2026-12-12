@@ -238,6 +238,33 @@ impl MappedImage {
         // SAFETY: the caller promised the image is runnable.
         core::arch::asm!("jmp {entry}", entry = in(reg) entry, options(noreturn, nostack));
     }
+
+    /// Call the entry point the way the Windows loader would: with a return
+    /// address pushed and 16-byte stack alignment before the transfer.
+    ///
+    /// Entry has no arguments, so no shadow space is needed by the caller; the
+    /// pushed return address makes `rsp % 16 == 8` at entry, exactly what the
+    /// Windows ABI expects. If the entry point returns, this restores the Rust
+    /// stack and yields `rax`.
+    ///
+    /// # Safety
+    ///
+    /// Same contract as [`Self::jump_to_entry`]: the image must be runnable.
+    /// With only explicit-failure import stubs, the first Windows call aborts
+    /// the process instead of returning.
+    pub unsafe fn call_entry(&self) -> u64 {
+        let entry = self.entry_point();
+        // A plain indirect call already gives the callee the Windows entry
+        // state: `rsp % 16 == 8` and a real return address. The entry point
+        // takes no arguments and allocates its own 32-byte shadow space
+        // (`sub rsp, 0x28` at 0x14eea6340), so no caller-side home area is
+        // needed. If it returns, `rax` carries the result.
+        //
+        // SAFETY: the caller promised the image is runnable.
+        let entry: unsafe extern "C" fn() -> u64 = unsafe { core::mem::transmute(entry) };
+        // SAFETY: same contract as above.
+        unsafe { entry() }
+    }
 }
 
 impl Drop for MappedImage {
@@ -522,6 +549,54 @@ mod tests {
         assert_eq!(image.imports().patched, 0);
         assert_eq!(image.imports().unresolved.len(), 1);
         assert_eq!(image.read_u64(0x2100), Some(0));
+    }
+
+    #[test]
+    fn call_entry_runs_pe_code_and_returns_rax() {
+        // One executable section whose entry is `mov eax, 42; ret`.
+        let mut file = vec![0u8; 0x200 + 0x1000];
+        file[..2].copy_from_slice(b"MZ");
+        file[0x200..0x205].copy_from_slice(&[0xB8, 0x2A, 0x00, 0x00, 0x00]);
+        file[0x205] = 0xC3;
+
+        let info = PeInfo {
+            path: PathBuf::from("<entry-sample>"),
+            file_size: file.len() as u64,
+            sha256: None,
+            machine: 0x8664,
+            is_64: true,
+            optional_header_magic: 0x20b,
+            subsystem: 2,
+            characteristics: 0x22,
+            dll: false,
+            image_base: 0x1_4000_0000,
+            entry_point_rva: 0x1000,
+            section_alignment: 0x1000,
+            file_alignment: 0x200,
+            timestamp: 0,
+            sections: vec![Section {
+                name: ".text".into(),
+                virtual_address: 0x1000,
+                virtual_size: 0x1000,
+                raw_offset: 0x200,
+                raw_size: 0x1000,
+                characteristics: 0x6000_0020,
+            }],
+            data_directories: Vec::new(),
+            imports: Vec::new(),
+            exports: Vec::new(),
+            export_name: None,
+            tls_present: false,
+            exception_functions: Vec::new(),
+            tls_callbacks: Vec::new(),
+            relocation_count: 0,
+            relocations: Vec::new(),
+        };
+
+        let image = MappedImage::map(&info, &file, |_lib, _f| None).expect("map entry");
+        // SAFETY: the mapped entry only executes `mov eax, 42; ret`.
+        let result = unsafe { image.call_entry() };
+        assert_eq!(result, 42);
     }
 
     /// Full check against the read-only target. Ignored by default (maps

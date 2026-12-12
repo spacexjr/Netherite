@@ -1,0 +1,82 @@
+# Execução do entry point original (Marco A — parcial)
+
+Data: 2026-12-11
+Alvo: `Minecraft26.63GDK/Minecraft.Windows.exe`
+SHA-256: `882890ed77159c62af37c7d2df3570289bf0bc1d3f40b4fc2591b0687d7175f8`
+
+## Resultado
+
+O entry point **original** `0x14eea6340` executou no processo Linux. A primeira
+chamada Win32 (`api-ms-win-core-sysinfo-l1-1-0.dll!GetSystemTimeAsFileTime`)
+foi resolvida para um stub de falha explícita, que imprimiu o símbolo e abortou
+(`SIGABRT`, exit 134). Nenhuma API devolveu sucesso falso.
+
+Comando:
+
+```bash
+./target/debug/netherite-run --game-dir ./Minecraft26.63GDK --enter
+```
+
+Saída relevante:
+
+```text
+## Entering (experimental)
+
+calling entry point 0x14eea6340; the first unimplemented import will print its symbol and abort
+[netherite] UNIMPLEMENTED import api-ms-win-core-sysinfo-l1-1-0.dll!GetSystemTimeAsFileTime (call #1)
+[netherite] refusing to return a fabricated success; aborting
+exit=134
+```
+
+## Por que não foi preciso TEB/PEB ainda
+
+Os primeiros bytes do entry foram extraídos do arquivo
+(`file_offset = 0x400 + 0xeea6340 - 0x1000`, `.text`) e desmontados:
+
+```text
+14eea6340: 48 83 ec 28        sub    $0x28,%rsp
+14eea6344: e8 0b 00 00 00     call   0x14eea6354
+14eea6349: 48 83 c4 28        add    $0x28,%rsp
+14eea634d: e9 7a fe ff ff     jmp    0x14eea61cc
+14eea6354: 48 89 5c 24 18     mov    %rbx,0x18(%rsp)
+14eea6359: 55                 push   %rbp
+14eea635a: 48 8b ec           mov    %rsp,%rbp
+14eea635d: 48 83 ec 30        sub    $0x30,%rsp
+14eea6361: 48 8b 05 58 3d 46 03  mov 0x3463d58(%rip),%rax   # cookie global
+...
+14eea6383: ff 15 c7 0c b0 00  call *0xb00cc7(%rip)        # GetSystemTimeAsFileTime
+```
+
+`FUN_14eea6354` é a inicialização do security cookie do CRT e chama imports
+imediatamente, antes de qualquer acesso a `gs:[0x30]`/`gs:[0x60]`. Como o IAT
+já está patcheado com stubs, a execução chega à primeira chamada e aborta ali.
+Por isso o TEB/PEB ainda não foi exercitado — ele passa a ser necessário assim
+que essa chamada for implementada.
+
+## Transferência de controle
+
+`MappedImage::call_entry` chama o entry como `unsafe extern "C" fn() -> u64`.
+Um `call` normal já entrega o estado que o ABI Windows espera na entrada:
+endereço de retorno empilhado e `rsp % 16 == 8`. O entry não recebe argumentos
+e aloca o próprio shadow space (`sub rsp, 0x28`), então não há home area do
+chamador. O entry sintético `mov eax, 42; ret` valida o caminho em teste
+unitário.
+
+## Limites deste resultado
+
+- **Não** é o jogo rodando: só o entry do CRT executou até a primeira
+  dependência Windows.
+- Callbacks TLS (`0x14e94b890`, `0x14e943700`) **não** rodaram.
+- TEB/PEB, exceções e a camada de imports real continuam ausentes.
+- O processo termina em `SIGABRT` por desenho (stub explícito), não por
+  sucesso.
+
+## Próximo passo
+
+Implementar as primeiras APIs observadas (`GetSystemTimeAsFileTime`,
+`GetCurrentThreadId`, `GetCurrentProcessId`, `QueryPerformanceCounter`/
+`QueryPerformanceFrequency`) com comportamento real e reexecutar, observando
+o próximo símbolo. Quando o caminho exigir `gs`, aí entra o TEB/PEB.
+
+Evidência relacionada: `analysis/reports/exe-startup.c` (call tree do entry),
+`analysis/reports/xuser-iid-01acd177.md`, `crates/pe-loader/src/stubs.rs`.

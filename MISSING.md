@@ -24,26 +24,29 @@ mas depois · **RISCO** = precisa de investigação antes de estimar.
 - Layout em memória, relocações, patch de IAT e proteções por seção
   (`pe-loader`), validado no EXE real.
 - `netherite-run`: mapeia o alvo em `0x140000000`, entry point
-  `0x14eea6340`, 8 seções protegidas e **para antes de executar**.
+  `0x14eea6340`, 8 seções protegidas.
+- **Entry point executa até a primeira chamada Win32** (opt-in `--enter`):
+  `GetSystemTimeAsFileTime` é chamado e o stub aborta com o símbolo — ver
+  [`analysis/reports/entry-execution.md`](analysis/reports/entry-execution.md).
 - Stubs explícitos para os **1012 imports**: cada slot aponta para um stub que
   imprime `UNIMPLEMENTED import <lib>!<sym>` e aborta, sem devolver sucesso
   falso.
 - Catálogo de 14 interfaces / 82 thunks / ABI por slot (`gdk-runtime`).
 - `saves.json`, `loginxbox.sh` oficial, CLI `netherite` (doctor/analyze/
   report/saves/build/test).
-- 63 testes passando, 4 ignorados (exigem o alvo ou são filhos de propósito).
+- 64 testes passando, 4 ignorados (exigem o alvo ou são filhos de propósito).
 
 **Não funciona**
 
-- Nenhuma instrução do jogo foi executada.
+- O jogo não roda: só o entry do CRT executou até a primeira dependência.
 - **0 dos 1012 imports têm implementação real**; todos apontam para stubs de
   falha explícita.
 - Nenhuma vtable de interface existe; `QueryApiImpl` responde
   `REGDB_E_CLASSNOTREG`.
 - Não há janela, frame, áudio, entrada, login dentro do jogo nem ELF final.
 
-O caminho crítico atual é: **TEB/PEB/TLS → entry point → primeira chamada
-Win32 observada**.
+O caminho crítico atual é: **implementar os primeiros imports → TEB/PEB/TLS
+quando o código exigir → callbacks TLS → boot**.
 
 ---
 

@@ -11,6 +11,7 @@
 
 use pe_loader::{ImportStubs, MappedImage};
 use std::collections::BTreeMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 const GAME_MARKER: &str = "Minecraft.Windows.exe";
@@ -25,6 +26,7 @@ fn main() {
     }
     let all_imports = args.iter().any(|a| a == "--all-imports");
     let no_stubs = args.iter().any(|a| a == "--no-stubs");
+    let enter = args.iter().any(|a| a == "--enter");
     let explicit = flag_value(&args, "--game-dir");
 
     let Some(dir) = resolve_game_dir(explicit.as_deref()) else {
@@ -35,6 +37,10 @@ fn main() {
         );
         std::process::exit(1);
     };
+    if enter && no_stubs {
+        eprintln!("refusing --enter with --no-stubs: unresolved imports would be executed");
+        std::process::exit(2);
+    }
     let exe = dir.join(GAME_MARKER);
 
     println!("netherite-run — map the original PE, stop before execution\n");
@@ -173,6 +179,20 @@ fn main() {
          next phase (see docs/limitations.md).",
         mapped.entry_point()
     );
+
+    if enter {
+        println!("\n## Entering (experimental)\n");
+        println!(
+            "calling entry point 0x{:x}; the first unimplemented import will \
+             print its symbol and abort",
+            mapped.entry_point()
+        );
+        let _ = std::io::stdout().flush();
+        // SAFETY: imports are patched with explicit-failure stubs, so any
+        // Windows dependency fails loudly instead of jumping to garbage.
+        let code = unsafe { mapped.call_entry() };
+        println!("entry point returned {code} (0x{code:x})");
+    }
 }
 
 fn flags(protection: &pe_loader::Protection) -> String {
@@ -222,11 +242,13 @@ fn resolve_game_dir(explicit: Option<&str>) -> Option<PathBuf> {
 fn usage() {
     println!(
         "netherite-run — map the original Minecraft PE and stop at the entry point\n\n\
-         USAGE:\n  netherite-run [--game-dir DIR] [--all-imports] [--no-stubs]\n\n\
+         USAGE:\n  netherite-run [--game-dir DIR] [--all-imports] [--no-stubs] [--enter]\n\n\
          OPTIONS:\n\
            --game-dir DIR   Folder containing {GAME_MARKER}\n\
            --all-imports    List every unresolved symbol instead of the first 3\n\
            --no-stubs       Do not patch imports with explicit-failure stubs\n\
+           --enter          Call the entry point (experimental; the first\n\
+                            unimplemented import aborts)\n\
            -h, --help       Show this help\n\n\
          By default every import is patched with a stub that logs the symbol\n\
          and aborts if called; no slot receives a fabricated success.\n\n\
