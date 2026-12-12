@@ -61,9 +61,13 @@ O esperado em Unix é diretório 0700 e arquivo/backup 0600. Teste também a lei
 
 A autenticação Microsoft/Xbox/Minecraft não implementa automaticamente as APIs Xbox Services chamadas pelo executável. O runtime deve recuperar e implementar as assinaturas/ABI reais de XUser/Xbl. Para chamadas de serviço do título, o GDK documenta `XUserGetTokenAndSignatureUtf16Async` como caminho para obter token XSTS válido e assinatura antes de cada requisição; não reutilize o XSTS temporário do fluxo de login como substituto genérico. Conquistas, multiplayer, sessões e chamadas Xbl só podem ser marcados como concluídos após testes de ABI e integração com o título.
 
-## Critério de conclusão
+## Estado registrado nesta branch
 
-Não remover `loginxbox.sh` nem marcar a fase como concluída até que build, testes locais, login externo com entitlement real, refresh/rotação, migração do formato legado e permissões tenham evidência registrada. A compatibilidade com APIs XUser/Xbl do jogo é uma validação separada.
+O ADR 0007 registra `cargo check --workspace`, 113 testes aprovados, 4 ignorados e um login real completo com Client ID alternativo. O Client ID próprio do Netherite recebeu HTTP 403 na etapa Minecraft Services launcher login. Portanto, o backend e a integração CLI estão implementados, mas a validação externa com o aplicativo próprio continua pendente. Não confundir o sucesso com Client ID alternativo com autorização do Client ID do projeto.
+
+## Critério de conclusão e remoção do legado
+
+Não remover `loginxbox.sh` nem marcar a migração como totalmente validada até que build e testes locais estejam verdes, o login externo funcione com o Client ID próprio e entitlement real, refresh/rotação e `session` tenham sido verificados, o formato legado tenha sido migrado sem perda e as permissões estejam comprovadas. Após esses critérios e confirmação de paridade funcional, remover o script e todas as referências restantes a ele. A compatibilidade com APIs XUser/Xbl do jogo é uma validação separada.
 
 ## Referências de protocolo
 
