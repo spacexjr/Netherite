@@ -35,6 +35,7 @@ pub mod crt_runtime;
 pub mod crt_stdio;
 pub mod crt_string;
 pub mod crt_time;
+pub mod win32_time;
 pub mod crt_utility;
 pub mod env;
 pub mod errors;
@@ -1432,6 +1433,8 @@ pub fn implementation_address(symbol: &str) -> Option<u64> {
         "SetLastError" => address_of!(crate::errors::set_last_error),
         "SetErrorMode" => address_of!(crate::errors::set_error_mode),
         "SetThreadErrorMode" => address_of!(crate::errors::set_thread_error_mode),
+        "GetLogicalProcessorInformation" => address_of!(crate::win32_time::get_logical_processor_information),
+        "GetSystemDirectoryW" => address_of!(crate::win32_time::get_system_directory_w),
         "GetThreadErrorMode" => address_of!(crate::errors::get_thread_error_mode),
         "SetUnhandledExceptionFilter" => address_of!(crate::errors::set_unhandled_exception_filter),
         "UnhandledExceptionFilter" => address_of!(crate::errors::unhandled_exception_filter),
