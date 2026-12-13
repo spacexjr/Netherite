@@ -1,5 +1,9 @@
 # Netherite
 
+<p align="center">
+  <img src="assets/netherite.png" alt="Netherite" width="160">
+</p>
+
 Portabilidade nativa do **Minecraft 26.63 GDK** (Windows PE32+) para **ELF64 Linux**, sem Wine/Proton — como se o jogo fosse Linux desde o início.
 
 > **Objetivo:** portar o jogo original — preservando código, algoritmos e comportamento — e não reescrevê-lo.
@@ -138,7 +142,7 @@ Todos os comandos aceitam `--game-dir DIR`.
 ## Estrutura
 
 ```text
-Minecraft26.63GDK/   original — READ ONLY
+Minecraft26.63GDK/   arquivos originais imutáveis; adições controladas do Netherite permitidas
 crates/              workspace Rust (pe-analyzer, pe-loader, dependency-analyzer, gdk-runtime,
                      task-queue, api-database, xbox-auth, netherite)
 analysis/            relatórios, imports/exports, funções, hashes, evidências
