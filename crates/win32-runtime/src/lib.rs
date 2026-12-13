@@ -762,6 +762,15 @@ fn is_crt_family(library: &str) -> bool {
         || library.starts_with("msvcrt")
 }
 
+/// Allocator shim libraries whose imports are implemented here.
+///
+/// The target forwards the C allocator and the string-duplication helpers
+/// through `MallocRedirect.dll`; its 18 imports are served by [`heap`] and
+/// [`crt_string`].
+fn is_allocator_family(library: &str) -> bool {
+    library.to_ascii_lowercase().starts_with("mallocredirect")
+}
+
 /// Table of the implemented symbols.
 const SYMBOLS: &[&str] = &[
     "GetSystemTimeAsFileTime",
@@ -809,6 +818,25 @@ const SYMBOLS: &[&str] = &[
     "strchr",
     "strrchr",
     "strstr",
+    // MallocRedirect.dll
+    "malloc",
+    "free",
+    "calloc",
+    "realloc",
+    "_msize",
+    "_expand",
+    "_aligned_malloc",
+    "_aligned_free",
+    "_aligned_calloc",
+    "_aligned_realloc",
+    "_aligned_msize",
+    "_aligned_offset_malloc",
+    "_aligned_offset_realloc",
+    "_aligned_offset_recalloc",
+    "_strdup",
+    "_wcsdup",
+    "_dupenv_s",
+    "_wdupenv_s",
 ];
 
 /// Address of a real implementation, or `None`.
@@ -868,6 +896,26 @@ pub fn implementation_address(symbol: &str) -> Option<u64> {
         "LoadLibraryW" => address_of!(crate::library::load_library_w),
         "GetProcAddress" => address_of!(crate::library::get_proc_address),
         "FreeLibrary" => address_of!(crate::library::free_library),
+        // MallocRedirect.dll — C allocator (heap.rs)
+        "malloc" => address_of!(crate::heap::malloc),
+        "free" => address_of!(crate::heap::free),
+        "calloc" => address_of!(crate::heap::calloc),
+        "realloc" => address_of!(crate::heap::realloc),
+        "_msize" => address_of!(crate::heap::msize),
+        "_expand" => address_of!(crate::heap::expand),
+        "_aligned_malloc" => address_of!(crate::heap::aligned_malloc),
+        "_aligned_free" => address_of!(crate::heap::aligned_free),
+        "_aligned_calloc" => address_of!(crate::heap::aligned_calloc),
+        "_aligned_realloc" => address_of!(crate::heap::aligned_realloc),
+        "_aligned_msize" => address_of!(crate::heap::msize),
+        "_aligned_offset_malloc" => address_of!(crate::heap::aligned_offset_malloc),
+        "_aligned_offset_realloc" => address_of!(crate::heap::aligned_offset_realloc),
+        "_aligned_offset_recalloc" => address_of!(crate::heap::aligned_offset_recalloc),
+        // MallocRedirect.dll — CRT string helpers (crt_string.rs)
+        "_strdup" => address_of!(crate::crt_string::strdup),
+        "_wcsdup" => address_of!(crate::crt_string::wcsdup),
+        "_dupenv_s" => address_of!(crate::crt_string::dupenv_s),
+        "_wdupenv_s" => address_of!(crate::crt_string::wdupenv_s),
         _ => return None,
     };
     Some(address)
@@ -915,7 +963,11 @@ impl NativeImports {
             return None;
         }
 
-        if library.is_empty() || is_kernel_family(library) || is_crt_family(library) {
+        if library.is_empty()
+            || is_kernel_family(library)
+            || is_crt_family(library)
+            || is_allocator_family(library)
+        {
             implementation_address(symbol)
         } else {
             None
@@ -999,6 +1051,38 @@ mod tests {
             .is_some());
         assert!(imports.resolve("d3d11.dll", "GetCurrentThreadId").is_none());
         assert!(imports.resolve("KERNEL32.dll", "CreateFileW").is_none());
+    }
+
+    #[test]
+    fn resolve_serves_mallocredirect_allocator_and_string_helpers() {
+        let imports = NativeImports::new();
+        for symbol in [
+            "malloc",
+            "free",
+            "calloc",
+            "realloc",
+            "_msize",
+            "_expand",
+            "_aligned_malloc",
+            "_aligned_free",
+            "_aligned_calloc",
+            "_aligned_realloc",
+            "_aligned_msize",
+            "_aligned_offset_malloc",
+            "_aligned_offset_realloc",
+            "_aligned_offset_recalloc",
+            "_strdup",
+            "_wcsdup",
+            "_dupenv_s",
+            "_wdupenv_s",
+        ] {
+            assert!(
+                imports.resolve("MallocRedirect.dll", symbol).is_some(),
+                "MallocRedirect.dll!{symbol} should resolve"
+            );
+        }
+        // The allocator family must not answer unrelated libraries.
+        assert!(imports.resolve("fmod.dll", "malloc").is_none());
     }
 
     #[test]

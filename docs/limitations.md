@@ -83,7 +83,7 @@ implementação ainda não existe).
 - `netherite-run --enter`: instala um reporter de `SIGSEGV`/`SIGILL`/`SIGBUS`
   (RIP/RSP/fault), instala TEB/PEB e TLS, e chama o entry point; no primeiro
   import sem implementação o stub imprime o símbolo e aborta.
-- `stubs`: um stub x86-64 por import não implementado (986), com log
+- `stubs`: um stub x86-64 por import não implementado (956), com log
   `UNIMPLEMENTED import <lib>!<sym>` e `SIGABRT` na primeira chamada; nunca
   devolve sucesso falso. Teste de abort em processo filho.
 - Testes: imagem sintética (relocação, IAT, proteções, `call_entry`), stubs
@@ -92,14 +92,18 @@ implementação ainda não existe).
 
 **Não existe**
 
-- Import real para a maioria dos 1012 símbolos: 26 têm implementação,
-  986 continuam em stub de falha explícita.
+- Import real para a maioria dos 1012 símbolos: 56 têm implementação,
+  956 continuam em stub de falha explícita.
 - `LoadLibraryA`/`GetProcAddress`/e `FreeLibrary` de DLLs libraryloader:
   - `LoadLibraryA` de `api-ms-win-core-libraryloader-l1-2-1.dll` agora resolvido
   - `GetProcAddress` de `api-ms-win-core-libraryloader-l1-2-0.dll` resolvido
   - `FreeLibrary` de `api-ms-win-core-libraryloader-l1-2-0.dll` resolvido
   - PE agora entra no entry point, TEB/PEB e TLS instalados
-  - Aborta em `MallocRedirect.dll!malloc` (próximo bloqueio, não o original)
+- `MallocRedirect.dll` (18 imports) resolvido via `heap` + `crt_string`:
+  `malloc`/`free`/`calloc`/`realloc`, `_msize`, `_expand`, as variantes
+  `_aligned_*`, `_strdup`/`_wcsdup` e `_dupenv_s`/`_wdupenv_s`.
+  - O PE agora passa do `malloc`
+  - Próximo bloqueio: `MSVCP140.dll!_Mtx_init_in_situ` (ABI C++)
 - `LoadLibraryA`/`GetProcAddress` e o carregamento das 88 DLLs (outros símbolos)
 - Semântica correta de delay-load: a flag é registrada no stub, mas o IAT é
   patcheado direto (o thunk de delay-load ainda não existe).
@@ -108,7 +112,7 @@ implementação ainda não existe).
 
 ## 1.2 `win32-runtime` (camada Win32 real)
 
-**Existe** (26 imports do alvo, com teste)
+**Existe** (56 imports do alvo, com teste)
 
 - **TEB/PEB** (`teb`): `gs` base via `arch_prctl(ARCH_SET_GS)`, `Self`,
   `StackBase`/`StackLimit` do pthread atual, `ClientId`,
@@ -125,12 +129,17 @@ implementação ainda não existe).
   `_initialize_wide/narrow_environment`.
 - **Win32**: `InitializeSListHead`, `GetEnvironmentVariableA/W`,
   `FlsAlloc/Free/GetValue/SetValue`, `GetSystemInfo`/`GetNativeSystemInfo`.
+- **Heap** (`heap`): alocador C real sobre o `GlobalAlloc` do Rust, com header
+  de 32 bytes, `malloc`/`free`/`calloc`/`realloc`, `_msize`, `_expand` e a
+  família `_aligned_*` (16 bytes de alinhamento mínimo como o CRT x64).
+- **CRT string** (`crt_string`): `_strdup`, `_wcsdup`, `_dupenv_s`,
+  `_wdupenv_s` alocando pelo heap.
 - ABI: todas as funções exportadas usam `extern "win64"`.
 
 **Não existe**
 
-- Heap (`HeapAlloc`, `malloc`), arquivos/stdio, threads, sincronização,
-  erros por thread, `LoadLibrary`/`GetProcAddress`.
+- Arquivos/stdio, threads, sincronização, erros por thread,
+  `LoadLibrary`/`GetProcAddress` de DLLs aplicativas.
 - Locale real, C++ ABI (`MSVCP140`/`VCRUNTIME140`), SEH/unwind.
 - `GetLastError`/`SetLastError` por thread (as funções que falhariam por
   último erro ainda não existem).

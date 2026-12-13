@@ -83,7 +83,7 @@ Evidência relacionada: `analysis/reports/exe-startup.c` (call tree do entry),
 
 ---
 
-# Continuação — TEB/PEB, TLS e 26 imports reais
+# Continuação — TEB/PEB, TLS e 56 imports reais
 
 Data: 2026-12-12
 ## Progressão observada
@@ -126,23 +126,25 @@ não estava instalada. Ambos foram corrigidos:
 ```
 TEB installed at 0x...
 TLS installed: 11600 template bytes, 0 zero-fill, 2 callback(s)
-implemented: 38 (up from 26)
+implemented: 56
 ```
 
 O entry point **original** `0x14eea6340` executou no processo Linux. O
-`LoadLibraryA` de `api-ms-win-core-libraryloader-l1-2-1.dll` agora é resolvido,
-permitindo que o PE carregue DLLs aplicativas. TEB/PEB e TLS estão instalados.
+`LoadLibraryA` de `api-ms-win-core-libraryloader-l1-2-1.dll` é resolvido e os
+18 imports de `MallocRedirect.dll` (alocador C + `_strdup`/`_dupenv_s`) também,
+via `heap`/`crt_string`. TEB/PEB e TLS estão instalados.
 
 Os callbacks TLS (`0x14e94b890`, `0x14e943700`) foram executados com
-`DLL_PROCESS_ATTACH`. O PE agora chama o entry point e abre a próxima
-fronteira: `MallocRedirect.dll!malloc` (antes `LoadLibraryA`).
+`DLL_PROCESS_ATTACH`. O PE agora chama o entry point e passa do `malloc`; a
+próxima fronteira é `MSVCP140.dll!_Mtx_init_in_situ` (ABI C++ / `MSVCP140`).
 
 ## Próximo passo real
 
-`LoadLibraryA` é a próxima fronteira: é preciso um loader de DLLs que mapeie
-as 88 DLLs do alvo, aplique relocações, resolva imports em ordem e devolva um
-`HMODULE` estável. Isso é trabalho de `pe-loader` (mapeamento) +
-`win32-runtime` (API de bibliotecas), não de um stub.
+`MallocRedirect.dll` está resolvido (18 imports de heap/CRT string). A próxima
+fronteira é `MSVCP140.dll!_Mtx_init_in_situ`: a ABI C++ do runtime MSVC
+(`MSVCP140`/`VCRUNTIME140`), com mutexes, `std::` containers e exceções. Isso
+exige mapear cada símbolo importado para uma implementação compatível, não um
+stub.
 | 4 | `QueryPerformanceCounter` | `Instant` monotônico, 1 GHz |
 | 5 | `GetTickCount`/`GetTickCount64`/`Sleep` | relógio + `thread::sleep` |
 | 6 | `_initterm_e` / `_initterm` | percorre a tabela e chama os inicializadores |
@@ -173,23 +175,25 @@ não estava instalada. Ambos foram corrigidos:
 ```
 TEB installed at 0x...
 TLS installed: 11600 template bytes, 0 zero-fill, 2 callback(s)
-implemented: 38 (up from 26)
+implemented: 56
 ```
 
 O entry point **original** `0x14eea6340` executou no processo Linux. O
-`LoadLibraryA` de `api-ms-win-core-libraryloader-l1-2-1.dll` agora é resolvido,
-permitindo que o PE carregue DLLs aplicativas. TEB/PEB e TLS estão instalados.
+`LoadLibraryA` de `api-ms-win-core-libraryloader-l1-2-1.dll` é resolvido e os
+18 imports de `MallocRedirect.dll` (alocador C + `_strdup`/`_dupenv_s`) também,
+via `heap`/`crt_string`. TEB/PEB e TLS estão instalados.
 
 Os callbacks TLS (`0x14e94b890`, `0x14e943700`) foram executados com
-`DLL_PROCESS_ATTACH`. O PE agora chama o entry point e abre a próxima
-fronteira: `MallocRedirect.dll!malloc` (antes `LoadLibraryA`).
+`DLL_PROCESS_ATTACH`. O PE agora chama o entry point e passa do `malloc`; a
+próxima fronteira é `MSVCP140.dll!_Mtx_init_in_situ` (ABI C++ / `MSVCP140`).
 
 ## Próximo passo real
 
-`LoadLibraryA` é a próxima fronteira: é preciso um loader de DLLs que mapeie
-as 88 DLLs do alvo, aplique relocações, resolva imports em ordem e devolva um
-`HMODULE` estável. Isso é trabalho de `pe-loader` (mapeamento) +
-`win32-runtime` (API de bibliotecas), não de um stub.
+`MallocRedirect.dll` está resolvido (18 imports de heap/CRT string). A próxima
+fronteira é `MSVCP140.dll!_Mtx_init_in_situ`: a ABI C++ do runtime MSVC
+(`MSVCP140`/`VCRUNTIME140`), com mutexes, `std::` containers e exceções. Isso
+exige mapear cada símbolo importado para uma implementação compatível, não um
+stub.
 |---:|---|---|
 | 1 | `api-ms-win-core-sysinfo!GetSystemTimeAsFileTime` | FILETIME desde 1601 |
 | 2 | `GetCurrentThreadId` | `SYS_gettid` |
@@ -224,20 +228,22 @@ não estava instalada. Ambos foram corrigidos:
 ```
 TEB installed at 0x...
 TLS installed: 11600 template bytes, 0 zero-fill, 2 callback(s)
-implemented: 38 (up from 26)
+implemented: 56
 ```
 
 O entry point **original** `0x14eea6340` executou no processo Linux. O
-`LoadLibraryA` de `api-ms-win-core-libraryloader-l1-2-1.dll` agora é resolvido,
-permitindo que o PE carregue DLLs aplicativas. TEB/PEB e TLS estão instalados.
+`LoadLibraryA` de `api-ms-win-core-libraryloader-l1-2-1.dll` é resolvido e os
+18 imports de `MallocRedirect.dll` (alocador C + `_strdup`/`_dupenv_s`) também,
+via `heap`/`crt_string`. TEB/PEB e TLS estão instalados.
 
 Os callbacks TLS (`0x14e94b890`, `0x14e943700`) foram executados com
-`DLL_PROCESS_ATTACH`. O PE agora chama o entry point e abre a próxima
-fronteira: `MallocRedirect.dll!malloc` (antes `LoadLibraryA`).
+`DLL_PROCESS_ATTACH`. O PE agora chama o entry point e passa do `malloc`; a
+próxima fronteira é `MSVCP140.dll!_Mtx_init_in_situ` (ABI C++ / `MSVCP140`).
 
 ## Próximo passo real
 
-`LoadLibraryA` é a próxima fronteira: é preciso um loader de DLLs que mapeie
-as 88 DLLs do alvo, aplique relocações, resolva imports em ordem e devolva um
-`HMODULE` estável. Isso é trabalho de `pe-loader` (mapeamento) +
-`win32-runtime` (API de bibliotecas), não de um stub.
+`MallocRedirect.dll` está resolvido (18 imports de heap/CRT string). A próxima
+fronteira é `MSVCP140.dll!_Mtx_init_in_situ`: a ABI C++ do runtime MSVC
+(`MSVCP140`/`VCRUNTIME140`), com mutexes, `std::` containers e exceções. Isso
+exige mapear cada símbolo importado para uma implementação compatível, não um
+stub.
