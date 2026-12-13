@@ -28,12 +28,21 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub mod argv;
 pub mod cpp;
+pub mod crt_convert;
+pub mod crt_filesystem;
+pub mod crt_math;
+pub mod crt_runtime;
+pub mod crt_stdio;
 pub mod crt_string;
+pub mod crt_time;
+pub mod crt_utility;
 pub mod env;
+pub mod errors;
 pub mod fibers;
 pub mod heap;
 pub mod library;
 pub mod memory;
+pub mod sync;
 pub mod teb;
 pub mod tls;
 
@@ -110,9 +119,89 @@ extern "win64" fn get_current_thread_id() -> u32 {
     current_thread_id()
 }
 
+/// Write 100 ns intervals (since 1601) into a FILETIME.
+///
+/// SAFETY: `out` must be null or point to a writable `FileTime`.
+unsafe fn write_filetime(out: *mut FileTime, intervals: u64) {
+    (*out).low = intervals as u32;
+    (*out).high = (intervals >> 32) as u32;
+}
+
+/// `BOOL GetProcessTimes(HANDLE, FILETIME *creation, FILETIME *exit,
+/// FILETIME *kernel, FILETIME *user)`
+///
+/// Reads the real values from `/proc/self/stat` and `/proc/stat`. Returns 0
+/// (explicit failure) if the process accounting cannot be read, rather than
+/// inventing timestamps.
+extern "win64" fn get_process_times(
+    _process: usize,
+    creation: *mut FileTime,
+    exit: *mut FileTime,
+    kernel: *mut FileTime,
+    user: *mut FileTime,
+) -> i32 {
+    // USER_HZ is 100 on Linux regardless of the kernel HZ.
+    const USER_HZ: u64 = 100;
+    const TICKS_TO_100NS: u64 = 10_000_000 / USER_HZ;
+
+    let Some(stat) = std::fs::read_to_string("/proc/self/stat").ok() else {
+        return 0;
+    };
+    // Fields after the parenthesised command name start at field 3 (state).
+    let Some((_, tail)) = stat.rsplit_once(')') else {
+        return 0;
+    };
+    let fields: Vec<&str> = tail.split_whitespace().collect();
+    // utime = field 14, stime = 15, starttime = 22 => tail indices 11, 12, 19.
+    let (Some(utime), Some(stime), Some(starttime)) = (
+        fields.get(11).and_then(|v| v.parse::<u64>().ok()),
+        fields.get(12).and_then(|v| v.parse::<u64>().ok()),
+        fields.get(19).and_then(|v| v.parse::<u64>().ok()),
+    ) else {
+        return 0;
+    };
+    let boot_time = std::fs::read_to_string("/proc/stat").ok().and_then(|text| {
+        text.lines()
+            .find_map(|line| line.strip_prefix("btime "))
+            .and_then(|v| v.trim().parse::<u64>().ok())
+    });
+    let Some(boot_time) = boot_time else {
+        return 0;
+    };
+    let creation_unix_seconds = boot_time + starttime / USER_HZ;
+    let creation_intervals =
+        EPOCH_DIFFERENCE_100NS.saturating_add(creation_unix_seconds.saturating_mul(10_000_000));
+    // SAFETY: every non-null out pointer is a writable FILETIME by contract.
+    unsafe {
+        if !creation.is_null() {
+            write_filetime(creation, creation_intervals);
+        }
+        if !exit.is_null() {
+            write_filetime(exit, 0);
+        }
+        if !kernel.is_null() {
+            write_filetime(kernel, stime.saturating_mul(TICKS_TO_100NS));
+        }
+        if !user.is_null() {
+            write_filetime(user, utime.saturating_mul(TICKS_TO_100NS));
+        }
+    }
+    1
+}
+
 /// `DWORD GetCurrentProcessId(void)`
 extern "win64" fn get_current_process_id() -> u32 {
     std::process::id()
+}
+
+/// `HANDLE GetCurrentProcess(void)` — the pseudo-handle `(HANDLE)-1`.
+extern "win64" fn get_current_process() -> usize {
+    usize::MAX
+}
+
+/// `HANDLE GetCurrentThread(void)` — the pseudo-handle `(HANDLE)-2`.
+extern "win64" fn get_current_thread() -> usize {
+    usize::MAX - 1
 }
 
 /// `BOOL QueryPerformanceCounter(LARGE_INTEGER *)`
@@ -608,8 +697,13 @@ extern "win64" fn p_commode() -> *mut i32 {
 /// Functions registered through `_crt_atexit`, run LIFO at process exit.
 static ATEXIT: std::sync::Mutex<Vec<usize>> = std::sync::Mutex::new(Vec::new());
 
+/// C runtime errno value for invalid argument.
+pub const EINVAL: i32 = 22;
+/// C runtime errno value for range/overflow.
+pub const ERANGE: i32 = 34;
+
 /// `int _crt_atexit(void (*func)(void))` — register, return 0.
-extern "win64" fn crt_atexit(function: usize) -> i32 {
+pub(crate) extern "win64" fn crt_atexit(function: usize) -> i32 {
     if function == 0 {
         return -1;
     }
@@ -771,11 +865,23 @@ fn is_allocator_family(library: &str) -> bool {
     library.to_ascii_lowercase().starts_with("mallocredirect")
 }
 
+/// MSVC C++ runtime libraries whose C11-thread / memory subset is implemented
+/// here. Unimplemented symbols in these DLLs still fall through to the
+/// explicit-failure stub, so this only ever answers what [`implementation_address`]
+/// actually provides.
+fn is_msvcpp_family(library: &str) -> bool {
+    let library = library.to_ascii_lowercase();
+    library.starts_with("msvcp140") || library.starts_with("vcruntime140")
+}
+
 /// Table of the implemented symbols.
 const SYMBOLS: &[&str] = &[
     "GetSystemTimeAsFileTime",
     "GetCurrentThreadId",
     "GetCurrentProcessId",
+    "GetCurrentProcess",
+    "GetCurrentThread",
+    "GetProcessTimes",
     "QueryPerformanceCounter",
     "QueryPerformanceFrequency",
     "GetTickCount",
@@ -833,10 +939,259 @@ const SYMBOLS: &[&str] = &[
     "_aligned_offset_malloc",
     "_aligned_offset_realloc",
     "_aligned_offset_recalloc",
+    "_set_new_mode",
+    "GetProcessHeap",
+    "HeapAlloc",
+    "HeapFree",
+    "HeapReAlloc",
+    "GlobalAlloc",
+    "LocalAlloc",
+    "LocalFree",
+    "GlobalLock",
+    "GlobalUnlock",
     "_strdup",
     "_wcsdup",
     "_dupenv_s",
     "_wdupenv_s",
+    // MSVCP140.dll
+    "_Mtx_init_in_situ",
+    "_Mtx_lock",
+    "_Mtx_trylock",
+    "_Mtx_unlock",
+    "_Mtx_destroy_in_situ",
+    "_Cnd_init_in_situ",
+    "_Cnd_wait",
+    "_Cnd_timedwait",
+    "_Cnd_signal",
+    "_Cnd_broadcast",
+    "_Cnd_destroy_in_situ",
+    "_Thrd_detach",
+    "_Thrd_join",
+    "_Thrd_id",
+    "_Thrd_yield",
+    "_Thrd_hardware_concurrency",
+    "_Xtime_get_ticks",
+    "_Query_perf_counter",
+    "_Query_perf_frequency",
+    "_Strcoll",
+    "_Strxfrm",
+    // errorhandling / debug
+    "GetLastError",
+    "SetLastError",
+    "SetErrorMode",
+    "SetThreadErrorMode",
+    "GetThreadErrorMode",
+    "SetUnhandledExceptionFilter",
+    "UnhandledExceptionFilter",
+    "OutputDebugStringA",
+    "OutputDebugStringW",
+    // synch
+    "InitializeCriticalSection",
+    "InitializeCriticalSectionAndSpinCount",
+    "InitializeCriticalSectionEx",
+    "EnterCriticalSection",
+    "TryEnterCriticalSection",
+    "LeaveCriticalSection",
+    "DeleteCriticalSection",
+    "AcquireSRWLockExclusive",
+    "ReleaseSRWLockExclusive",
+    "AcquireSRWLockShared",
+    "ReleaseSRWLockShared",
+    "TryAcquireSRWLockExclusive",
+    "TryAcquireSRWLockShared",
+    "SleepConditionVariableSRW",
+    "WakeAllConditionVariable",
+    "WakeConditionVariable",
+    "CreateEventW",
+    "SetEvent",
+    "ResetEvent",
+    "CreateSemaphoreA",
+    "ReleaseSemaphore",
+    "OpenMutexA",
+    "WaitForSingleObject",
+    "WaitForSingleObjectEx",
+    "InitOnceBeginInitialize",
+    "InitOnceComplete",
+    // crt-math
+    "__setusermatherr",
+    "_dclass",
+    "_hypotf",
+    "acos",
+    "acosf",
+    "acosh",
+    "asin",
+    "asinf",
+    "asinh",
+    "atan",
+    "atan2",
+    "atan2f",
+    "atanf",
+    "atanh",
+    "cbrt",
+    "cbrtf",
+    "ceil",
+    "ceilf",
+    "cos",
+    "cosf",
+    "cosh",
+    "exp",
+    "exp2",
+    "exp2f",
+    "expf",
+    "expm1",
+    "fabs",
+    "floor",
+    "floorf",
+    "fmax",
+    "fmin",
+    "fmod",
+    "fmodf",
+    "frexp",
+    "hypot",
+    "ldexp",
+    "llround",
+    "log",
+    "log10",
+    "log10f",
+    "log1p",
+    "log2",
+    "log2f",
+    "logf",
+    "lrint",
+    "lround",
+    "lroundf",
+    "modf",
+    "modff",
+    "nan",
+    "nearbyintf",
+    "nextafterf",
+    "pow",
+    "powf",
+    "round",
+    "roundf",
+    "sin",
+    "sinf",
+    "sinh",
+    "sqrt",
+    "sqrtf",
+    "tan",
+    "tanf",
+    "tanh",
+    "trunc",
+    "truncf",
+    // api-ms-win-crt-string
+    "_stricmp",
+    "_strnicmp",
+    "_wcsnicmp",
+    "isalnum",
+    "isalpha",
+    "iscntrl",
+    "isdigit",
+    "islower",
+    "ispunct",
+    "isspace",
+    "isupper",
+    "isxdigit",
+    "iswcntrl",
+    "iswspace",
+    "tolower",
+    "toupper",
+    "strcspn",
+    "strspn",
+    "strpbrk",
+    "strnlen",
+    "wcscmp",
+    "wcscpy_s",
+    "wcscat_s",
+    // api-ms-win-crt-convert / environment
+    "_strtoui64",
+    "atof",
+    "atoi",
+    "atoll",
+    "mbstowcs",
+    "strtod",
+    "strtof",
+    "strtol",
+    "strtoll",
+    "strtoul",
+    "strtoull",
+    "wcstombs",
+    "getenv",
+    "getenv_s",
+    // crt-utility / locale
+    "qsort",
+    "rand",
+    "srand",
+    "localeconv",
+    // crt-time
+    "_time64",
+    "_difftime64",
+    "_gmtime64",
+    "_localtime64",
+    "_gmtime64_s",
+    "_localtime64_s",
+    "_mktime64",
+    "_tzset",
+    "_get_timezone",
+    "_get_dstbias",
+    "strftime",
+    "_wutime64",
+    // crt-runtime
+    "_errno",
+    "_set_errno",
+    "_initialize_onexit_table",
+    "_register_onexit_function",
+    "_register_thread_local_exe_atexit_callback",
+    "exit",
+    "_exit",
+    "_cexit",
+    "_c_exit",
+    "quick_exit",
+    "abort",
+    "_set_invalid_parameter_handler",
+    "_invalid_parameter_noinfo",
+    "_invalid_parameter_noinfo_noreturn",
+    "_invoke_watson",
+    "set_terminate",
+    "terminate",
+    "signal",
+    "raise",
+    "strerror",
+    "strerror_s",
+    "_get_wide_winmain_command_line",
+    "_seh_filter_exe",
+    // math sign predicates
+    "_dsign",
+    "_fdsign",
+    "_ldsign",
+    // crt-stdio
+    "__acrt_iob_func",
+    "fopen",
+    "_wfopen",
+    "_wfopen_s",
+    "_wfsopen",
+    "fclose",
+    "fread",
+    "fwrite",
+    "fgets",
+    "fputs",
+    "fflush",
+    "feof",
+    "ferror",
+    "fseek",
+    "ftell",
+    "_fseeki64",
+    "_ftelli64",
+    "setvbuf",
+    "_fileno",
+    "_write",
+    "_commit",
+    "_setmaxstdio",
+    "_setmode",
+    // crt-filesystem
+    "_wstat64",
+    "_stat64i32",
+    "_wchmod",
 ];
 
 /// Address of a real implementation, or `None`.
@@ -850,6 +1205,9 @@ pub fn implementation_address(symbol: &str) -> Option<u64> {
         "GetSystemTimeAsFileTime" => address_of!(get_system_time_as_file_time),
         "GetCurrentThreadId" => address_of!(get_current_thread_id),
         "GetCurrentProcessId" => address_of!(get_current_process_id),
+        "GetCurrentProcess" => address_of!(get_current_process),
+        "GetCurrentThread" => address_of!(get_current_thread),
+        "GetProcessTimes" => address_of!(get_process_times),
         "QueryPerformanceCounter" => address_of!(query_performance_counter),
         "QueryPerformanceFrequency" => address_of!(query_performance_frequency),
         "GetTickCount" => address_of!(get_tick_count),
@@ -911,11 +1269,272 @@ pub fn implementation_address(symbol: &str) -> Option<u64> {
         "_aligned_offset_malloc" => address_of!(crate::heap::aligned_offset_malloc),
         "_aligned_offset_realloc" => address_of!(crate::heap::aligned_offset_realloc),
         "_aligned_offset_recalloc" => address_of!(crate::heap::aligned_offset_recalloc),
+        "_set_new_mode" => address_of!(crate::heap::set_new_mode),
+        "GetProcessHeap" => address_of!(crate::heap::get_process_heap),
+        "HeapAlloc" => address_of!(crate::heap::heap_alloc),
+        "HeapFree" => address_of!(crate::heap::heap_free),
+        "HeapReAlloc" => address_of!(crate::heap::heap_realloc),
+        "GlobalAlloc" => address_of!(crate::heap::global_alloc),
+        "LocalAlloc" => address_of!(crate::heap::local_alloc),
+        "LocalFree" => address_of!(crate::heap::local_free),
+        "GlobalLock" => address_of!(crate::heap::global_lock),
+        "GlobalUnlock" => address_of!(crate::heap::global_unlock),
         // MallocRedirect.dll — CRT string helpers (crt_string.rs)
         "_strdup" => address_of!(crate::crt_string::strdup),
         "_wcsdup" => address_of!(crate::crt_string::wcsdup),
         "_dupenv_s" => address_of!(crate::crt_string::dupenv_s),
         "_wdupenv_s" => address_of!(crate::crt_string::wdupenv_s),
+        // api-ms-win-crt-string (crt_string.rs)
+        "_stricmp" => address_of!(crate::crt_string::stricmp),
+        "_strnicmp" => address_of!(crate::crt_string::strnicmp),
+        "_wcsnicmp" => address_of!(crate::crt_string::wcsnicmp),
+        "isalnum" => address_of!(crate::crt_string::isalnum),
+        "isalpha" => address_of!(crate::crt_string::isalpha),
+        "iscntrl" => address_of!(crate::crt_string::iscntrl),
+        "isdigit" => address_of!(crate::crt_string::isdigit),
+        "islower" => address_of!(crate::crt_string::islower),
+        "ispunct" => address_of!(crate::crt_string::ispunct),
+        "isspace" => address_of!(crate::crt_string::isspace),
+        "isupper" => address_of!(crate::crt_string::isupper),
+        "isxdigit" => address_of!(crate::crt_string::isxdigit),
+        "iswcntrl" => address_of!(crate::crt_string::iswcntrl),
+        "iswspace" => address_of!(crate::crt_string::iswspace),
+        "tolower" => address_of!(crate::crt_string::tolower),
+        "toupper" => address_of!(crate::crt_string::toupper),
+        "strcspn" => address_of!(crate::crt_string::strcspn),
+        "strspn" => address_of!(crate::crt_string::strspn),
+        "strpbrk" => address_of!(crate::crt_string::strpbrk),
+        "strnlen" => address_of!(crate::crt_string::strnlen_ascii),
+        "wcscmp" => address_of!(crate::crt_string::wcscmp),
+        "wcscpy_s" => address_of!(crate::crt_string::wcscpy_s),
+        "wcscat_s" => address_of!(crate::crt_string::wcscat_s),
+        // api-ms-win-crt-convert / environment (crt_convert.rs)
+        "_strtoui64" => address_of!(crate::crt_convert::strtoui64),
+        "atof" => address_of!(crate::crt_convert::atof),
+        "atoi" => address_of!(crate::crt_convert::atoi),
+        "atoll" => address_of!(crate::crt_convert::atoll),
+        "mbstowcs" => address_of!(crate::crt_convert::mbstowcs),
+        "strtod" => address_of!(crate::crt_convert::strtod),
+        "strtof" => address_of!(crate::crt_convert::strtof),
+        "strtol" => address_of!(crate::crt_convert::strtol),
+        "strtoll" => address_of!(crate::crt_convert::strtoll),
+        "strtoul" => address_of!(crate::crt_convert::strtoul),
+        "strtoull" => address_of!(crate::crt_convert::strtoull),
+        "wcstombs" => address_of!(crate::crt_convert::wcstombs),
+        "getenv" => address_of!(crate::crt_convert::getenv),
+        "getenv_s" => address_of!(crate::crt_convert::getenv_s),
+        // api-ms-win-crt-utility / locale (crt_utility.rs)
+        "qsort" => address_of!(crate::crt_utility::qsort),
+        "rand" => address_of!(crate::crt_utility::rand),
+        "srand" => address_of!(crate::crt_utility::srand),
+        "localeconv" => address_of!(crate::crt_utility::localeconv),
+        // api-ms-win-crt-time (crt_time.rs)
+        "_time64" => address_of!(crate::crt_time::time64),
+        "_difftime64" => address_of!(crate::crt_time::difftime64),
+        "_gmtime64" => address_of!(crate::crt_time::gmtime64),
+        "_localtime64" => address_of!(crate::crt_time::localtime64),
+        "_gmtime64_s" => address_of!(crate::crt_time::gmtime64_s),
+        "_localtime64_s" => address_of!(crate::crt_time::localtime64_s),
+        "_mktime64" => address_of!(crate::crt_time::mktime64),
+        "_tzset" => address_of!(crate::crt_time::tzset_crt),
+        "_get_timezone" => address_of!(crate::crt_time::get_timezone),
+        "_get_dstbias" => address_of!(crate::crt_time::get_dstbias),
+        "strftime" => address_of!(crate::crt_time::strftime_crt),
+        "_wutime64" => address_of!(crate::crt_time::wutime64),
+        // api-ms-win-crt-runtime process/error (crt_runtime.rs)
+        "_errno" => address_of!(crate::crt_runtime::errno),
+        "_set_errno" => address_of!(crate::crt_runtime::set_errno),
+        "_initialize_onexit_table" => address_of!(crate::crt_runtime::initialize_onexit_table),
+        "_register_onexit_function" => address_of!(crate::crt_runtime::register_onexit_function),
+        "_register_thread_local_exe_atexit_callback" => {
+            address_of!(crate::crt_runtime::register_thread_local_exe_atexit_callback)
+        }
+        "exit" => address_of!(crate::crt_runtime::exit),
+        "_exit" => address_of!(crate::crt_runtime::underscore_exit),
+        "_cexit" => address_of!(crate::crt_runtime::cexit),
+        "_c_exit" => address_of!(crate::crt_runtime::c_exit),
+        "quick_exit" => address_of!(crate::crt_runtime::quick_exit),
+        "abort" => address_of!(crate::crt_runtime::abort),
+        "_set_invalid_parameter_handler" => {
+            address_of!(crate::crt_runtime::set_invalid_parameter_handler)
+        }
+        "_invalid_parameter_noinfo" => address_of!(crate::crt_runtime::invalid_parameter_noinfo),
+        "_invalid_parameter_noinfo_noreturn" => {
+            address_of!(crate::crt_runtime::invalid_parameter_noinfo_noreturn)
+        }
+        "_invoke_watson" => address_of!(crate::crt_runtime::invoke_watson),
+        "set_terminate" => address_of!(crate::crt_runtime::set_terminate),
+        "terminate" => address_of!(crate::crt_runtime::terminate),
+        "signal" => address_of!(crate::crt_runtime::signal),
+        "raise" => address_of!(crate::crt_runtime::raise),
+        "strerror" => address_of!(crate::crt_runtime::strerror),
+        "strerror_s" => address_of!(crate::crt_runtime::strerror_s),
+        "_get_wide_winmain_command_line" => {
+            address_of!(crate::crt_runtime::get_wide_winmain_command_line)
+        }
+        "_seh_filter_exe" => address_of!(crate::crt_runtime::seh_filter_exe),
+        // math sign predicates (crt_math.rs)
+        "_dsign" => address_of!(crate::crt_math::dsign),
+        "_fdsign" => address_of!(crate::crt_math::fdsign),
+        "_ldsign" => address_of!(crate::crt_math::ldsign),
+        // api-ms-win-crt-stdio (crt_stdio.rs)
+        "__acrt_iob_func" => address_of!(crate::crt_stdio::acrt_iob_func),
+        "fopen" => address_of!(crate::crt_stdio::fopen_crt),
+        "_wfopen" => address_of!(crate::crt_stdio::wfopen),
+        "_wfopen_s" => address_of!(crate::crt_stdio::wfopen_s),
+        "_wfsopen" => address_of!(crate::crt_stdio::wfsopen),
+        "fclose" => address_of!(crate::crt_stdio::fclose_crt),
+        "fread" => address_of!(crate::crt_stdio::fread_crt),
+        "fwrite" => address_of!(crate::crt_stdio::fwrite_crt),
+        "fgets" => address_of!(crate::crt_stdio::fgets_crt),
+        "fputs" => address_of!(crate::crt_stdio::fputs_crt),
+        "fflush" => address_of!(crate::crt_stdio::fflush_crt),
+        "feof" => address_of!(crate::crt_stdio::feof_crt),
+        "ferror" => address_of!(crate::crt_stdio::ferror_crt),
+        "fseek" => address_of!(crate::crt_stdio::fseek_crt),
+        "ftell" => address_of!(crate::crt_stdio::ftell_crt),
+        "_fseeki64" => address_of!(crate::crt_stdio::fseeki64),
+        "_ftelli64" => address_of!(crate::crt_stdio::ftelli64),
+        "setvbuf" => address_of!(crate::crt_stdio::setvbuf_crt),
+        "_fileno" => address_of!(crate::crt_stdio::fileno_crt),
+        "_write" => address_of!(crate::crt_stdio::write_crt),
+        "_commit" => address_of!(crate::crt_stdio::commit),
+        "_setmaxstdio" => address_of!(crate::crt_stdio::setmaxstdio),
+        "_setmode" => address_of!(crate::crt_stdio::setmode),
+        // api-ms-win-crt-filesystem (crt_filesystem.rs)
+        "_wstat64" => address_of!(crate::crt_filesystem::wstat64),
+        "_stat64i32" => address_of!(crate::crt_filesystem::stat64i32),
+        "_wchmod" => address_of!(crate::crt_filesystem::wchmod),
+        // MSVCP140.dll — C11 threads subset (cpp.rs)
+        "_Mtx_init_in_situ" => address_of!(crate::cpp::mtx_init_in_situ),
+        "_Mtx_lock" => address_of!(crate::cpp::mtx_lock),
+        "_Mtx_trylock" => address_of!(crate::cpp::mtx_trylock),
+        "_Mtx_unlock" => address_of!(crate::cpp::mtx_unlock),
+        "_Mtx_destroy_in_situ" => address_of!(crate::cpp::mtx_destroy_in_situ),
+        "_Cnd_init_in_situ" => address_of!(crate::cpp::cnd_init_in_situ),
+        "_Cnd_wait" => address_of!(crate::cpp::cnd_wait),
+        "_Cnd_timedwait" => address_of!(crate::cpp::cnd_timedwait),
+        "_Cnd_signal" => address_of!(crate::cpp::cnd_signal),
+        "_Cnd_broadcast" => address_of!(crate::cpp::cnd_broadcast),
+        "_Cnd_destroy_in_situ" => address_of!(crate::cpp::cnd_destroy_in_situ),
+        "_Thrd_detach" => address_of!(crate::cpp::thrd_detach),
+        "_Thrd_join" => address_of!(crate::cpp::thrd_join),
+        "_Thrd_id" => address_of!(crate::cpp::thrd_id),
+        "_Thrd_yield" => address_of!(crate::cpp::thrd_yield),
+        "_Thrd_hardware_concurrency" => address_of!(crate::cpp::thrd_hardware_concurrency),
+        "_Xtime_get_ticks" => address_of!(crate::cpp::xtime_get_ticks),
+        "_Query_perf_counter" => address_of!(crate::cpp::query_perf_counter),
+        "_Query_perf_frequency" => address_of!(crate::cpp::query_perf_frequency),
+        "_Strcoll" => address_of!(crate::cpp::strcoll),
+        "_Strxfrm" => address_of!(crate::cpp::strxfrm),
+        // api-ms-win-core-errorhandling / debug (errors.rs)
+        "GetLastError" => address_of!(crate::errors::get_last_error),
+        "SetLastError" => address_of!(crate::errors::set_last_error),
+        "SetErrorMode" => address_of!(crate::errors::set_error_mode),
+        "SetThreadErrorMode" => address_of!(crate::errors::set_thread_error_mode),
+        "GetThreadErrorMode" => address_of!(crate::errors::get_thread_error_mode),
+        "SetUnhandledExceptionFilter" => address_of!(crate::errors::set_unhandled_exception_filter),
+        "UnhandledExceptionFilter" => address_of!(crate::errors::unhandled_exception_filter),
+        "OutputDebugStringA" => address_of!(crate::errors::output_debug_string_a),
+        "OutputDebugStringW" => address_of!(crate::errors::output_debug_string_w),
+        // api-ms-win-core-synch* (sync.rs)
+        "InitializeCriticalSection" => address_of!(crate::sync::initialize_critical_section),
+        "InitializeCriticalSectionAndSpinCount" => {
+            address_of!(crate::sync::initialize_critical_section_and_spin_count)
+        }
+        "InitializeCriticalSectionEx" => {
+            address_of!(crate::sync::initialize_critical_section_ex)
+        }
+        "EnterCriticalSection" => address_of!(crate::sync::enter_critical_section),
+        "TryEnterCriticalSection" => address_of!(crate::sync::try_enter_critical_section),
+        "LeaveCriticalSection" => address_of!(crate::sync::leave_critical_section),
+        "DeleteCriticalSection" => address_of!(crate::sync::delete_critical_section),
+        "AcquireSRWLockExclusive" => address_of!(crate::sync::acquire_srw_lock_exclusive),
+        "ReleaseSRWLockExclusive" => address_of!(crate::sync::release_srw_lock_exclusive),
+        "AcquireSRWLockShared" => address_of!(crate::sync::acquire_srw_lock_shared),
+        "ReleaseSRWLockShared" => address_of!(crate::sync::release_srw_lock_shared),
+        "TryAcquireSRWLockExclusive" => address_of!(crate::sync::try_acquire_srw_lock_exclusive),
+        "TryAcquireSRWLockShared" => address_of!(crate::sync::try_acquire_srw_lock_shared),
+        "SleepConditionVariableSRW" => address_of!(crate::sync::sleep_condition_variable_srw),
+        "WakeAllConditionVariable" => address_of!(crate::sync::wake_all_condition_variable),
+        "WakeConditionVariable" => address_of!(crate::sync::wake_condition_variable),
+        "CreateEventW" => address_of!(crate::sync::create_event_w),
+        "SetEvent" => address_of!(crate::sync::set_event),
+        "ResetEvent" => address_of!(crate::sync::reset_event),
+        "CreateSemaphoreA" => address_of!(crate::sync::create_semaphore_a),
+        "ReleaseSemaphore" => address_of!(crate::sync::release_semaphore),
+        "OpenMutexA" => address_of!(crate::sync::open_mutex_a),
+        "WaitForSingleObject" => address_of!(crate::sync::wait_for_single_object),
+        "WaitForSingleObjectEx" => address_of!(crate::sync::wait_for_single_object_ex),
+        "InitOnceBeginInitialize" => address_of!(crate::sync::init_once_begin_initialize),
+        "InitOnceComplete" => address_of!(crate::sync::init_once_complete),
+        // api-ms-win-crt-math (crt_math.rs)
+        "__setusermatherr" => address_of!(crate::crt_math::setusermatherr),
+        "_dclass" => address_of!(crate::crt_math::dclass),
+        "_hypotf" => address_of!(crate::crt_math::_hypotf),
+        "acos" => address_of!(crate::crt_math::acos),
+        "acosf" => address_of!(crate::crt_math::acosf),
+        "acosh" => address_of!(crate::crt_math::acosh),
+        "asin" => address_of!(crate::crt_math::asin),
+        "asinf" => address_of!(crate::crt_math::asinf),
+        "asinh" => address_of!(crate::crt_math::asinh),
+        "atan" => address_of!(crate::crt_math::atan),
+        "atan2" => address_of!(crate::crt_math::atan2),
+        "atan2f" => address_of!(crate::crt_math::atan2f),
+        "atanf" => address_of!(crate::crt_math::atanf),
+        "atanh" => address_of!(crate::crt_math::atanh),
+        "cbrt" => address_of!(crate::crt_math::cbrt),
+        "cbrtf" => address_of!(crate::crt_math::cbrtf),
+        "ceil" => address_of!(crate::crt_math::ceil),
+        "ceilf" => address_of!(crate::crt_math::ceilf),
+        "cos" => address_of!(crate::crt_math::cos),
+        "cosf" => address_of!(crate::crt_math::cosf),
+        "cosh" => address_of!(crate::crt_math::cosh),
+        "exp" => address_of!(crate::crt_math::exp),
+        "exp2" => address_of!(crate::crt_math::exp2),
+        "exp2f" => address_of!(crate::crt_math::exp2f),
+        "expf" => address_of!(crate::crt_math::expf),
+        "expm1" => address_of!(crate::crt_math::expm1),
+        "fabs" => address_of!(crate::crt_math::fabs),
+        "floor" => address_of!(crate::crt_math::floor),
+        "floorf" => address_of!(crate::crt_math::floorf),
+        "fmax" => address_of!(crate::crt_math::fmax),
+        "fmin" => address_of!(crate::crt_math::fmin),
+        "fmod" => address_of!(crate::crt_math::fmod),
+        "fmodf" => address_of!(crate::crt_math::fmodf),
+        "frexp" => address_of!(crate::crt_math::frexp),
+        "hypot" => address_of!(crate::crt_math::hypot),
+        "ldexp" => address_of!(crate::crt_math::ldexp),
+        "llround" => address_of!(crate::crt_math::llround),
+        "log" => address_of!(crate::crt_math::log),
+        "log10" => address_of!(crate::crt_math::log10),
+        "log10f" => address_of!(crate::crt_math::log10f),
+        "log1p" => address_of!(crate::crt_math::log1p),
+        "log2" => address_of!(crate::crt_math::log2),
+        "log2f" => address_of!(crate::crt_math::log2f),
+        "logf" => address_of!(crate::crt_math::logf),
+        "lrint" => address_of!(crate::crt_math::lrint),
+        "lround" => address_of!(crate::crt_math::lround),
+        "lroundf" => address_of!(crate::crt_math::lroundf),
+        "modf" => address_of!(crate::crt_math::modf),
+        "modff" => address_of!(crate::crt_math::modff),
+        "nan" => address_of!(crate::crt_math::nan),
+        "nearbyintf" => address_of!(crate::crt_math::nearbyintf),
+        "nextafterf" => address_of!(crate::crt_math::nextafterf),
+        "pow" => address_of!(crate::crt_math::pow),
+        "powf" => address_of!(crate::crt_math::powf),
+        "round" => address_of!(crate::crt_math::round),
+        "roundf" => address_of!(crate::crt_math::roundf),
+        "sin" => address_of!(crate::crt_math::sin),
+        "sinf" => address_of!(crate::crt_math::sinf),
+        "sinh" => address_of!(crate::crt_math::sinh),
+        "sqrt" => address_of!(crate::crt_math::sqrt),
+        "sqrtf" => address_of!(crate::crt_math::sqrtf),
+        "tan" => address_of!(crate::crt_math::tan),
+        "tanf" => address_of!(crate::crt_math::tanf),
+        "tanh" => address_of!(crate::crt_math::tanh),
+        "trunc" => address_of!(crate::crt_math::trunc),
+        "truncf" => address_of!(crate::crt_math::truncf),
         _ => return None,
     };
     Some(address)
@@ -967,6 +1586,7 @@ impl NativeImports {
             || is_kernel_family(library)
             || is_crt_family(library)
             || is_allocator_family(library)
+            || is_msvcpp_family(library)
         {
             implementation_address(symbol)
         } else {
@@ -1083,6 +1703,37 @@ mod tests {
         }
         // The allocator family must not answer unrelated libraries.
         assert!(imports.resolve("fmod.dll", "malloc").is_none());
+    }
+
+    #[test]
+    fn resolve_serves_msvcp_threads_subset_only() {
+        let imports = NativeImports::new();
+        for symbol in [
+            "_Mtx_init_in_situ",
+            "_Mtx_lock",
+            "_Mtx_unlock",
+            "_Cnd_wait",
+            "_Cnd_signal",
+            "_Thrd_id",
+            "_Xtime_get_ticks",
+        ] {
+            assert!(
+                imports.resolve("MSVCP140.dll", symbol).is_some(),
+                "MSVCP140.dll!{symbol} should resolve"
+            );
+        }
+        // VCRUNTIME140 memory helpers are answered; the C++ EH symbols are not.
+        assert!(imports.resolve("VCRUNTIME140.dll", "memcpy").is_some());
+        assert!(imports
+            .resolve("VCRUNTIME140.dll", "_CxxThrowException")
+            .is_none());
+        // Unimplemented C++ streams must still fail explicitly.
+        assert!(imports
+            .resolve(
+                "MSVCP140.dll",
+                "?cout@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A"
+            )
+            .is_none());
     }
 
     #[test]

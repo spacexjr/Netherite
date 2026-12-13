@@ -21,11 +21,113 @@
 
 use std::alloc::{alloc, dealloc, Layout};
 use std::ptr;
+use std::sync::atomic::{AtomicI32, Ordering};
 
 /// Header bytes kept immediately before every user pointer.
 const HEADER: usize = 32;
 /// Minimum alignment of `malloc` results (Windows x64 CRT behaviour).
 const MIN_ALIGN: usize = 16;
+
+/// `_new_mode` flag: when non-zero, a failed `malloc` would invoke the
+/// `new_handler` (MSVC `_set_new_mode`). Stored for fidelity even though this
+/// allocator never installs a handler.
+static NEW_MODE: AtomicI32 = AtomicI32::new(0);
+
+/// `int _set_new_mode(int new_mode)` — returns the previous mode.
+pub extern "win64" fn set_new_mode(new_mode: i32) -> i32 {
+    NEW_MODE.swap(new_mode, Ordering::SeqCst)
+}
+
+/// `HEAP_ZERO_MEMORY` / `GMEM_ZEROINIT` / `LMEM_ZEROINIT` — zero the block.
+const MEM_ZEROINIT: u32 = 0x0000_0040;
+/// `HEAP_ZERO_MEMORY`.
+const HEAP_ZERO_MEMORY: u32 = 0x0000_0008;
+
+/// The single process heap this runtime exposes.
+static PROCESS_HEAP: u8 = 0;
+
+/// `HANDLE GetProcessHeap(void)`
+pub extern "win64" fn get_process_heap() -> usize {
+    std::ptr::addr_of!(PROCESS_HEAP) as usize
+}
+
+fn is_process_heap(heap: usize) -> bool {
+    heap == 0 || heap == get_process_heap()
+}
+
+/// `LPVOID HeapAlloc(HANDLE heap, DWORD flags, SIZE_T size)`
+pub extern "win64" fn heap_alloc(heap: usize, flags: u32, size: usize) -> *mut u8 {
+    if !is_process_heap(heap) {
+        return ptr::null_mut();
+    }
+    if flags & HEAP_ZERO_MEMORY != 0 {
+        calloc(1, size)
+    } else {
+        malloc(size)
+    }
+}
+
+/// `BOOL HeapFree(HANDLE heap, DWORD flags, LPVOID memory)`
+pub extern "win64" fn heap_free(heap: usize, _flags: u32, memory: *mut u8) -> i32 {
+    if !is_process_heap(heap) {
+        return 0;
+    }
+    free(memory);
+    1
+}
+
+/// `LPVOID HeapReAlloc(HANDLE heap, DWORD flags, LPVOID memory, SIZE_T size)`
+pub extern "win64" fn heap_realloc(
+    heap: usize,
+    flags: u32,
+    memory: *mut u8,
+    size: usize,
+) -> *mut u8 {
+    if !is_process_heap(heap) {
+        return ptr::null_mut();
+    }
+    let old_size = msize(memory);
+    let replacement = realloc(memory, size);
+    if !replacement.is_null() && flags & HEAP_ZERO_MEMORY != 0 && size > old_size {
+        // SAFETY: `replacement` covers `size` bytes; `old_size..size` is new.
+        unsafe { ptr::write_bytes(replacement.add(old_size), 0, size - old_size) };
+    }
+    replacement
+}
+
+/// `HGLOBAL GlobalAlloc(UINT flags, SIZE_T size)`
+pub extern "win64" fn global_alloc(flags: u32, size: usize) -> *mut u8 {
+    if flags & MEM_ZEROINIT != 0 {
+        calloc(1, size)
+    } else {
+        malloc(size)
+    }
+}
+
+/// `HLOCAL LocalAlloc(UINT flags, SIZE_T size)`
+pub extern "win64" fn local_alloc(flags: u32, size: usize) -> *mut u8 {
+    if flags & MEM_ZEROINIT != 0 {
+        calloc(1, size)
+    } else {
+        malloc(size)
+    }
+}
+
+/// `HLOCAL LocalFree(HLOCAL memory)` — returns NULL on success.
+pub extern "win64" fn local_free(memory: *mut u8) -> *mut u8 {
+    free(memory);
+    ptr::null_mut()
+}
+
+/// `LPVOID GlobalLock(HGLOBAL handle)` — fixed blocks lock by identity.
+pub extern "win64" fn global_lock(handle: *mut u8) -> *mut u8 {
+    handle
+}
+
+/// `BOOL GlobalUnlock(HGLOBAL handle)` — fixed blocks are never counted.
+pub extern "win64" fn global_unlock(_handle: *mut u8) -> i32 {
+    1
+}
 
 #[repr(C)]
 struct Header {
@@ -398,5 +500,35 @@ mod tests {
     fn free_null_is_a_no_op() {
         free(ptr::null_mut());
         assert_eq!(msize(ptr::null_mut()), 0);
+    }
+
+    #[test]
+    fn win32_heap_wrappers_use_the_real_allocator() {
+        let heap = get_process_heap();
+        assert_ne!(heap, 0);
+        let block = heap_alloc(heap, HEAP_ZERO_MEMORY, 16);
+        assert!(!block.is_null());
+        // SAFETY: 16 zeroed bytes were returned.
+        unsafe {
+            for index in 0..16 {
+                assert_eq!(*block.add(index), 0);
+            }
+        }
+        let grown = heap_realloc(heap, HEAP_ZERO_MEMORY, block, 32);
+        assert!(!grown.is_null());
+        assert_eq!(msize(grown), 32);
+        // SAFETY: the grown tail is zeroed by the wrapper.
+        unsafe {
+            for index in 16..32 {
+                assert_eq!(*grown.add(index), 0);
+            }
+        }
+        assert_eq!(heap_free(heap, 0, grown), 1);
+        assert!(heap_alloc(0xdead_beef, 0, 8).is_null());
+
+        let global = global_alloc(MEM_ZEROINIT, 8);
+        assert_eq!(global_lock(global), global);
+        assert_eq!(global_unlock(global), 1);
+        assert!(local_free(global).is_null());
     }
 }

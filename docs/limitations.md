@@ -83,7 +83,7 @@ implementação ainda não existe).
 - `netherite-run --enter`: instala um reporter de `SIGSEGV`/`SIGILL`/`SIGBUS`
   (RIP/RSP/fault), instala TEB/PEB e TLS, e chama o entry point; no primeiro
   import sem implementação o stub imprime o símbolo e aborta.
-- `stubs`: um stub x86-64 por import não implementado (956), com log
+- `stubs`: um stub x86-64 por import não implementado (719), com log
   `UNIMPLEMENTED import <lib>!<sym>` e `SIGABRT` na primeira chamada; nunca
   devolve sucesso falso. Teste de abort em processo filho.
 - Testes: imagem sintética (relocação, IAT, proteções, `call_entry`), stubs
@@ -92,19 +92,25 @@ implementação ainda não existe).
 
 **Não existe**
 
-- Import real para a maioria dos 1012 símbolos: 56 têm implementação,
-  956 continuam em stub de falha explícita.
-- `LoadLibraryA`/`GetProcAddress`/e `FreeLibrary` de DLLs libraryloader:
-  - `LoadLibraryA` de `api-ms-win-core-libraryloader-l1-2-1.dll` agora resolvido
-  - `GetProcAddress` de `api-ms-win-core-libraryloader-l1-2-0.dll` resolvido
-  - `FreeLibrary` de `api-ms-win-core-libraryloader-l1-2-0.dll` resolvido
-  - PE agora entra no entry point, TEB/PEB e TLS instalados
-- `MallocRedirect.dll` (18 imports) resolvido via `heap` + `crt_string`:
-  `malloc`/`free`/`calloc`/`realloc`, `_msize`, `_expand`, as variantes
-  `_aligned_*`, `_strdup`/`_wcsdup` e `_dupenv_s`/`_wdupenv_s`.
-  - O PE agora passa do `malloc`
-  - Próximo bloqueio: `MSVCP140.dll!_Mtx_init_in_situ` (ABI C++)
-- `LoadLibraryA`/`GetProcAddress` e o carregamento das 88 DLLs (outros símbolos)
+- Import real para parte dos 1012 símbolos: 293 têm implementação,
+  719 continuam em stub de falha explícita.
+  - Resolvidos nesta fase: loader básico (`LoadLibraryA`/`GetProcAddress`/
+    `FreeLibrary`), `MallocRedirect.dll`, `api-ms-win-crt-*` (math, string,
+    convert, environment, utility, locale, time, runtime, stdio de arquivo,
+    filesystem, heap), sincronização, error-handling e heap Win32.
+- **Bloco C++ (`MSVCP140` + `VCRUNTIME140`/`1`), 173 símbolos**: iostreams
+  (`std::ios_base`, `basic_ostream`), locale/`codecvt`, `Concurrency` e
+  SEH/unwind (`_CxxThrowException`, `__CxxFrameHandler*`).
+- **Bloco GUI/rede/segurança, 117 símbolos**: `USER32`, `GDI32`, `WS2_32`,
+  `crypt32`/`bcrypt`, `oleaut32` — serão mapeados sobre Vulkan/PipeWire.
+- **Win32 core / api-sets, 141 símbolos**: registry, file, memory,
+  process-threads, com, console, threadpool, etc.
+- **DLLs empacotadas, 282 símbolos**: `fmod`, `cohtml`, `libHttpClient`,
+  `PlayFabMultiplayerGDK`, `Microsoft.Xbox.Services.C.Thunks`, `WERHandler`,
+  `WindowsAppRuntime.Bootstrap` — devem ser mapeadas pelo loader, não
+  reimplementadas símbolo a símbolo.
+- `__stdio_common_v*printf`/`v*scanf` (9) e `_beginthreadex` (TEB por thread).
+- `LoadLibraryA`/`GetProcAddress` das 88 DLLs aplicativas além do subconjunto.
 - Semântica correta de delay-load: a flag é registrada no stub, mas o IAT é
   patcheado direto (o thunk de delay-load ainda não existe).
 
@@ -112,7 +118,7 @@ implementação ainda não existe).
 
 ## 1.2 `win32-runtime` (camada Win32 real)
 
-**Existe** (56 imports do alvo, com teste)
+**Existe** (293 imports do alvo, com teste)
 
 - **TEB/PEB** (`teb`): `gs` base via `arch_prctl(ARCH_SET_GS)`, `Self`,
   `StackBase`/`StackLimit` do pthread atual, `ClientId`,
@@ -121,28 +127,71 @@ implementação ainda não existe).
   alvo), instala o slot 0 em `TEB+0x58`, grava `_tls_index` e executa os
   callbacks com `DLL_PROCESS_ATTACH`.
 - **Tempo/processo**: `GetSystemTimeAsFileTime`, `GetCurrentThreadId`,
-  `GetCurrentProcessId`, `QueryPerformanceCounter/Frequency`,
-  `GetTickCount(64)`, `Sleep`, `IsDebuggerPresent`,
-  `IsProcessorFeaturePresent`.
+  `GetCurrentProcessId`, `GetCurrentProcess`/`GetCurrentThread` (pseudo-handles
+  -1/-2), `GetProcessTimes` (real, de `/proc/self/stat` + `/proc/stat`),
+  `QueryPerformanceCounter/Frequency`, `GetTickCount(64)`, `Sleep`,
+  `IsDebuggerPresent`, `IsProcessorFeaturePresent`.
 - **CRT**: `_initterm(_e)`, `_set_app_type`, `_set_fmode`, `__p__commode`,
   `_crt_atexit`, `_configure_wide_argv`, `_configthreadlocale`,
   `_initialize_wide/narrow_environment`.
 - **Win32**: `InitializeSListHead`, `GetEnvironmentVariableA/W`,
   `FlsAlloc/Free/GetValue/SetValue`, `GetSystemInfo`/`GetNativeSystemInfo`.
+- **Erros/debug** (`errors`): `GetLastError`/`SetLastError` por thread (TLS),
+  `SetErrorMode`, `Set/GetThreadErrorMode`, `SetUnhandledExceptionFilter`
+  (retorna o filtro anterior), `UnhandledExceptionFilter`,
+  `OutputDebugStringA/W`.
 - **Heap** (`heap`): alocador C real sobre o `GlobalAlloc` do Rust, com header
-  de 32 bytes, `malloc`/`free`/`calloc`/`realloc`, `_msize`, `_expand` e a
-  família `_aligned_*` (16 bytes de alinhamento mínimo como o CRT x64).
+  de 32 bytes, `malloc`/`free`/`calloc`/`realloc`, `_msize`, `_expand`, a
+  família `_aligned_*` (16 bytes de alinhamento mínimo como o CRT x64),
+  `_set_new_mode`, e a API Win32 (`GetProcessHeap`, `HeapAlloc/Free/ReAlloc`,
+  `GlobalAlloc/LocalAlloc/LocalFree`, `GlobalLock/Unlock`).
 - **CRT string** (`crt_string`): `_strdup`, `_wcsdup`, `_dupenv_s`,
-  `_wdupenv_s` alocando pelo heap.
+  `_wdupenv_s`, `_stricmp`/`_strnicmp`/`_wcsnicmp`, as 11 classificações
+  `is*`/`isw*`, `tolower`/`toupper`, `strcspn`/`strspn`/`strpbrk`/`strnlen`,
+  `wcscmp`, `wcscpy_s`/`wcscat_s`.
+- **CRT convert/env** (`crt_convert`): `strtol`/`strtoul`/`strtoll`/`strtoull`/
+  `_strtoui64` com `endptr` e base 0/8/10/16, `strtod`/`strtof`/`atof`,
+  `atoi`/`atoll`, `mbstowcs`/`wcstombs` (UTF-8↔UTF-16), `getenv`/`getenv_s`.
+- **CRT utility/locale** (`crt_utility`): `qsort` chamando o comparador Win64,
+  `rand`/`srand` com o LCG da MSVC, `localeconv` (locale "C").
+- **CRT time** (`crt_time`): `_time64`, `_difftime64`, `_gmtime64(_s)`,
+  `_localtime64(_s)`, `_mktime64`, `_tzset`, `_get_timezone`, `_get_dstbias`,
+  `strftime`, `_wutime64`; conversão de calendário via libc do host.
+- **CRT runtime/processo** (`crt_runtime`): `_errno`/`_set_errno` por thread,
+  `exit`/`_exit`/`_cexit`/`_c_exit`/`quick_exit`/`abort`, tabelas
+  `_initialize_onexit_table`/`_register_onexit_function`, callback thread-local
+  de atexit, `_set_invalid_parameter_handler` + `_invalid_parameter_noinfo*` +
+  `_invoke_watson`, `set_terminate`/`terminate`, `signal`/`raise`,
+  `strerror`/`strerror_s`, `_get_wide_winmain_command_line`, `_seh_filter_exe`.
+- **CRT stdio** (`crt_stdio`): `__acrt_iob_func`, `fopen`/`_wfopen(_s)`/
+  `_wfsopen`, `fclose`/`fread`/`fwrite`/`fgets`/`fputs`/`fflush`/`feof`/
+  `ferror`, `fseek`/`ftell`/`_fseeki64`/`_ftelli64`, `setvbuf`, `_fileno`,
+  `_write`, `_commit`, `_setmaxstdio`, `_setmode` — sobre o `FILE` da libc.
+- **CRT filesystem** (`crt_filesystem`): `_wstat64`/`_stat64i32` (layout
+  Windows `_stat64`) e `_wchmod` (bits `_S_I*` → POSIX).
+- **Sincronização** (`sync`): critical sections recursivas, SRW locks
+  shared/exclusive, `SleepConditionVariableSRW`/`Wake*ConditionVariable`,
+  eventos, semáforos, `WaitForSingleObject(Ex)` sobre pseudo-handles e
+  `InitOnceBeginInitialize`/`Complete` — semântica real de bloqueio.
+- **C11 threads / MSVCP140** (`cpp`): `_Mtx_*`, `_Cnd_*`, `_Thrd_*`,
+  `_Xtime_get_ticks`, `_Query_perf_*`, `_Strcoll`, `_Strxfrm`.
+- **CRT math** (`crt_math`): as 69 funções de `api-ms-win-crt-math`
+  (`sinf`/`pow`/`fmod`/`frexp`/`modf`/`nextafterf`/`_dclass`/`_dsign`/...),
+  com semântica IEEE-754.
 - ABI: todas as funções exportadas usam `extern "win64"`.
 
 **Não existe**
 
-- Arquivos/stdio, threads, sincronização, erros por thread,
-  `LoadLibrary`/`GetProcAddress` de DLLs aplicativas.
-- Locale real, C++ ABI (`MSVCP140`/`VCRUNTIME140`), SEH/unwind.
-- `GetLastError`/`SetLastError` por thread (as funções que falhariam por
-  último erro ainda não existem).
+- **Formatação `__stdio_common_v*printf`/`v*scanf`** (9 imports): a família
+  interna de UCRT com `va_list` do Win64 permanece em stub de falha explícita.
+- **`_beginthreadex`**: criar threads do CRT exige um TEB `gs` por thread
+  (hoje só a thread principal tem TEB instalado); permanece stub explícito.
+- `LoadLibrary`/`GetProcAddress` de DLLs aplicativas.
+- **C++ iostreams/locale ABI** (`MSVCP140`, 173 símbolos restantes):
+  `std::ios_base` (primeiro bloqueio em execução), `basic_ostream`, `locale`,
+  `codecvt`, `Concurrency` — próxima fronteira; os símbolos não implementados
+  continuam em stub de falha explícita.
+- SEH/unwind (`_CxxThrowException`, `__CxxFrameHandler*`).
 
 ---
 

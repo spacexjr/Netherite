@@ -485,6 +485,60 @@ pub extern "win64" fn xtime_get_ticks() -> i64 {
     ((i64::from(filetime.high)) << 32) | i64::from(filetime.low)
 }
 
+/// `long long _Query_perf_counter(void)` — monotonic counter at 1 GHz.
+pub extern "win64" fn query_perf_counter() -> i64 {
+    let mut value = 0i64;
+    crate::query_performance_counter(&mut value);
+    value
+}
+
+/// `long long _Query_perf_frequency(void)` — counter frequency (1 GHz here).
+pub extern "win64" fn query_perf_frequency() -> i64 {
+    let mut value = 0i64;
+    crate::query_performance_frequency(&mut value);
+    value
+}
+
+/// `int _Strcoll(const char *a, const char *b)` — C-locale collation is a
+/// bytewise comparison.
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+pub extern "win64" fn strcoll(left: *const i8, right: *const i8) -> i32 {
+    use std::ffi::CStr;
+    if left.is_null() || right.is_null() {
+        // A null argument is undefined in C; report ordering without crashing.
+        return i32::from(left.is_null() as i8) - i32::from(right.is_null() as i8);
+    }
+    // SAFETY: the caller passes NUL-terminated ANSI strings.
+    let left = unsafe { CStr::from_ptr(left) }.to_bytes();
+    // SAFETY: same contract for the second argument.
+    let right = unsafe { CStr::from_ptr(right) }.to_bytes();
+    left.cmp(right) as i32
+}
+
+/// `size_t _Strxfrm(char *dest, const char *src, size_t count)` — C-locale
+/// transform is the identity; copies at most `count` bytes and returns the
+/// source length.
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+pub extern "win64" fn strxfrm(dest: *mut i8, source: *const i8, count: usize) -> usize {
+    use std::ffi::CStr;
+    if source.is_null() {
+        return 0;
+    }
+    // SAFETY: the caller passes a NUL-terminated ANSI string.
+    let bytes = unsafe { CStr::from_ptr(source) }.to_bytes_with_nul();
+    if !dest.is_null() && count > 0 {
+        let copied = count.min(bytes.len());
+        // SAFETY: `dest` is writable for `count` bytes and `copied <= count`.
+        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr().cast::<i8>(), dest, copied) };
+        if copied < bytes.len() {
+            // Ensure the destination stays NUL-terminated.
+            // SAFETY: `copied < count`, so this index is valid.
+            unsafe { *dest.add(copied - 1) = 0 };
+        }
+    }
+    bytes.len() - 1
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

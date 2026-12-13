@@ -247,3 +247,32 @@ fronteira é `MSVCP140.dll!_Mtx_init_in_situ`: a ABI C++ do runtime MSVC
 (`MSVCP140`/`VCRUNTIME140`), com mutexes, `std::` containers e exceções. Isso
 exige mapear cada símbolo importado para uma implementação compatível, não um
 stub.
+
+---
+
+## Estado atual (2026-12-13, CRT concluído)
+
+```
+TEB installed at 0x...
+TLS installed: 11600 template bytes, 0 zero-fill, 2 callback(s)
+trap stubs: 719 (implemented: 293)
+[netherite] UNIMPLEMENTED import MSVCP140.dll!??0ios_base@std@@IEAA@XZ (call #1)
+```
+
+Desde o bloqueio em `_Mtx_init_in_situ` foram implementados, com teste, os
+blocos mecânicos do runtime: C11 threads; error-handling/debug; sincronização
+(critical sections, SRW, eventos, semáforos, CV, InitOnce); heap Win32;
+`api-ms-win-crt-math` completo (+ `_dsign`/`_fdsign`/`_ldsign`); string;
+convert/environment; utility/locale (`qsort`, `rand`, `localeconv`); time
+(gmtime/localtime/mktime/strftime via libc do host); runtime (errno,
+exit/abort, onexit, signal/raise, strerror, terminate); stdio de arquivo sobre
+`FILE` da libc; e filesystem (`_wstat64`/`_stat64i32`/`_wchmod`).
+
+Progressão medida: `38 → 56 → 82 → 88 → 91 → 113 → 179 → 188 → 267 → 293`
+imports resolvidos de 1012. Restam 719, dos quais ~282 são DLLs empacotadas
+(loader), ~173 C++/SEH, ~141 Win32 core/api-sets, ~117 GUI/rede/segurança e 10
+de CRT (`__stdio_common_v*printf`/`v*scanf` + `_beginthreadex`).
+
+O CRT está essencialmente concluído. O bloqueio de execução agora é a **ABI
+C++**: `MSVCP140.dll!??0ios_base@std@@IEAA@XZ` (`std::ios_base` construtor),
+seguido dos demais 173 símbolos de iostreams/locale/Concurrency/SEH.
