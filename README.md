@@ -5,6 +5,8 @@
 
   # Netherite
 
+  [Português (Brasil)](README.md) · [English](README.en.md)
+
   **Minecraft Bedrock nativo no Linux.**
 
   Portabilidade do **Minecraft 26.63 GDK** (Windows PE32+) para **ELF64 Linux**,
