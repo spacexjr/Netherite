@@ -1,180 +1,203 @@
-# Netherite
+<!-- Header -->
+<div align="center">
 
-<p align="center">
-  <img src="assets/netherite.png" alt="Netherite" width="160">
-</p>
+  <img src="assets/netherite.png" alt="Netherite" width="144">
 
-Portabilidade nativa do **Minecraft 26.63 GDK** (Windows PE32+) para **ELF64 Linux**, sem Wine/Proton — como se o jogo fosse Linux desde o início.
+  # Netherite
 
-> **Objetivo:** portar o jogo original — preservando código, algoritmos e comportamento — e não reescrevê-lo.
+  **Minecraft Bedrock nativo no Linux.**
 
-O contrato operacional completo está em [`AGENTS.md`](AGENTS.md). Leia antes de contribuir.
+  Portabilidade do **Minecraft 26.63 GDK** (Windows PE32+) para **ELF64 Linux**,
+  preservando o jogo original — sem Wine ou Proton na execução final.
 
-## Como o port funciona
+  <p>
+    <img src="https://img.shields.io/badge/language-Rust-orange?logo=rust&logoColor=white" alt="Rust">
+    <img src="https://img.shields.io/badge/platform-Linux-5577aa?logo=linux&logoColor=white" alt="Linux">
+    <img src="https://img.shields.io/badge/target-x86__64-777777" alt="x86-64">
+    <img src="https://img.shields.io/badge/status-in%20development-yellow" alt="Em desenvolvimento">
+  </p>
 
-O jogo não é reescrito nem traduzido: o ELF do Netherite carrega o PE original em memória e executa o código x86-64 do jogo nativamente, fornecendo por baixo as APIs que ele espera.
+  [Visão geral](#-visão-geral) ·
+  [Arquitetura](#-como-funciona) ·
+  [Progresso](#-progresso) ·
+  [Uso](#-uso) ·
+  [Contribuir](#-contribuindo)
 
-1. **Loader PE** próprio: mapeia `Minecraft.Windows.exe`, aplica relocations, roda callbacks TLS e salta para o código original.
-2. **APIs reimplementadas** em `libnetherite_*.so`, com evidência em `analysis/` — ou falha explícita, nunca stub silencioso.
-3. **Subsistemas nativos**: Vulkan, PipeWire/PulseAudio/ALSA, evdev/gamepad, Wayland/X11.
+</div>
 
-Nenhuma biblioteca ou processo do Windows participa da execução. Wine/Proton aparecem apenas como ferramenta externa de comparação durante a análise.
+---
 
-## Estado atual
+> [!IMPORTANT]
+> **O projeto está em desenvolvimento.** O carregador já mapeia o executável PE e alcança o entry point, mas o boot completo do Minecraft ainda não funciona. A camada gráfica, o runtime GDK e diversas APIs continuam em implementação.
 
-### Ferramental (Fases 1–3)
+## Visão geral
 
-- Workspace Rust sem dependências externas: `pe-analyzer`, `dependency-analyzer`, `netherite` (CLI).
-- Parser PE/COFF próprio: headers, seções, imports clássicos e delay-load (com **slot IAT** por função), exports, TLS, `.pdata` e **relocations reais** (blocos e entradas).
-- Varredura do alvo: **89 módulos** (1 EXE + 88 DLLs), **0 falhas de parse**, **14.697 funções importadas**, **1.301 arestas** de dependência, **180 imports não resolvidos**.
-- Relatórios por binário, grafo, classificação A–F e hashes em `analysis/`.
-- **Crates adicionais**: `api-database` (catálogo de APIs com evidência), `task-queue` (fila com worker thread), `xbox-auth` (OAuth Microsoft, Xbox Live, XSTS, Minecraft Services, refresh e registry multi-conta), `gdk-runtime` (IIDs + export `QueryApiImpl`), `pe-loader` (image builder).
+Netherite busca executar o **Minecraft Bedrock original** no Linux. A proposta não é recriar a engine, traduzir o jogo ou depender de uma camada de compatibilidade: é carregar o executável Windows original e fornecer implementações Linux para as APIs de que ele precisa.
 
-### Engenharia reversa (Fase 2)
+**Princípios do projeto**
+- **Fidelidade:** preservar código, algoritmos e comportamento do jogo original.
+- **Execução nativa:** gerar um executável ELF64 para Linux, sem Wine/Proton na execução final.
+- **Transparência:** toda API deve ter implementação comprovada ou falhar explicitamente — nunca retornar sucesso falso.
+- **Instalação aditiva:** arquivos originais do Minecraft permanecem intocados; o Netherite adiciona e gerencia somente os próprios arquivos.
 
-- Ghidra 12.1.4: **1.051.502 procedimentos** e **95.365 strings** no EXE (19 analisadores desabilitados, ~17 min, 8 GB).
-- `.pdata`: 991.818 funções no EXE (1.286.793 no total).
-- Scripts determinísticos, independentes do Ghidra, para refs e chamadas: `scripts/find-rip-refs.py`, `scripts/find-callers.py`, `scripts/iat-map.py`.
+O contrato operacional está em [`AGENTS.md`](AGENTS.md). Leia-o antes de contribuir.
 
-### A descoberta central: a fronteira do GDK
+## Como funciona
 
-O EXE **não implementa** as APIs Xbox. Ele linka estaticamente o *loader shim* que toda biblioteca GDK embarca e, em runtime, carrega `xgameruntime.dll` resolvendo apenas **6 símbolos**:
+O Netherite combina um carregador PE próprio com bibliotecas nativas que substituem, progressivamente, as APIs esperadas pelo jogo.
 
-| símbolo | papel |
+| Camada | Responsabilidade |
 |---|---|
-| `QueryApiImpl` | entrega interfaces COM-like por IID |
-| `InitializeApiImpl` / `Ex` / `Ex2` | inicialização do runtime |
-| `XErrorReport` | relatório de erro oficial |
-| `UninitializeApiImpl` | finalização |
+| **PE loader** | Mapear o executável, aplicar relocations, resolver imports e preparar TLS. |
+| **Runtime GDK** | Expor interfaces e métodos Xbox/GDK por IID e vtable. |
+| **APIs de compatibilidade** | Implementar as chamadas Win32, Xbox e demais dependências necessárias. |
+| **Backend Linux** | Integrar gráficos, áudio, entrada e sistema de janelas. |
 
-Consequências já documentadas:
+O objetivo final inclui Vulkan, PipeWire/PulseAudio/ALSA, evdev/gamepad e Wayland/X11. Esses subsistemas ainda não estão completos.
 
-- `XGameRuntimeInitialize` estático em `0x14e938e54`; loader em `0x14e938dc0`; dispatcher em `0x14e9365ac`.
-- **82 chamadas** ao dispatcher (os thunks `Xbl*`); a inicialização do runtime é preguiçosa (1 chamada).
-- O mesmo bloco de strings + GUID `073B7DCB-1FCF-4030-94BE-E3C9EB623428` aparece em `Microsoft.Xbox.Services.C.Thunks.dll`, `PlayFabMultiplayerGDK.dll` e `libHttpClient*.dll`.
-- `WinMain` = `0x140074fd0` (`CoInitializeEx` + `MddBootstrapInitialize2` 1.8).
+## Progresso
 
-A unidade de porta passa a ser **IID + método de vtable**, não "1 milhão de funções". Evidência: [`analysis/reports/exe-gdk-decompilation.md`](analysis/reports/exe-gdk-decompilation.md).
+### Análise do alvo
 
-## Instalação (layout final)
+<div align="center">
 
-O artefato é um ELF chamado `netherite`, colocado **dentro** da pasta do jogo. A instalação é **puramente aditiva**: nada do jogo é modificado.
+| Métrica | Resultado |
+|:--|--:|
+| Módulos analisados | **89** |
+| Falhas de parsing | **0** |
+| Funções importadas | **14.697** |
+| Arestas de dependência | **1.301** |
+| Imports não resolvidos | **180** |
+| Procedimentos identificados no EXE | **1.051.502** |
+| Strings identificadas no EXE | **95.365** |
+
+</div>
+
+- Alvo: 1 executável e 88 DLLs.
+- Parser PE/COFF próprio: headers, seções, imports clássicos e delay-load, exports, TLS, `.pdata` e relocations.
+- Ghidra 12.1.4 utilizado na engenharia reversa.
+- Relatórios por binário, grafo de dependências, classificação A–F e hashes em [`analysis/`](analysis/).
+
+### Crates do workspace
+
+| Crate | Função |
+|---|---|
+| `pe-analyzer` | Parsing e análise de executáveis PE/COFF. |
+| `pe-loader` | Image builder e preparação do PE em memória. |
+| `dependency-analyzer` | Grafo e análise de dependências. |
+| `api-database` | Catálogo de APIs com evidências. |
+| `gdk-runtime` | Catálogo de IIDs e entrada `QueryApiImpl`. |
+| `task-queue` | Fila de tarefas com worker thread. |
+| `xbox-auth` | Autenticação Microsoft/Xbox e gerenciamento de contas. |
+| `netherite` | CLI e integração do projeto. |
+
+### Descoberta importante: a fronteira do GDK
+
+O executável não implementa diretamente as APIs Xbox. Ele incorpora estaticamente o *loader shim* do GDK e carrega `xgameruntime.dll` em runtime, resolvendo seis símbolos:
+
+| Símbolo | Papel |
+|---|---|
+| `QueryApiImpl` | Entrega interfaces por IID. |
+| `InitializeApiImpl`, `Ex`, `Ex2` | Inicialização do runtime. |
+| `XErrorReport` | Relatório oficial de erro. |
+| `UninitializeApiImpl` | Finalização. |
+
+A análise identificou 82 chamadas ao dispatcher dos thunks `Xbl*`. Isso indica que a unidade central da implementação é **IID + método de vtable**, e não simplesmente cada função encontrada no binário.
+
+Evidências e detalhes: [relatório de decompilação GDK](analysis/reports/exe-gdk-decompilation.md).
+
+## Instalação aditiva
+
+O layout previsto coloca o ELF `netherite` e as bibliotecas do projeto dentro da pasta do jogo. **Nenhum arquivo original é substituído, editado ou removido.**
 
 ```text
 <game folder>/
-├── Minecraft.Windows.exe   # original, intocado
-├── netherite               # ELF64 do port
-├── saves.json              # configuração de saves (opcional)
-├── account.json            # contas e credenciais do Netherite (quando autenticado)
-├── *.dll                   # DLLs originais, intocadas
-├── libnetherite_*.so       # bibliotecas do port (adicionadas)
-└── ...                     # demais arquivos originais, intocados
+├── Minecraft.Windows.exe   # original — intocado
+├── *.dll                   # originais — intocadas
+├── netherite               # ELF64 do Netherite
+├── libnetherite_*.so       # bibliotecas adicionadas pelo projeto
+├── saves.json              # configuração opcional
+├── account.json            # contas e credenciais, quando autenticado
+└── ...
 ```
 
-- O binário descobre a pasta do jogo pelo próprio caminho. Precedência: `--game-dir` → `$NETHERITE_GAME_DIR` → diretório do executável → CWD → `./Minecraft26.63GDK` (checkout).
-- `libnetherite_*.so` são resolvidas por `$ORIGIN` — sem `patchelf`, sem `LD_LIBRARY_PATH`.
-- Atualizar o Minecraft é independente: o pacote é substituído e o `netherite` continua válido.
+- O diretório do jogo é resolvido nesta ordem: `--game-dir` → `$NETHERITE_GAME_DIR` → diretório do executável → CWD → `./Minecraft26.63GDK`.
+- Bibliotecas próprias são resolvidas via `$ORIGIN`.
+- Atualizações e desinstalações devem alterar somente arquivos identificados como pertencentes ao Netherite.
+- Arquivos desconhecidos e arquivos originais do Minecraft devem ser preservados.
 
-Ver [`docs/adr/0004-install-layout.md`](docs/adr/0004-install-layout.md).
-
-## Saves
-
-A configuração fica em **`GAME_DIR/saves.json`** (opcional; nada é criado sem pedido). Caminhos relativos são ancorados na pasta do config, `~` expande para `$HOME`, e chaves/tipos inválidos são erro explícito.
-
-```json
-{
-  "version": 1,
-  "paths": {
-    "worlds": "~/.local/share/netherite/worlds",
-    "behavior_packs": "~/.local/share/netherite/behavior_packs",
-    "resource_packs": "~/.local/share/netherite/resource_packs",
-    "config": "~/.local/share/netherite/config",
-    "screenshots": "~/.local/share/netherite/screenshots",
-    "logs": "~/.local/share/netherite/logs"
-  },
-  "options": {
-    "preserve_original": true,
-    "create_missing_directories": false,
-    "backup_before_migration": true
-  }
-}
-```
-
-```bash
-netherite saves              # mostra o config resolvido e o estado de cada diretório
-netherite saves --init       # cria GAME_DIR/saves.json (nunca sobrescreve)
-netherite saves --create     # cria os diretórios, se a opção permitir
-```
-
-Ver [`docs/adr/0005-saves-config.md`](docs/adr/0005-saves-config.md).
+Veja [ADR 0004 — Install layout](docs/adr/0004-install-layout.md).
 
 ## Uso
 
+Os comandos abaixo executam as ferramentas disponíveis no workspace. O comando de lançamento ainda não inicia o jogo completamente.
+
 ```bash
-cargo run -p netherite -- doctor                 # toolchain + pasta do jogo + saves + libs
+# Diagnóstico e análise
+cargo run -p netherite -- doctor
 cargo run -p netherite -- analyze ./Minecraft26.63GDK
 cargo run -p netherite -- analyze --deep ./Minecraft26.63GDK
 cargo run -p netherite -- report
-cargo run -p netherite -- saves [--init] [--create]
+
+# Saves
+cargo run -p netherite -- saves
+cargo run -p netherite -- saves --init
+cargo run -p netherite -- saves --create
+
+# Autenticação
 cargo run -p netherite -- login
 cargo run -p netherite -- accounts
 cargo run -p netherite -- accounts --current
-cargo run -p netherite -- logout
+cargo run -p netherite -- accounts --use <XUID>
 cargo run -p netherite -- refresh
 cargo run -p netherite -- session
-cargo run -p netherite -- accounts --use <XUID>
+cargo run -p netherite -- logout
+
+# Build e testes
 cargo run -p netherite -- build
 cargo run -p netherite -- test
-cargo run -p netherite -- launch                 # indisponível até a Fase 6
+```
+
+Todos os comandos aceitam `--game-dir DIR`.
+
+### Execução experimental do loader
+
+```bash
 cargo run -p netherite --bin netherite-run -- --game-dir ./Minecraft26.63GDK
 cargo run -p netherite --bin netherite-run -- --game-dir ./Minecraft26.63GDK --enter
 ```
 
-`netherite-run` mapeia o PE original (relocações, IAT e proteções por seção) e
-patcha os 1012 imports: 26 com implementação real e 986 com stubs de falha
-explícita. Com `--enter` ele instala TEB/PEB, `gs` base, TLS e os callbacks TLS
-e chama o entry point `0x14eea6340`. Nenhum import devolve sucesso falso: o
-primeiro símbolo sem implementação (hoje `LoadLibraryA`) imprime
-`UNIMPLEMENTED import <lib>!<sym>` e aborta.
+O `netherite-run` mapeia o PE, aplica relocations, prepara a IAT e as proteções por seção. Com `--enter`, prepara TEB/PEB, base de `gs`, TLS e callbacks TLS antes de chamar o entry point. Atualmente, 26 dos 1.012 imports possuem implementação real; os demais falham explicitamente. O primeiro símbolo ainda não implementado interrompe a execução.
 
-Todos os comandos aceitam `--game-dir DIR`.
+## Saves
 
-## Estrutura
-
-```text
-Minecraft26.63GDK/   arquivos originais imutáveis; adições controladas do Netherite permitidas
-crates/              workspace Rust (pe-analyzer, pe-loader, dependency-analyzer, gdk-runtime,
-                     task-queue, api-database, xbox-auth, netherite)
-analysis/            relatórios, imports/exports, funções, hashes, evidências
-docs/                arquitetura, ADRs, limitações
-scripts/             automação (hash do alvo, Ghidra, varreduras determinísticas)
-runtime/             libs .so, módulos, config (fases seguintes)
-native/              C/C++ para ABI (quando inevitável)
-dist/netherite       ELF64 final (fase 6) + dist/libnetherite_*.so
-```
-
-## Análise e hashes
+A configuração opcional fica em `GAME_DIR/saves.json`. Nada é criado sem solicitação explícita.
 
 ```bash
-./scripts/hash-target.sh
+netherite saves
+netherite saves --init
+netherite saves --create
 ```
 
-Os hashes do alvo ficam em `analysis/hashes/`. O diretório `Minecraft26.63GDK/` nunca é modificado.
-
-## Marcos
-
-| marco | entrega | critério de pronto |
-|---|---|---|
-| A | loader PE + tracer de imports | entry point `0x14eea6340`, TEB/PEB e callbacks TLS executam em processo Linux e as primeiras chamadas Win32 aparecem em log — **parcial**: 26 imports reais, próximo bloqueio `LoadLibraryA` |
-| B | `gdk-runtime` + `task-queue` | `QueryApiImpl` com ABI recuperada; vtables por IID registradas e testes ABI passam |
-| C | primeiro frame | janela + primeiro frame com D3D11/12 → Vulkan no subconjunto chamado no boot |
-| D | análise: `api-database`, `dependency-analyzer` | catálogo de APIs com evidência e estados por classe |
-
-Ver [`docs/adr/0003-port-strategy.md`](docs/adr/0003-port-strategy.md).
+Os caminhos relativos são ancorados na pasta do arquivo de configuração; `~` expande para `$HOME`. Consulte [ADR 0005 — Saves config](docs/adr/0005-saves-config.md).
 
 ## Autenticação Microsoft / Xbox
 
-O aplicativo público padrão usa o Client ID `8702ad77-3ea5-473d-89b3-32c87434f38a`, sem client secret. O Directory/Tenant ID do registro é `60a74a78-9e2a-4551-a59f-b1f32f82e98d`; ele não é uma authority. A authority padrão para contas pessoais é `consumers`; para aceitar outros tipos de conta, personalize sem recompilar por `NETHERITE_XBOX_AUTHORITY` (por exemplo `common` ou `organizations`). O Client ID pode ser substituído por `NETHERITE_XBOX_CLIENT_ID` ou `XBOX_CLIENT_ID`. O registro precisa permitir public client flows e a permissão delegada `XboxLive.signin`, `XboxLive.offline_access` e o escopo OAuth `offline_access` para refresh token.
+A autenticação é integrada ao CLI Rust. O fluxo implementado é:
+
+```text
+Microsoft Device Code
+        ↓
+   Xbox Live token
+        ↓
+       XSTS
+        ↓
+   Xbox profile
+        ↓
+ Minecraft Services
+        ↓
+  Entitlements + perfil
+```
 
 ```bash
 netherite login
@@ -186,28 +209,72 @@ netherite session
 netherite logout
 ```
 
-As contas e tokens permanecem em `GAME_DIR/account.json`. O formato mantém os campos legados da conta ativa na raiz e acrescenta `accounts` e `active_xuid` para múltiplas contas. Além dos campos legados, o registro guarda autoridade OAuth, expiração Unix, expiração XSTS, token Minecraft, expiração Minecraft, entitlements e perfil Minecraft. A escrita é atômica (`fsync` + rename); em Unix, o diretório que contém as credenciais é restringido a 0700 e o arquivo a 0600.
+- Contas e tokens ficam em `GAME_DIR/account.json`.
+- O registro suporta múltiplas contas e seleção por XUID.
+- A escrita é atômica; em Unix, diretório e arquivo de credenciais usam permissões restritivas.
+- `logout` remove a conta ativa localmente; não revoga tokens remotamente.
+- O script legado `loginxbox.sh` foi removido. O CLI Rust é a interface de autenticação.
 
-`login` executa Microsoft Device Code → Xbox Live user token → XSTS → perfil Xbox → Minecraft Services → entitlements → perfil Minecraft. A autenticação Minecraft usa o **token XSTS** no `identityToken`; o token Xbox user não é intercambiável com ele. Uma resposta de entitlements vazia é tratada como ausência de licença, e a conta não é registrada como sessão Minecraft válida.
+**Limitações:** browser/PKCE não está implementado. A integração das APIs XUser/Xbl com o jogo, conquistas, multiplayer e sessões ainda depende do runtime GDK. O login real foi validado com Client ID alternativo; o Client ID próprio do Netherite recebeu HTTP 403 na etapa Minecraft Services launcher login, e essa validação continua pendente.
 
-`refresh` renova o token Microsoft (mantendo o refresh token anterior se o servidor não devolver rotação) e reconstrói toda a cadeia Xbox/XSTS/Minecraft. `session` valida a expiração local com margem de 60 segundos e renova quando necessário. `accounts --use <XUID>` troca a conta ativa; `accounts` e `accounts --current` mostram apenas metadados, nunca tokens. `logout` remove a conta ativa do arquivo local e preserva as demais; não revoga tokens remotamente. Cada atualização de `account.json` cria backup `account.json.bak-*` com permissão 0600.
+Detalhes: [validação da autenticação](docs/auth-validation.md) · [ADR 0007 — Microsoft auth em Rust](docs/adr/0007-microsoft-auth-rust.md).
 
-**Limites explícitos:** o fluxo browser/PKCE não está implementado. Os tokens XBL/XSTS transitórios não são persistidos. Para chamadas Xbox Services do jogo, o GDK exige `XUserGetTokenAndSignatureUtf16Async` por requisição, que obtém token válido e assinatura; não se deve reutilizar o XSTS de login como token genérico nem ignorar a assinatura. As interfaces XUser/Xbl, conquistas, multiplayer e sessões ainda dependem da implementação e validação no `gdk-runtime`; a autenticação do CLI não equivale à integração dessas APIs com o jogo.
+## Roadmap
 
-**Estado da migração:** o fluxo está integrado ao CLI em Rust. A branch registra `cargo check --workspace`, 113 testes aprovados e 4 ignorados, além de um login real concluído com Client ID alternativo. O Client ID próprio do Netherite recebeu HTTP 403 na etapa Minecraft Services launcher login; a validação com o aplicativo próprio continua pendente. Por decisão do projeto, o script legado `loginxbox.sh` foi removido e o CLI Rust é agora a única interface de autenticação. A remoção do script não significa que o bloqueio HTTP 403 foi resolvido. Consulte [`docs/auth-validation.md`](docs/auth-validation.md) e [ADR 0007](docs/adr/0007-microsoft-auth-rust.md).
+| Marco | Objetivo | Situação |
+|---|---|---|
+| **A** | Loader PE, entry point, TEB/PEB, TLS e tracer de imports. | Em andamento — 26 imports reais; bloqueio atual em `LoadLibraryA`. |
+| **B** | Runtime GDK, ABI e vtables por IID; integração da task queue. | Pendente. |
+| **C** | Primeiro frame: janela e renderização D3D11/12 → Vulkan. | Pendente. |
+| **D** | Catálogo de APIs e análise de dependências com evidências. | Ferramental disponível; evolução contínua. |
+
+A lista completa e priorizada está em [`MISSING.md`](MISSING.md). Veja também [ADR 0003 — Port strategy](docs/adr/0003-port-strategy.md).
 
 ## Limitações conhecidas
 
-- Lista completa e priorizada do que falta: [`MISSING.md`](MISSING.md).
-- Ainda não há loader executável rodando o boot completo, camada gráfica Vulkan, áudio PipeWire/ALSA, entrada evdev nem ELF final nativo. O `netherite-run` já mapeia o PE, executa entry/TLS e chega a `LoadLibraryA`.
-- PDB de `libHttpClient.GDK` ausente: nomes/tipos incompletos.
-- Ferramentas ausentes no ambiente: `radare2`, `rizin`, `patchelf`, `llvm-objdump/readobj`.
-- Versão do jogo será validada no boot; versão desconhecida falha explicitamente.
-- Autenticação: backend Rust e comandos CLI implementados (`login`, `refresh`, `session`, `accounts [--current|--use XUID]`, `logout`). Há evidência de build/testes e login real com Client ID alternativo; validação com o Client ID próprio continua bloqueada por HTTP 403 em Minecraft Services. O script legado foi removido; o CLI Rust é a única interface.
-- `gdk-runtime` expõe apenas `QueryApiImpl`; nenhuma vtable de interface está implementada, então toda consulta retorna `REGDB_E_CLASSNOTREG`. O API set XUser já está mapeado: 17 thunks, ABI de cada slot, `XUserAddAsync` (slot `0x38`) e `XUserAddResult`/`XUserCloseHandle` confirmados — ver [`analysis/reports/xuser-iid-01acd177.md`](analysis/reports/xuser-iid-01acd177.md).
-- `task-queue` implementa fila com thread de trabalho, mas não os dispatch ports nem `XTaskQueueDispatch`.
-- Detalhes por item em [`docs/limitations.md`](docs/limitations.md).
+- O boot completo do jogo ainda não foi alcançado.
+- A camada gráfica Vulkan, áudio, entrada e ELF final de distribuição ainda não estão prontos.
+- `gdk-runtime` expõe `QueryApiImpl`, mas ainda não implementa as vtables das interfaces; consultas retornam `REGDB_E_CLASSNOTREG`.
+- `task-queue` possui fila e worker thread, mas ainda não implementa dispatch ports nem `XTaskQueueDispatch`.
+- O PDB de `libHttpClient.GDK` não está disponível, limitando nomes e tipos.
+- A versão do jogo deverá ser validada durante o boot; versões desconhecidas devem falhar explicitamente.
 
-## Licença / legal
+Acompanhe [`docs/limitations.md`](docs/limitations.md) para os detalhes técnicos.
 
-Nenhum asset ou binário proprietário é redistribuído. Sem contorno de DRM, anticheat ou licenciamento. Autenticação apenas por fluxo oficial Microsoft/Xbox.
+## Estrutura do repositório
+
+```text
+crates/               workspace Rust
+analysis/             relatórios, hashes e evidências
+docs/                 arquitetura, ADRs e limitações
+scripts/              automação e ferramentas de análise
+runtime/              bibliotecas e módulos nativos
+native/               componentes C/C++ para ABI, quando necessários
+Minecraft26.63GDK/    alvo original — arquivos preservados
+```
+
+## Contribuindo
+
+Contribuições são bem-vindas, especialmente em engenharia reversa, ABI, loader PE, runtime GDK e APIs Linux.
+
+1. Leia [`AGENTS.md`](AGENTS.md) antes de alterar o projeto.
+2. Consulte [`MISSING.md`](MISSING.md) e [`docs/limitations.md`](docs/limitations.md) para entender o estado real.
+3. Inclua evidências e testes para cada implementação.
+4. Não introduza stubs que retornem sucesso sem executar a operação correspondente.
+5. Preserve os arquivos originais do Minecraft.
+
+Discussões e coordenação: [Discord](https://discord.gg/jvMcEehyE).
+
+## Licença e aspectos legais
+
+Nenhum asset ou binário proprietário do Minecraft é redistribuído. O projeto não busca contornar DRM, anticheat ou mecanismos de licenciamento. A autenticação utiliza os fluxos oficiais Microsoft/Xbox.
+
+---
+
+<div align="center">
+
+  **Netherite** · Engenharia reversa, portabilidade e Linux nativo.
+
+  <sub>Projeto independente e não afiliado à Mojang ou Microsoft.</sub>
+
+</div>
