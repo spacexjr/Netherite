@@ -379,3 +379,72 @@ interno reconhecido por `WaitForSingleObject`; o thread ID é escrito no
 parâmetro de saída quando fornecido. `CREATE_SUSPENDED` é rejeitado
 explicitamente até existir suporte a `ResumeThread`. O callback só é chamado
 depois da instalação bem-sucedida do TEB.
+
+---
+
+## Atualização 2026-12-14 — núcleo do MSVCP140 (locale/RTTI, exceções, sync)
+
+Rode em `--release` com o alvo real. O número de imports com implementação
+direta subiu de **446 para 475** (`trap stubs: 537 (implemented: 475)`), e o
+ponto de falha mudou de lugar.
+
+```
+trap stubs: 537 (implemented: 475, delay-load: 0)
+[netherite] signal 11: rip=0x142424566 (image+0x2424566) rsp=... fault=0x0
+```
+
+### O que mudou
+
+O muro anterior (`image+0xeec5b4b`, `fault=0x1`) era causado por
+`?classic@locale@std@@SAAEBV12@XZ` servido pelo scaffold: ele devolvia o inteiro
+`1`, o jogo tratava esse valor como `const locale&` e lia `locale::_Ptr` em
+`0x1`. `?classic@locale` agora devolve um `std::locale` estático real (8 bytes,
+`_Ptr` = `_Locimp` global) em `msvcpp_locale.rs`.
+
+Além disso, nesta etapa:
+
+- **`_Locimp` real por objeto**: vetor de facets de 64 slots zerados
+  (`+0x10`), `_Nfacets` (`+0x18`), `_Cat` (`+0x20`), `_Global` (`+0x24`);
+  `_Locimp_Addfac` cresce o vetor e preserva as entradas; `_New_Locimp`
+  (os dois overloads) e `_Makeloc` criam objetos válidos.
+- **`locale::facet` com vtable real**, com a ordem de slots dos headers
+  oficiais (`stl/inc/xfacet`): slot 0 `~_Facet_base`, slot 1 `_Incref`,
+  slot 2 `_Decref`. A ordem anterior (`_Incref`, `_Decref`, dtor) fazia o jogo
+  chamar `_Decref` e receber lixo; `_Decref` agora devolve `this` quando a
+  contagem chega a zero, como no MSVC.
+- **`ctype<char>` de verdade**: layout `{ vtable, _Myrefs, _Ctypevec }`
+  (`_Table` em `+0x18`, `_Delfl` em `+0x20`, `_LocaleName` em `+0x28`), tabela
+  clássica de 256 máscaras da UCRT e os 8 virtuais `do_tolower`/`do_toupper`/
+  `do_widen`/`do_narrow` (com as variantes de faixa).
+- **`locale::id` e `_Id_cnt`**: os 6 `?id@…` e `?_Id_cnt…` são símbolos de
+  **dados**; o IAT agora recebe o endereço de objetos graváveis de 8 bytes.
+- **`exception_ptr` real** (8 funções) com contagem de referência, mais
+  `_Syserror_map`, `_Winerror_map`, `_Lock_shared_ptr_spin_lock`,
+  `_Unlock_shared_ptr_spin_lock`, `_Cnd_*_at_thread_exit` e os auxiliares PPL.
+- **`_X*`/`?_Throw_Cpp_error`**: reportam a mensagem e chamam `terminate`
+  (não existe unwind C++ ainda).
+
+### Novo muro (`image+0x2424566`, `fault=0x0`)
+
+```
+1402424551: mov    (%rcx),%rax        ; rax = *X (vtable de X)
+1402424554: mov    0x10(%rax),%rax    ; slot 2 de X
+1402424558: call   *__guard_dispatch_icall_fptr
+1402424561: test   %rax,%rax / je
+1402424563: mov    (%rax),%rcx        ; rcx = *resultado
+1402424566: mov    (%rcx),%r8         ; SIGSEGV fault=0
+1402424569: ...  mov $1,%edx; call slot 0 do resultado
+```
+
+O padrão é `delete _Target->_Decref()` (`_Facet_guard`, `_Fac_node`): o
+resultado da chamada virtual 2 tem o primeiro campo **nulo** e o jogo chama
+`vtable[0](1)` nele. Ou seja, o objeto devolvido é um `std::locale` (ou facet)
+cuja `_Ptr`/vtable não foi preenchida por um caminho que ainda não
+reconstruímos — não é um import faltando. O próximo passo é identificar esse
+objeto com o decompilador (Ghidra, `+0x2424566`), não adicionar mais handlers.
+
+### Contagem por import do `MSVCP140`
+
+Ver `analysis/reports/msvcp140-coverage.md` (gerado por
+`scripts/msvcp140-coverage.py`): 51 implementados, 26 parciais, 95 no scaffold
+genérico e 2 sem handler (`?cout`, `??_8?$basic_ostream…7B@`).

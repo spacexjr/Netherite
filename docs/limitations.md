@@ -83,9 +83,9 @@ implementação ainda não existe).
 - `netherite-run --enter`: instala um reporter de `SIGSEGV`/`SIGILL`/`SIGBUS`
   (RIP/RSP/fault), instala TEB/PEB e TLS, e chama o entry point; no primeiro
   import sem implementação o stub imprime o símbolo e aborta.
-- `stubs`: 548 imports usam stub x86-64 de falha explícita, com log
+- `stubs`: 537 imports usam stub x86-64 de falha explícita, com log
   `UNIMPLEMENTED import <lib>!<sym>` e `SIGABRT` na primeira chamada.
-- Outros 141 imports de `MSVCP140` chegam a um scaffold genérico: o símbolo
+- Outros 95 imports de `MSVCP140` chegam a um scaffold genérico: o símbolo
   resolve, mas o comportamento não é compatível com a ABI real da STL.
 - Teste de abort em processo filho.
 - Testes: imagem sintética (relocação, IAT, proteções, `call_entry`), stubs
@@ -94,16 +94,20 @@ implementação ainda não existe).
 
 **Estado da camada de imports**
 
-- No manifesto de 1012 imports: **323 têm implementação direta**, **141
-  imports de `MSVCP140` usam scaffold genérico** e **548 permanecem em stub
-  de falha explícita**.
+- No manifesto de 1012 imports: **475 têm implementação direta**, **95
+  imports de `MSVCP140` usam scaffold genérico** e **537 permanecem em stub
+  de falha explícita** (medido com `netherite-run --enter --release`).
 - UCRT (`api-ms-win-crt-*`): **199/199** imports com handlers; `_beginthreadex`
   cria threads nativas com TEB/GS individual e handle aguardável. Os 18 imports de `MallocRedirect.dll` estão implementados.
-- `MSVCP140`: 24 imports têm handlers mínimos, 141 usam scaffold e 9 não
-  têm handler. `VCRUNTIME140*`: 9 handlers compartilhados de memória/string
-  e 16 imports sem implementação.
-- O bloco C++ ainda exige ABI real para iostreams, facets, RTTI, exceções e
-  unwind (`_CxxThrowException`, `__CxxFrameHandler*`).
+- `MSVCP140` (174 imports, ver `analysis/reports/msvcp140-coverage.md`): **51
+  implementados**, **26 parciais** (documentados), **95 no scaffold genérico**
+  e **2 sem handler** (`?cout`, a vbtable de `basic_ostream`).
+  `VCRUNTIME140*`: 9 handlers compartilhados de memória/string e 16 imports
+  sem implementação.
+- O bloco C++ ainda exige ABI real para iostreams (`basic_ios`,
+  `basic_ostream`, `basic_streambuf`, formatadores), `codecvt`/`numpunct`/
+  `time_get`/`time_put`, exceções e unwind (`_CxxThrowException`,
+  `__CxxFrameHandler*`).
 
 - **Bloco GUI/rede/segurança, 117 símbolos**: `USER32`, `GDI32`, `WS2_32`,
   `crypt32`/`bcrypt`, `oleaut32` — serão mapeados sobre Vulkan/PipeWire.
@@ -182,6 +186,15 @@ implementação ainda não existe).
   `InitOnceBeginInitialize`/`Complete` — semântica real de bloqueio.
 - **C11 threads / MSVCP140** (`cpp`): `_Mtx_*`, `_Cnd_*`, `_Thrd_*`,
   `_Xtime_get_ticks`, `_Query_perf_*`, `_Strcoll`, `_Strxfrm`.
+- **Núcleo do C++ runtime MSVC** (`msvcpp`): `exception_ptr` completo
+  (`?__ExceptionPtr*`), `_Syserror_map`/`_Winerror_map`,
+  `_Lock_shared_ptr_spin_lock`/`_Unlock_shared_ptr_spin_lock`,
+  `_Cnd_*_at_thread_exit`, `_ContextCallback`, `_TaskEventLogger`,
+  `?uncaught_exceptions` e os `?_X*` (reportam e chamam `terminate`).
+- **`std::locale` núcleo** (`msvcpp_locale`): `_Locimp` real, `locale::classic()`,
+  `_Locimp_Addfac` com vetor de facets que cresce, `_New_Locimp`, `_Makeloc`,
+  os objetos `locale::id` + `_Id_cnt` como símbolos de dados, `locale::facet`
+  com vtable na ordem do MSVC e o facet `ctype<char>` com a tabela clássica.
 - **CRT math** (`crt_math`): as 69 funções de `api-ms-win-crt-math`
   (`sinf`/`pow`/`fmod`/`frexp`/`modf`/`nextafterf`/`_dclass`/`_dsign`/...),
   com semântica IEEE-754.
@@ -192,9 +205,13 @@ implementação ainda não existe).
 - A família `__stdio_common_*` tem implementação inicial e testes, mas ainda
   não cobre integralmente formatação, locale e scansets da UCRT.
 - `LoadLibrary`/`GetProcAddress` de DLLs aplicativas.
-- **C++ iostreams/locale ABI** (`MSVCP140`): 24 imports têm handlers mínimos,
-  141 usam scaffold genérico e 9 continuam em stub explícito. `std::ios_base`,
-  `basic_ostream`, facets e `codecvt` ainda não têm semântica completa.
+- **C++ iostreams/locale ABI** (`MSVCP140`): 51 imports têm implementação,
+  26 são parciais e 95 continuam no scaffold genérico (2 sem handler).
+  `std::ios_base`, `basic_ostream`, `basic_streambuf`, `codecvt`, `numpunct`,
+  `collate`, `time_get`/`time_put`, `_Locinfo` e `_CallInContext` ainda não têm
+  semântica completa.
+- **Exceções C++**: `_X*` e `__ExceptionPtrRethrow` reportam e terminam o
+  processo; não existe `RaiseException`/unwind, então `catch` não funciona.
 - SEH/unwind (`_CxxThrowException`, `__CxxFrameHandler*`).
 
 ---

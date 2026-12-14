@@ -34,8 +34,8 @@ pub mod crt_filesystem;
 pub mod crt_math;
 pub mod crt_runtime;
 pub mod crt_stdio;
-pub mod crt_threads;
 pub mod crt_string;
+pub mod crt_threads;
 pub mod crt_time;
 pub mod crt_utility;
 pub mod env;
@@ -44,6 +44,7 @@ pub mod fibers;
 pub mod heap;
 pub mod library;
 pub mod memory;
+pub mod msvcpp;
 pub mod msvcpp_locale;
 pub mod sync;
 pub mod teb;
@@ -982,6 +983,67 @@ const SYMBOLS: &[&str] = &[
     "_Query_perf_frequency",
     "_Strcoll",
     "_Strxfrm",
+    // MSVCP140.dll — exception pointers, error maps, PPL helpers (msvcpp.rs)
+    "?__ExceptionPtrAssign@@YAXPEAXPEBX@Z",
+    "?__ExceptionPtrCopy@@YAXPEAXPEBX@Z",
+    "?__ExceptionPtrCopyException@@YAXPEAXPEBX1@Z",
+    "?__ExceptionPtrCreate@@YAXPEAX@Z",
+    "?__ExceptionPtrCurrentException@@YAXPEAX@Z",
+    "?__ExceptionPtrDestroy@@YAXPEAX@Z",
+    "?__ExceptionPtrRethrow@@YAXPEBX@Z",
+    "?__ExceptionPtrToBool@@YA_NPEBX@Z",
+    "?_Syserror_map@std@@YAPEBDH@Z",
+    "?_Winerror_map@std@@YAHH@Z",
+    "_Lock_shared_ptr_spin_lock",
+    "_Unlock_shared_ptr_spin_lock",
+    "_Cnd_register_at_thread_exit",
+    "_Cnd_unregister_at_thread_exit",
+    "_Cnd_do_broadcast_at_thread_exit",
+    "?GetCurrentThreadId@platform@details@Concurrency@@YAJXZ",
+    "?_IsCurrentOriginSTA@_ContextCallback@details@Concurrency@@CA_NXZ",
+    "?_Assign@_ContextCallback@details@Concurrency@@AEAAXPEAX@Z",
+    "?_Capture@_ContextCallback@details@Concurrency@@AEAAXXZ",
+    "?_Reset@_ContextCallback@details@Concurrency@@AEAAXXZ",
+    "?_LogCancelTask@_TaskEventLogger@details@Concurrency@@QEAAXXZ",
+    "?_LogScheduleTask@_TaskEventLogger@details@Concurrency@@QEAAX_N@Z",
+    "?_LogTaskCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ",
+    "?_LogTaskExecutionCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ",
+    "?_LogWorkItemCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ",
+    "?_LogWorkItemStarted@_TaskEventLogger@details@Concurrency@@QEAAXXZ",
+    "?_ReportUnobservedException@details@Concurrency@@YAXXZ",
+    "?ReportUnhandledError@_ExceptionHolder@details@Concurrency@@AEAAXXZ",
+    "?_Xbad_alloc@std@@YAXXZ",
+    "?_Xbad_function_call@std@@YAXXZ",
+    "?_Xlength_error@std@@YAXPEBD@Z",
+    "?_Xout_of_range@std@@YAXPEBD@Z",
+    "?_Xinvalid_argument@std@@YAXPEBD@Z",
+    "?_Xruntime_error@std@@YAXPEBD@Z",
+    "?_Xregex_error@std@@YAXW4error_type@regex_constants@1@@Z",
+    "?_Throw_Cpp_error@std@@YAXH@Z",
+    "?uncaught_exceptions@std@@YAHXZ",
+    // MSVCP140.dll — locale/RTTI core (msvcpp_locale.rs)
+    "?classic@locale@std@@SAAEBV12@XZ",
+    "?_Id_cnt@id@locale@std@@0HA",
+    "?id@?$codecvt@_WDU_Mbstatet@@@std@@2V0locale@2@A",
+    "?id@?$collate@D@std@@2V0locale@2@A",
+    "?id@?$ctype@D@std@@2V0locale@2@A",
+    "?id@?$numpunct@D@std@@2V0locale@2@A",
+    "?id@?$time_get@DV?$istreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@2V0locale@2@A",
+    "?id@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@2V0locale@2@A",
+    "??0facet@locale@std@@IEAA@_K@Z",
+    "??1facet@locale@std@@MEAA@XZ",
+    "?_Incref@facet@locale@std@@UEAAXXZ",
+    "?_Decref@facet@locale@std@@UEAAPEAV_Facet_base@3@XZ",
+    "?_Locimp_Addfac@_Locimp@locale@std@@CAXPEAV123@PEAVfacet@23@_K@Z",
+    "?_Makeloc@_Locimp@locale@std@@CAPEAV123@AEBV_Locinfo@3@HPEAV123@PEBV23@@Z",
+    "?_New_Locimp@_Locimp@locale@std@@CAPEAV123@_N@Z",
+    "?_New_Locimp@_Locimp@locale@std@@CAPEAV123@AEBV123@@Z",
+    "?_Gettrue@_Locinfo@std@@QEBAPEBDXZ",
+    "?_Getfalse@_Locinfo@std@@QEBAPEBDXZ",
+    "?_Getcat@?$ctype@D@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z",
+    "?_Getcat@?$codecvt@_WDU_Mbstatet@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z",
+    "?_Getcat@?$time_get@DV?$istreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z",
+    "?_Getcat@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z",
     // errorhandling / debug
     "GetLastError",
     "SetLastError",
@@ -1211,8 +1273,13 @@ const SYMBOLS: &[&str] = &[
     "_wchmod",
 ];
 
-/// MSVCP140 iostream/locale function symbols served by
-/// [`crate::cpp::msvcp140_scaffold_stub`] until each one is reconstructed.
+/// MSVCP140 function symbols still served by
+/// [`crate::cpp::msvcp140_scaffold_stub`].
+///
+/// Every entry here resolves, but the behaviour is a placeholder that returns
+/// `1`: it is **not** an implementation. Current status per symbol is generated
+/// by `scripts/msvcp140-coverage.py` into
+/// `analysis/reports/msvcp140-coverage.md`.
 ///
 /// provenance: reimplemented placeholder — evidence:
 /// `analysis/imports/Minecraft.Windows.exe.imports.txt`.
@@ -1224,7 +1291,6 @@ const MSVCP140_SCAFFOLD: &[&str] = &[
     "??0_Locinfo@std@@QEAA@HPEBD@Z",
     "??0_Locinfo@std@@QEAA@PEBD@Z",
     "??0_Lockit@std@@QEAA@H@Z",
-    "??0facet@locale@std@@IEAA@_K@Z",
     "??0ios_base@std@@IEAA@XZ",
     "??0task_continuation_context@Concurrency@@AEAA@XZ",
     "??1?$basic_ios@DU?$char_traits@D@std@@@std@@UEAA@XZ",
@@ -1233,7 +1299,6 @@ const MSVCP140_SCAFFOLD: &[&str] = &[
     "??1?$codecvt@_WDU_Mbstatet@@@std@@MEAA@XZ",
     "??1_Locinfo@std@@QEAA@XZ",
     "??1_Lockit@std@@QEAA@XZ",
-    "??1facet@locale@std@@MEAA@XZ",
     "??1ios_base@std@@UEAA@XZ",
     "??4?$_Yarn@D@std@@QEAAAEAV01@PEBD@Z",
     "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAH@Z",
@@ -1252,63 +1317,19 @@ const MSVCP140_SCAFFOLD: &[&str] = &[
     "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_J@Z",
     "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_K@Z",
     "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_N@Z",
-    "?GetCurrentThreadId@platform@details@Concurrency@@YAJXZ",
-    "?ReportUnhandledError@_ExceptionHolder@details@Concurrency@@AEAAXXZ",
-    "?_Assign@_ContextCallback@details@Concurrency@@AEAAXPEAX@Z",
     "?_CallInContext@_ContextCallback@details@Concurrency@@QEBAXV?$function@$$A6AXXZ@std@@_N@Z",
-    "?_Capture@_ContextCallback@details@Concurrency@@AEAAXXZ",
-    "?_Decref@facet@locale@std@@UEAAPEAV_Facet_base@3@XZ",
-    "?_Getcat@?$codecvt@_WDU_Mbstatet@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z",
-    "?_Getcat@?$ctype@D@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z",
-    "?_Getcat@?$time_get@DV?$istreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z",
-    "?_Getcat@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z",
     "?_Getcoll@_Locinfo@std@@QEBA?AU_Collvec@@XZ",
     "?_Getcvt@_Locinfo@std@@QEBA?AU_Cvtvec@@XZ",
-    "?_Getfalse@_Locinfo@std@@QEBAPEBDXZ",
     "?_Getgloballocale@locale@std@@CAPEAV_Locimp@12@XZ",
-    "?_Gettrue@_Locinfo@std@@QEBAPEBDXZ",
-    "?_Incref@facet@locale@std@@UEAAXXZ",
     "?_Init@locale@std@@CAPEAV_Locimp@12@_N@Z",
     "?_Ipfx@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA_N_N@Z",
-    "?_IsCurrentOriginSTA@_ContextCallback@details@Concurrency@@CA_NXZ",
-    "?_Locimp_Addfac@_Locimp@locale@std@@CAXPEAV123@PEAVfacet@23@_K@Z",
     "?_Lock@?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAAXXZ",
-    "?_LogCancelTask@_TaskEventLogger@details@Concurrency@@QEAAXXZ",
-    "?_LogScheduleTask@_TaskEventLogger@details@Concurrency@@QEAAX_N@Z",
-    "?_LogTaskCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ",
-    "?_LogTaskExecutionCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ",
-    "?_LogWorkItemCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ",
-    "?_LogWorkItemStarted@_TaskEventLogger@details@Concurrency@@QEAAXXZ",
-    "?_Makeloc@_Locimp@locale@std@@CAPEAV123@AEBV_Locinfo@3@HPEAV123@PEBV23@@Z",
-    "?_New_Locimp@_Locimp@locale@std@@CAPEAV123@AEBV123@@Z",
-    "?_New_Locimp@_Locimp@locale@std@@CAPEAV123@_N@Z",
     "?_Osfx@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAXXZ",
     "?_Release_chore@details@Concurrency@@YAXPEAU_Threadpool_chore@12@@Z",
-    "?_ReportUnobservedException@details@Concurrency@@YAXXZ",
-    "?_Reset@_ContextCallback@details@Concurrency@@AEAAXXZ",
     "?_Schedule_chore@details@Concurrency@@YAHPEAU_Threadpool_chore@12@@Z",
-    "?_Syserror_map@std@@YAPEBDH@Z",
-    "?_Throw_Cpp_error@std@@YAXH@Z",
     "?_Unlock@?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAAXXZ",
-    "?_Winerror_map@std@@YAHH@Z",
-    "?_Xbad_alloc@std@@YAXXZ",
-    "?_Xbad_function_call@std@@YAXXZ",
-    "?_Xinvalid_argument@std@@YAXPEBD@Z",
-    "?_Xlength_error@std@@YAXPEBD@Z",
-    "?_Xout_of_range@std@@YAXPEBD@Z",
-    "?_Xregex_error@std@@YAXW4error_type@regex_constants@1@@Z",
-    "?_Xruntime_error@std@@YAXPEBD@Z",
-    "?__ExceptionPtrAssign@@YAXPEAXPEBX@Z",
-    "?__ExceptionPtrCopy@@YAXPEAXPEBX@Z",
-    "?__ExceptionPtrCopyException@@YAXPEAXPEBX1@Z",
-    "?__ExceptionPtrCreate@@YAXPEAX@Z",
-    "?__ExceptionPtrCurrentException@@YAXPEAX@Z",
-    "?__ExceptionPtrDestroy@@YAXPEAX@Z",
-    "?__ExceptionPtrRethrow@@YAXPEBX@Z",
-    "?__ExceptionPtrToBool@@YA_NPEBX@Z",
     "?bad@ios_base@std@@QEBA_NXZ",
     "?c_str@?$_Yarn@D@std@@QEBAPEBDXZ",
-    "?classic@locale@std@@SAAEBV12@XZ",
     "?clear@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAAXH_N@Z",
     "?eback@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ",
     "?egptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ",
@@ -1353,20 +1374,15 @@ const MSVCP140_SCAFFOLD: &[&str] = &[
     "?tellg@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA?AV?$fpos@U_Mbstatet@@@2@XZ",
     "?tellp@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAA?AV?$fpos@U_Mbstatet@@@2@XZ",
     "?uflow@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAHXZ",
-    "?uncaught_exceptions@std@@YAHXZ",
     "?underflow@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAHXZ",
     "?widen@?$basic_ios@DU?$char_traits@D@std@@@std@@QEBADD@Z",
     "?write@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@PEBD_J@Z",
     "?xsgetn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JPEAD_J@Z",
     "?xsputn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JPEBD_J@Z",
     "_Cnd_broadcast",
-    "_Cnd_do_broadcast_at_thread_exit",
     "_Cnd_init_in_situ",
-    "_Cnd_register_at_thread_exit",
     "_Cnd_signal",
-    "_Cnd_unregister_at_thread_exit",
     "_Cnd_wait",
-    "_Lock_shared_ptr_spin_lock",
     "_Mtx_init_in_situ",
     "_Mtx_lock",
     "_Mtx_trylock",
@@ -1380,7 +1396,6 @@ const MSVCP140_SCAFFOLD: &[&str] = &[
     "_Thrd_id",
     "_Thrd_join",
     "_Thrd_yield",
-    "_Unlock_shared_ptr_spin_lock",
     "_Xtime_get_ticks",
 ];
 
@@ -1389,6 +1404,13 @@ pub fn implementation_address(symbol: &str) -> Option<u64> {
     macro_rules! address_of {
         ($function:path) => {
             $function as *const () as usize as u64
+        };
+    }
+    // Data imports (`?id@…`, `?_Id_cnt…`) need the address of a writable
+    // object; `address_of!` would take the address of a temporary.
+    macro_rules! data_of {
+        ($object:path) => {
+            &$object as *const _ as usize as u64
         };
     }
     let address = match symbol {
@@ -1634,6 +1656,125 @@ pub fn implementation_address(symbol: &str) -> Option<u64> {
         "_Query_perf_frequency" => address_of!(crate::cpp::query_perf_frequency),
         "_Strcoll" => address_of!(crate::cpp::strcoll),
         "_Strxfrm" => address_of!(crate::cpp::strxfrm),
+        // MSVCP140.dll — exception pointers, error maps, PPL helpers (msvcpp.rs)
+        "?__ExceptionPtrCreate@@YAXPEAX@Z" => address_of!(crate::msvcpp::exception_ptr_create),
+        "?__ExceptionPtrDestroy@@YAXPEAX@Z" => address_of!(crate::msvcpp::exception_ptr_destroy),
+        "?__ExceptionPtrCopy@@YAXPEAXPEBX@Z" => address_of!(crate::msvcpp::exception_ptr_copy),
+        "?__ExceptionPtrAssign@@YAXPEAXPEBX@Z" => address_of!(crate::msvcpp::exception_ptr_assign),
+        "?__ExceptionPtrCopyException@@YAXPEAXPEBX1@Z" => {
+            address_of!(crate::msvcpp::exception_ptr_copy_exception)
+        }
+        "?__ExceptionPtrCurrentException@@YAXPEAX@Z" => {
+            address_of!(crate::msvcpp::exception_ptr_current_exception)
+        }
+        "?__ExceptionPtrToBool@@YA_NPEBX@Z" => address_of!(crate::msvcpp::exception_ptr_to_bool),
+        "?__ExceptionPtrRethrow@@YAXPEBX@Z" => address_of!(crate::msvcpp::exception_ptr_rethrow),
+        "?_Syserror_map@std@@YAPEBDH@Z" => address_of!(crate::msvcpp::syserror_map),
+        "?_Winerror_map@std@@YAHH@Z" => address_of!(crate::msvcpp::winerror_map),
+        "_Lock_shared_ptr_spin_lock" => address_of!(crate::msvcpp::shared_ptr_spin_lock),
+        "_Unlock_shared_ptr_spin_lock" => address_of!(crate::msvcpp::shared_ptr_spin_unlock),
+        "_Cnd_register_at_thread_exit" => {
+            address_of!(crate::msvcpp::cnd_register_at_thread_exit)
+        }
+        "_Cnd_unregister_at_thread_exit" => {
+            address_of!(crate::msvcpp::cnd_unregister_at_thread_exit)
+        }
+        "_Cnd_do_broadcast_at_thread_exit" => {
+            address_of!(crate::msvcpp::cnd_do_broadcast_at_thread_exit)
+        }
+        "?GetCurrentThreadId@platform@details@Concurrency@@YAJXZ" => {
+            address_of!(crate::msvcpp::concurrency_get_current_thread_id)
+        }
+        "?_IsCurrentOriginSTA@_ContextCallback@details@Concurrency@@CA_NXZ" => {
+            address_of!(crate::msvcpp::is_current_origin_sta)
+        }
+        "?_Assign@_ContextCallback@details@Concurrency@@AEAAXPEAX@Z" => {
+            address_of!(crate::msvcpp::context_callback_assign)
+        }
+        "?_Capture@_ContextCallback@details@Concurrency@@AEAAXXZ" => {
+            address_of!(crate::msvcpp::context_callback_capture)
+        }
+        "?_Reset@_ContextCallback@details@Concurrency@@AEAAXXZ" => {
+            address_of!(crate::msvcpp::context_callback_reset)
+        }
+        "?_LogCancelTask@_TaskEventLogger@details@Concurrency@@QEAAXXZ" => {
+            address_of!(crate::msvcpp::task_event_log_cancel_task)
+        }
+        "?_LogScheduleTask@_TaskEventLogger@details@Concurrency@@QEAAX_N@Z" => {
+            address_of!(crate::msvcpp::task_event_log_schedule_task)
+        }
+        "?_LogTaskCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ" => {
+            address_of!(crate::msvcpp::task_event_log_task_completed)
+        }
+        "?_LogTaskExecutionCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ" => {
+            address_of!(crate::msvcpp::task_event_log_task_execution_completed)
+        }
+        "?_LogWorkItemCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ" => {
+            address_of!(crate::msvcpp::task_event_log_work_item_completed)
+        }
+        "?_LogWorkItemStarted@_TaskEventLogger@details@Concurrency@@QEAAXXZ" => {
+            address_of!(crate::msvcpp::task_event_log_work_item_started)
+        }
+        "?_ReportUnobservedException@details@Concurrency@@YAXXZ" => {
+            address_of!(crate::msvcpp::report_unobserved_exception)
+        }
+        "?ReportUnhandledError@_ExceptionHolder@details@Concurrency@@AEAAXXZ" => {
+            address_of!(crate::msvcpp::report_unhandled_error)
+        }
+        "?_Xbad_alloc@std@@YAXXZ" => address_of!(crate::msvcpp::throw_bad_alloc),
+        "?_Xbad_function_call@std@@YAXXZ" => {
+            address_of!(crate::msvcpp::throw_bad_function_call)
+        }
+        "?_Xlength_error@std@@YAXPEBD@Z" => address_of!(crate::msvcpp::throw_length_error),
+        "?_Xout_of_range@std@@YAXPEBD@Z" => address_of!(crate::msvcpp::throw_out_of_range),
+        "?_Xinvalid_argument@std@@YAXPEBD@Z" => {
+            address_of!(crate::msvcpp::throw_invalid_argument)
+        }
+        "?_Xruntime_error@std@@YAXPEBD@Z" => address_of!(crate::msvcpp::throw_runtime_error),
+        "?_Xregex_error@std@@YAXW4error_type@regex_constants@1@@Z" => {
+            address_of!(crate::msvcpp::throw_regex_error)
+        }
+        "?_Throw_Cpp_error@std@@YAXH@Z" => address_of!(crate::msvcpp::throw_cpp_error),
+        "?uncaught_exceptions@std@@YAHXZ" => address_of!(crate::msvcpp::uncaught_exceptions),
+        // MSVCP140.dll — locale/RTTI core (msvcpp_locale.rs). The `?id@…` and
+        // `?_Id_cnt…` names are data imports: the IAT must hold the address of
+        // the writable object, not the address of a function.
+        "?classic@locale@std@@SAAEBV12@XZ" => address_of!(crate::msvcpp_locale::classic),
+        "?_Id_cnt@id@locale@std@@0HA" => crate::msvcpp_locale::id_count_address(),
+        "?id@?$ctype@D@std@@2V0locale@2@A" => data_of!(crate::msvcpp_locale::ID_CTYPE),
+        "?id@?$collate@D@std@@2V0locale@2@A" => data_of!(crate::msvcpp_locale::ID_COLLATE),
+        "?id@?$numpunct@D@std@@2V0locale@2@A" => data_of!(crate::msvcpp_locale::ID_NUMPUNCT),
+        "?id@?$codecvt@_WDU_Mbstatet@@@std@@2V0locale@2@A" => {
+            data_of!(crate::msvcpp_locale::ID_CODECVT)
+        }
+        "?id@?$time_get@DV?$istreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@2V0locale@2@A" => {
+            data_of!(crate::msvcpp_locale::ID_TIME_GET)
+        }
+        "?id@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@2V0locale@2@A" => {
+            data_of!(crate::msvcpp_locale::ID_TIME_PUT)
+        }
+        "??0facet@locale@std@@IEAA@_K@Z" => address_of!(crate::msvcpp_locale::facet_ctor),
+        "??1facet@locale@std@@MEAA@XZ" => address_of!(crate::msvcpp_locale::facet_dtor),
+        "?_Incref@facet@locale@std@@UEAAXXZ" => {
+            address_of!(crate::msvcpp_locale::facet_incref_export)
+        }
+        "?_Decref@facet@locale@std@@UEAAPEAV_Facet_base@3@XZ" => {
+            address_of!(crate::msvcpp_locale::facet_decref_export)
+        }
+        "?_Locimp_Addfac@_Locimp@locale@std@@CAXPEAV123@PEAVfacet@23@_K@Z" => {
+            address_of!(crate::msvcpp_locale::locimp_addfac)
+        }
+        "?_Makeloc@_Locimp@locale@std@@CAPEAV123@AEBV_Locinfo@3@HPEAV123@PEBV23@@Z" => {
+            address_of!(crate::msvcpp_locale::makeloc)
+        }
+        "?_New_Locimp@_Locimp@locale@std@@CAPEAV123@_N@Z" => {
+            address_of!(crate::msvcpp_locale::new_locimp_flag)
+        }
+        "?_New_Locimp@_Locimp@locale@std@@CAPEAV123@AEBV123@@Z" => {
+            address_of!(crate::msvcpp_locale::new_locimp_copy)
+        }
+        "?_Gettrue@_Locinfo@std@@QEBAPEBDXZ" => address_of!(crate::msvcpp_locale::gettrue),
+        "?_Getfalse@_Locinfo@std@@QEBAPEBDXZ" => address_of!(crate::msvcpp_locale::getfalse),
         // api-ms-win-core-errorhandling / debug (errors.rs)
         "GetLastError" => address_of!(crate::errors::get_last_error),
         "SetLastError" => address_of!(crate::errors::set_last_error),
@@ -1762,11 +1903,15 @@ pub fn implementation_address(symbol: &str) -> Option<u64> {
         }
         // Facet `_Getcat` factories must publish the created facet through
         // their out-parameter; see msvcpp_locale.rs.
-        "?_Getcat@?$codecvt@_WDU_Mbstatet@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z"
-        | "?_Getcat@?$ctype@D@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z"
-        | "?_Getcat@?$time_get@DV?$istreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z"
+        "?_Getcat@?$ctype@D@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z" => {
+            address_of!(crate::msvcpp_locale::getcat_ctype)
+        }
+        "?_Getcat@?$codecvt@_WDU_Mbstatet@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z" => {
+            address_of!(crate::msvcpp_locale::getcat_codecvt)
+        }
+        "?_Getcat@?$time_get@DV?$istreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z"
         | "?_Getcat@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z" => {
-            address_of!(crate::msvcpp_locale::getcat_generic)
+            address_of!(crate::msvcpp_locale::getcat_time)
         }
         // MSVCP140 iostream/locale entry points: served by one scaffolding
         // stub so the static-iostream initialisation advances to the next
@@ -1925,14 +2070,20 @@ mod tests {
         assert!(imports.resolve("d3d11.dll", "GetCurrentThreadId").is_none());
         assert!(imports.resolve("KERNEL32.dll", "CreateFileW").is_none());
         for symbol in [
-            "__stdio_common_vfprintf", "__stdio_common_vfprintf_s",
-            "__stdio_common_vsnprintf_s", "__stdio_common_vsnwprintf_s",
-            "__stdio_common_vsprintf", "__stdio_common_vsprintf_s",
-            "__stdio_common_vsscanf", "__stdio_common_vswprintf",
+            "__stdio_common_vfprintf",
+            "__stdio_common_vfprintf_s",
+            "__stdio_common_vsnprintf_s",
+            "__stdio_common_vsnwprintf_s",
+            "__stdio_common_vsprintf",
+            "__stdio_common_vsprintf_s",
+            "__stdio_common_vsscanf",
+            "__stdio_common_vswprintf",
             "__stdio_common_vswprintf_s",
         ] {
             assert!(
-                imports.resolve("api-ms-win-crt-stdio-l1-1-0.dll", symbol).is_some(),
+                imports
+                    .resolve("api-ms-win-crt-stdio-l1-1-0.dll", symbol)
+                    .is_some(),
                 "CRT stdio symbol {symbol} should resolve"
             );
         }
@@ -1968,6 +2119,97 @@ mod tests {
         }
         // The allocator family must not answer unrelated libraries.
         assert!(imports.resolve("fmod.dll", "malloc").is_none());
+    }
+
+    #[test]
+    fn resolve_serves_the_reconstructed_msvcp_core() {
+        let imports = NativeImports::new();
+        for symbol in [
+            // locale / RTTI
+            "?classic@locale@std@@SAAEBV12@XZ",
+            "?_Init@locale@std@@CAPEAV_Locimp@12@_N@Z",
+            "?_Getgloballocale@locale@std@@CAPEAV_Locimp@12@XZ",
+            "?_Locimp_Addfac@_Locimp@locale@std@@CAXPEAV123@PEAVfacet@23@_K@Z",
+            "?_Makeloc@_Locimp@locale@std@@CAPEAV123@AEBV_Locinfo@3@HPEAV123@PEBV23@@Z",
+            "?_New_Locimp@_Locimp@locale@std@@CAPEAV123@_N@Z",
+            "?_New_Locimp@_Locimp@locale@std@@CAPEAV123@AEBV123@@Z",
+            "?_Getcat@?$ctype@D@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z",
+            "??0facet@locale@std@@IEAA@_K@Z",
+            "??1facet@locale@std@@MEAA@XZ",
+            "?_Incref@facet@locale@std@@UEAAXXZ",
+            "?_Decref@facet@locale@std@@UEAAPEAV_Facet_base@3@XZ",
+            "?_Gettrue@_Locinfo@std@@QEBAPEBDXZ",
+            "?_Getfalse@_Locinfo@std@@QEBAPEBDXZ",
+            // data imports: the IAT must hold the object's address
+            "?_Id_cnt@id@locale@std@@0HA",
+            "?id@?$ctype@D@std@@2V0locale@2@A",
+            "?id@?$collate@D@std@@2V0locale@2@A",
+            "?id@?$numpunct@D@std@@2V0locale@2@A",
+            "?id@?$codecvt@_WDU_Mbstatet@@@std@@2V0locale@2@A",
+            "?id@?$time_get@DV?$istreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@2V0locale@2@A",
+            "?id@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@2V0locale@2@A",
+            // exceptions
+            "?__ExceptionPtrCreate@@YAXPEAX@Z",
+            "?__ExceptionPtrDestroy@@YAXPEAX@Z",
+            "?__ExceptionPtrCopy@@YAXPEAXPEBX@Z",
+            "?__ExceptionPtrAssign@@YAXPEAXPEBX@Z",
+            "?__ExceptionPtrCopyException@@YAXPEAXPEBX1@Z",
+            "?__ExceptionPtrCurrentException@@YAXPEAX@Z",
+            "?__ExceptionPtrToBool@@YA_NPEBX@Z",
+            "?__ExceptionPtrRethrow@@YAXPEBX@Z",
+            "?_Xbad_alloc@std@@YAXXZ",
+            "?_Xlength_error@std@@YAXPEBD@Z",
+            "?_Xout_of_range@std@@YAXPEBD@Z",
+            "?_Xinvalid_argument@std@@YAXPEBD@Z",
+            "?_Xruntime_error@std@@YAXPEBD@Z",
+            "?_Xbad_function_call@std@@YAXXZ",
+            "?_Xregex_error@std@@YAXW4error_type@regex_constants@1@@Z",
+            "?_Throw_Cpp_error@std@@YAXH@Z",
+            "?uncaught_exceptions@std@@YAHXZ",
+            // error maps and sync
+            "?_Syserror_map@std@@YAPEBDH@Z",
+            "?_Winerror_map@std@@YAHH@Z",
+            "_Lock_shared_ptr_spin_lock",
+            "_Unlock_shared_ptr_spin_lock",
+            "_Cnd_register_at_thread_exit",
+            "_Cnd_unregister_at_thread_exit",
+            "_Cnd_do_broadcast_at_thread_exit",
+            // PPL helpers
+            "?GetCurrentThreadId@platform@details@Concurrency@@YAJXZ",
+            "?_IsCurrentOriginSTA@_ContextCallback@details@Concurrency@@CA_NXZ",
+            "?_Assign@_ContextCallback@details@Concurrency@@AEAAXPEAX@Z",
+            "?_Capture@_ContextCallback@details@Concurrency@@AEAAXXZ",
+            "?_Reset@_ContextCallback@details@Concurrency@@AEAAXXZ",
+            "?_LogScheduleTask@_TaskEventLogger@details@Concurrency@@QEAAX_N@Z",
+            "?_LogCancelTask@_TaskEventLogger@details@Concurrency@@QEAAXXZ",
+            "?_LogTaskCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ",
+            "?_LogTaskExecutionCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ",
+            "?_LogWorkItemCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ",
+            "?_LogWorkItemStarted@_TaskEventLogger@details@Concurrency@@QEAAXXZ",
+            "?_ReportUnobservedException@details@Concurrency@@YAXXZ",
+            "?ReportUnhandledError@_ExceptionHolder@details@Concurrency@@AEAAXXZ",
+        ] {
+            assert!(
+                imports.resolve("MSVCP140.dll", symbol).is_some(),
+                "MSVCP140.dll!{symbol} should resolve"
+            );
+        }
+        // Data symbols must be writable objects, not code addresses.
+        let address = imports
+            .resolve("MSVCP140.dll", "?id@?$ctype@D@std@@2V0locale@2@A")
+            .expect("ctype id");
+        assert_ne!(address, 0);
+        assert_eq!(address % 8, 0, "locale::id must be pointer-aligned");
+        // SAFETY: the resolver returns the address of a real `locale::id`
+        // static; reading it must not fault.
+        let _stamp = unsafe { (address as *const usize).read_volatile() };
+        // iostream objects still have no implementation.
+        assert!(imports
+            .resolve(
+                "MSVCP140.dll",
+                "?cout@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A"
+            )
+            .is_none());
     }
 
     #[test]

@@ -1,0 +1,762 @@
+//! MSVC C++ runtime (`MSVCP140.dll`) services that are not the iostream/locale
+//! object model.
+//!
+//! The target imports 174 symbols from `MSVCP140.dll`. The C11 thread subset
+//! lives in [`crate::cpp`] and the `std::locale` core lives in
+//! [`crate::msvcpp_locale`]; this module covers the remaining runtime
+//! machinery the game can call without any iostream object:
+//!
+//! * `std::exception_ptr` (`?__ExceptionPtr*`) — real reference-counted slots.
+//! * `std::_Syserror_map` / `std::_Winerror_map` — error-code translation.
+//! * `_Lock_shared_ptr_spin_lock` / `_Unlock_shared_ptr_spin_lock` — the
+//!   process-wide lock used by `std::shared_ptr` atomic operations.
+//! * `_Cnd_register_at_thread_exit` and friends — condition variables that are
+//!   broadcast when the registering thread exits.
+//! * PPL (`Concurrency`) helpers: `_ContextCallback`, `_TaskEventLogger` and
+//!   the unobserved/unhandled error reports.
+//! * The `_X*` "throw this standard exception" helpers.
+//!
+//! Nothing here invents success: functions whose full behaviour needs C++
+//! unwinding (which this runtime does not implement yet) print a diagnostic and
+//! call `terminate` instead of returning silently.
+//!
+//! provenance: reimplemented — evidence:
+//! `analysis/imports/Minecraft.Windows.exe.imports.txt` (the demangled import
+//! list), `stl/inc/exception` (`__ExceptionPtr*` contract),
+//! `stl/inc/system_error` (`_Syserror_map`/`_Winerror_map` signatures),
+//! `stl/inc/memory` (shared-ptr spin lock) and `stl/inc/ppltasks.h`
+//! (`_ContextCallback`, `_TaskEventLogger`).
+
+#![allow(clippy::not_unsafe_ptr_arg_deref)]
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+// ---------------------------------------------------------------------------
+// std::exception_ptr
+// ---------------------------------------------------------------------------
+
+/// One captured exception.
+///
+/// MSVC stores the captured object and its `type_info` behind a
+/// reference-counted node; an `exception_ptr` is a single pointer-sized slot.
+/// We keep the same shape: the slot holds a pointer to this record, and
+/// `__ExceptionPtrToBool` is "slot is not null".
+///
+/// provenance: reimplemented — evidence: `stl/inc/exception`,
+/// `__ExceptionPtrCreate`/`__ExceptionPtrCopy`/`__ExceptionPtrDestroy`
+/// operate on a `void*` slot.
+#[repr(C)]
+struct ExceptionRecord {
+    refs: AtomicUsize,
+    object: usize,
+    info: usize,
+}
+
+fn record_from_slot(slot: *const u8) -> Option<&'static ExceptionRecord> {
+    if slot.is_null() {
+        return None;
+    }
+    // SAFETY: the caller passes a pointer to the `void*` slot of an
+    // `exception_ptr`; the slot holds either zero or a record we allocated.
+    let raw = unsafe { std::ptr::read_unaligned(slot as *const usize) };
+    if raw == 0 {
+        return None;
+    }
+    // SAFETY: `raw` came from `Box::into_raw` in `store_record`.
+    Some(unsafe { &*(raw as *const ExceptionRecord) })
+}
+
+/// Write `record` (may be null) into the caller's slot.
+fn store_record(slot: *mut u8, record: *mut ExceptionRecord) {
+    if slot.is_null() {
+        return;
+    }
+    // SAFETY: the caller passes a writable `void*` slot.
+    unsafe { std::ptr::write_unaligned(slot as *mut usize, record as usize) }
+}
+
+fn incref(record: *mut ExceptionRecord) {
+    if record.is_null() {
+        return;
+    }
+    // SAFETY: `record` is a live allocation from `new_record`.
+    unsafe { (*record).refs.fetch_add(1, Ordering::Relaxed) };
+}
+
+fn decref(record: *mut ExceptionRecord) {
+    if record.is_null() {
+        return;
+    }
+    // SAFETY: `record` is a live allocation from `new_record`.
+    let previous = unsafe { (*record).refs.fetch_sub(1, Ordering::AcqRel) };
+    if previous == 1 {
+        // SAFETY: last reference, the box was created by `new_record`.
+        unsafe { drop(Box::from_raw(record)) };
+    }
+}
+
+fn new_record(object: usize, info: usize) -> *mut ExceptionRecord {
+    Box::into_raw(Box::new(ExceptionRecord {
+        refs: AtomicUsize::new(1),
+        object,
+        info,
+    }))
+}
+
+/// `void __ExceptionPtrCreate(void* _Ptr)` — leave the slot empty.
+pub extern "win64" fn exception_ptr_create(slot: *mut u8) {
+    store_record(slot, std::ptr::null_mut());
+}
+
+/// `void __ExceptionPtrDestroy(void* _Ptr)` — release the captured exception.
+pub extern "win64" fn exception_ptr_destroy(slot: *mut u8) {
+    let record = match record_from_slot(slot) {
+        Some(record) => record as *const ExceptionRecord as *mut ExceptionRecord,
+        None => std::ptr::null_mut(),
+    };
+    store_record(slot, std::ptr::null_mut());
+    decref(record);
+}
+
+/// `void __ExceptionPtrCopy(void* _Dest, const void* _Src)` — copy a slot.
+pub extern "win64" fn exception_ptr_copy(destination: *mut u8, source: *const u8) {
+    if destination.is_null() {
+        return;
+    }
+    let record = match record_from_slot(source) {
+        Some(record) => record as *const ExceptionRecord as *mut ExceptionRecord,
+        None => std::ptr::null_mut(),
+    };
+    incref(record);
+    store_record(destination, record);
+}
+
+/// `void __ExceptionPtrAssign(void* _Dest, const void* _Src)` — replace.
+pub extern "win64" fn exception_ptr_assign(destination: *mut u8, source: *const u8) {
+    if destination.is_null() {
+        return;
+    }
+    if std::ptr::eq(destination as *const u8, source) {
+        return;
+    }
+    exception_ptr_destroy(destination);
+    exception_ptr_copy(destination, source);
+}
+
+/// `void __ExceptionPtrCopyException(void* _Dest, const void* _Object,
+/// const void* _Info)` — capture a live exception object.
+///
+/// This stores the object and `type_info` pointers with a reference count. The
+/// captured object is **not** copied: the target never reaches this path until
+/// C++ unwinding exists, and copying an arbitrary exception object needs the
+/// throw helper. The limitation is documented in `docs/limitations.md`.
+pub extern "win64" fn exception_ptr_copy_exception(
+    destination: *mut u8,
+    object: *const u8,
+    info: *const u8,
+) {
+    if destination.is_null() {
+        return;
+    }
+    if object.is_null() {
+        store_record(destination, std::ptr::null_mut());
+        return;
+    }
+    exception_ptr_destroy(destination);
+    let record = new_record(object as usize, info as usize);
+    store_record(destination, record);
+}
+
+/// `void __ExceptionPtrCurrentException(void* _Ptr)`.
+///
+/// Nothing can be in flight: the runtime cannot throw C++ exceptions yet, so
+/// the current exception is always empty. This is the honest answer, not a
+/// fabricated one.
+pub extern "win64" fn exception_ptr_current_exception(slot: *mut u8) {
+    store_record(slot, std::ptr::null_mut());
+}
+
+/// `bool __ExceptionPtrToBool(const void* _Ptr)`.
+pub extern "win64" fn exception_ptr_to_bool(slot: *const u8) -> u8 {
+    u8::from(record_from_slot(slot).is_some())
+}
+
+/// `void __ExceptionPtrRethrow(const void* _Ptr)`.
+///
+/// Re-throwing needs `RaiseException` plus MSVC unwind tables, which the
+/// runtime does not have. Report and terminate — never pretend to rethrow.
+pub extern "win64" fn exception_ptr_rethrow(slot: *const u8) -> ! {
+    let has_record = record_from_slot(slot).is_some();
+    eprintln!(
+        "[netherite] MSVCP140 __ExceptionPtrRethrow: cannot rethrow (captured exception: {has_record}); \
+         C++ unwinding is not implemented"
+    );
+    crate::crt_runtime::terminate()
+}
+
+// ---------------------------------------------------------------------------
+// error maps
+// ---------------------------------------------------------------------------
+
+/// `const char* std::_Syserror_map(int)` — message for an `errno` value.
+///
+/// MSVC returns the C-locale message and `nullptr` for unknown codes; this
+/// implementation keeps the same contract. The strings are static, so the
+/// caller may keep the pointer.
+pub extern "win64" fn syserror_map(code: i32) -> *const i8 {
+    // EPERM..EWOULDBLOCK as defined by the UCRT (`errno.h`).
+    let message: &std::ffi::CStr = match code {
+        1 => c"Operation not permitted",
+        2 => c"No such file or directory",
+        3 => c"No such process",
+        4 => c"Interrupted function call",
+        5 => c"Input/output error",
+        6 => c"No such device or address",
+        7 => c"Arg list too long",
+        8 => c"Exec format error",
+        9 => c"Bad file descriptor",
+        10 => c"No child processes",
+        11 => c"Resource temporarily unavailable",
+        12 => c"Not enough memory",
+        13 => c"Permission denied",
+        14 => c"Bad address",
+        16 => c"Resource device",
+        17 => c"File exists",
+        18 => c"Improper link",
+        19 => c"No such device",
+        20 => c"Not a directory",
+        21 => c"Is a directory",
+        22 => c"Inappropriate I/O control operation",
+        23 => c"Too many open files",
+        24 => c"Too many open files in system",
+        25 => c"Inappropriate file type or format",
+        27 => c"File too large",
+        28 => c"No space left on device",
+        29 => c"Illegal seek",
+        30 => c"Read-only file system",
+        31 => c"Too many links",
+        32 => c"Broken pipe",
+        33 => c"Domain error",
+        34 => c"Result too large",
+        36 => c"Resource deadlock avoided",
+        38 => c"Filename too long",
+        39 => c"No locks available",
+        40 => c"Function not implemented",
+        41 => c"Directory not empty",
+        42 => c"Illegal byte sequence",
+        _ => return std::ptr::null(),
+    };
+    message.as_ptr().cast::<i8>()
+}
+
+/// `int std::_Winerror_map(int)` — translate a Win32 error to `errno`.
+///
+/// Returns `0` when the code has no `errno` equivalent, which is what the MSVC
+/// `std::system_category()` does.
+pub extern "win64" fn winerror_map(code: i32) -> i32 {
+    match code {
+        0 => 0,
+        2..=3 => 2,    // ERROR_FILE_NOT_FOUND / ERROR_PATH_NOT_FOUND -> ENOENT
+        5 => 13,       // ERROR_ACCESS_DENIED -> EACCES
+        6 => 9,        // ERROR_INVALID_HANDLE -> EBADF
+        8 => 12,       // ERROR_NOT_ENOUGH_MEMORY -> ENOMEM
+        13 => 5,       // ERROR_INVALID_DATA -> EIO
+        14 => 14,      // ERROR_OUTOFMEMORY (out of memory) -> EFAULT
+        15 => 19,      // ERROR_OUTOFMEMORY -> ENODEV
+        19 => 30,      // ERROR_WRITE_PROTECT -> EROFS
+        32 => 32,      // ERROR_SHARING_VIOLATION -> EPIPE
+        38 => 28,      // ERROR_HANDLE_EOF -> ENOSPC (no better match)
+        80..=82 => 17, // ERROR_FILE_EXISTS / ERROR_CANNOT_MAKE -> EEXIST
+        87 => 22,      // ERROR_INVALID_PARAMETER -> EINVAL
+        109 => 32,     // ERROR_BROKEN_PIPE -> EPIPE
+        112 => 28,     // ERROR_DISK_FULL -> ENOSPC
+        123 => 22,     // ERROR_INVALID_NAME -> EINVAL
+        145 => 41,     // ERROR_DIR_NOT_EMPTY -> ENOTEMPTY
+        183 => 17,     // ERROR_ALREADY_EXISTS -> EEXIST
+        206 => 38,     // ERROR_FILENAME_EXCED_RANGE -> ENAMETOOLONG
+        267 => 20,     // ERROR_DIRECTORY -> ENOTDIR
+        _ => 0,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// shared_ptr spin lock
+// ---------------------------------------------------------------------------
+
+/// Process-wide lock behind `_Lock_shared_ptr_spin_lock`.
+///
+/// `std::shared_ptr` uses this pair around its atomic operations in MSVC. The
+/// two calls are not necessarily in the same Rust scope, so the lock is a
+/// binary semaphore (state plus condition variable) instead of a `MutexGuard`.
+/// It still excludes other threads; an atomic flag would not.
+struct BinaryLock {
+    locked: std::sync::Mutex<bool>,
+    released: std::sync::Condvar,
+}
+
+impl BinaryLock {
+    const fn new() -> Self {
+        Self {
+            locked: std::sync::Mutex::new(false),
+            released: std::sync::Condvar::new(),
+        }
+    }
+
+    fn acquire(&self) {
+        let mut locked = self
+            .locked
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        while *locked {
+            locked = self
+                .released
+                .wait(locked)
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+        }
+        *locked = true;
+    }
+
+    fn release(&self) {
+        let mut locked = self
+            .locked
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *locked = false;
+        self.released.notify_one();
+    }
+}
+
+static SHARED_PTR_LOCK: BinaryLock = BinaryLock::new();
+
+/// `void _Lock_shared_ptr_spin_lock()`.
+pub extern "win64" fn shared_ptr_spin_lock() {
+    SHARED_PTR_LOCK.acquire();
+}
+
+/// `void _Unlock_shared_ptr_spin_lock()`.
+pub extern "win64" fn shared_ptr_spin_unlock() {
+    SHARED_PTR_LOCK.release();
+}
+
+// ---------------------------------------------------------------------------
+// condition variables broadcast at thread exit
+// ---------------------------------------------------------------------------
+
+thread_local! {
+    /// Condition variables this thread must broadcast when it exits.
+    static AT_THREAD_EXIT: std::cell::RefCell<Vec<usize>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// `int _Cnd_register_at_thread_exit(_Cnd_t cond)`.
+///
+/// Returns `thrd_success`; a duplicate registration is a no-op like in MSVC.
+pub extern "win64" fn cnd_register_at_thread_exit(condition: usize) -> i32 {
+    if condition == 0 {
+        return crate::cpp::THRD_ERROR;
+    }
+    AT_THREAD_EXIT.with(|list| {
+        let mut list = list.borrow_mut();
+        if !list.contains(&condition) {
+            list.push(condition);
+        }
+    });
+    crate::cpp::THRD_SUCCESS
+}
+
+/// `void _Cnd_unregister_at_thread_exit(_Cnd_t cond)`.
+pub extern "win64" fn cnd_unregister_at_thread_exit(condition: usize) {
+    AT_THREAD_EXIT.with(|list| {
+        list.borrow_mut().retain(|entry| *entry != condition);
+    });
+}
+
+/// `void _Cnd_do_broadcast_at_thread_exit()`.
+///
+/// Broadcasts every registered condition variable and clears the list. The CRT
+/// calls this from the thread-exit path; it is also safe to call directly.
+pub extern "win64" fn cnd_do_broadcast_at_thread_exit() {
+    let registered = AT_THREAD_EXIT.with(|list| std::mem::take(&mut *list.borrow_mut()));
+    for condition in registered {
+        let _ = crate::cpp::cnd_broadcast(condition);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// PPL (Concurrency) helpers
+// ---------------------------------------------------------------------------
+
+/// `long Concurrency::details::platform::GetCurrentThreadId()`.
+pub extern "win64" fn concurrency_get_current_thread_id() -> i32 {
+    crate::thread_id() as i32
+}
+
+/// `bool _ContextCallback::_IsCurrentOriginSTA()`.
+///
+/// The runtime never initialises a COM single-threaded apartment for the
+/// target, so the capture origin is not an STA.
+pub extern "win64" fn is_current_origin_sta() -> u8 {
+    0
+}
+
+/// `void _ContextCallback::_Assign(void* _Proc)`.
+pub extern "win64" fn context_callback_assign(callback: *mut usize, target: usize) {
+    if callback.is_null() {
+        return;
+    }
+    // SAFETY: `_ContextCallback` holds one `void* _M_impl`; callers pass a
+    // pointer to it.
+    unsafe { *callback = target }
+}
+
+/// `void _ContextCallback::_Capture()`.
+///
+/// Captures the current context only when nothing is captured yet, matching
+/// MSVC. Our scheduler has no context object, so an empty slot stays empty.
+pub extern "win64" fn context_callback_capture(callback: *const usize) {
+    let _ = callback;
+}
+
+/// `void _ContextCallback::_Reset()`.
+pub extern "win64" fn context_callback_reset(callback: *mut usize) {
+    if callback.is_null() {
+        return;
+    }
+    // SAFETY: as above, the object is one pointer wide.
+    unsafe { *callback = 0 }
+}
+
+/// `void _TaskEventLogger::_LogScheduleTask(bool)`.
+///
+/// MSVC writes an ETW event here and changes no state. The runtime has no ETW
+/// provider, so the correct behaviour is to do nothing.
+pub extern "win64" fn task_event_log_schedule_task(_canceled: u8) {}
+
+/// `void _TaskEventLogger::_LogCancelTask()`.
+pub extern "win64" fn task_event_log_cancel_task() {}
+
+/// `void _TaskEventLogger::_LogTaskCompleted()`.
+pub extern "win64" fn task_event_log_task_completed() {}
+
+/// `void _TaskEventLogger::_LogTaskExecutionCompleted()`.
+pub extern "win64" fn task_event_log_task_execution_completed() {}
+
+/// `void _TaskEventLogger::_LogWorkItemCompleted()`.
+pub extern "win64" fn task_event_log_work_item_completed() {}
+
+/// `void _TaskEventLogger::_LogWorkItemStarted()`.
+pub extern "win64" fn task_event_log_work_item_started() {}
+
+/// `void Concurrency::details::_ReportUnobservedException()`.
+///
+/// MSVC routes this to the unobserved-exception handler and terminates when
+/// none is set. Terminating here would hide the rest of the boot sequence, so
+/// the report is printed and the call returns; the difference is documented.
+pub extern "win64" fn report_unobserved_exception() {
+    eprintln!("[netherite] MSVCP140: unobserved PPL exception reported");
+}
+
+/// `void Concurrency::details::_ExceptionHolder::ReportUnhandledError()`.
+///
+/// An unhandled error in a PPL task is fatal in MSVC (`terminate`).
+pub extern "win64" fn report_unhandled_error() -> ! {
+    eprintln!("[netherite] MSVCP140: unhandled PPL task error; terminating");
+    crate::crt_runtime::terminate()
+}
+
+/// `int std::uncaught_exceptions()`.
+///
+/// The runtime cannot throw C++ exceptions yet, so nothing is ever in flight.
+pub extern "win64" fn uncaught_exceptions() -> i32 {
+    0
+}
+
+// ---------------------------------------------------------------------------
+// standard exception "throw" helpers
+// ---------------------------------------------------------------------------
+
+/// Report a standard-library exception and terminate.
+///
+/// MSVC throws (`std::out_of_range` and friends). This runtime has no C++
+/// unwinding, so the exception cannot be delivered; the message goes to stderr
+/// and `terminate` runs, which is what an unhandled exception does anyway.
+fn throw_std(kind: &str, message: Option<*const i8>) -> ! {
+    match message {
+        Some(message) if !message.is_null() => {
+            // SAFETY: the caller passes a NUL-terminated string per the ABI.
+            let text = unsafe { std::ffi::CStr::from_ptr(message) }.to_string_lossy();
+            eprintln!("[netherite] MSVCP140: std::{kind} thrown: {text}");
+        }
+        _ => eprintln!("[netherite] MSVCP140: std::{kind} thrown"),
+    }
+    eprintln!("[netherite] MSVCP140: C++ unwind is not implemented; terminating");
+    crate::crt_runtime::terminate()
+}
+
+/// `void std::_Xbad_alloc()`.
+pub extern "win64" fn throw_bad_alloc() -> ! {
+    throw_std("bad_alloc", None)
+}
+
+/// `void std::_Xbad_function_call()`.
+pub extern "win64" fn throw_bad_function_call() -> ! {
+    throw_std("bad_function_call", None)
+}
+
+/// `void std::_Xlength_error(const char*)`.
+pub extern "win64" fn throw_length_error(message: *const i8) -> ! {
+    throw_std("length_error", Some(message))
+}
+
+/// `void std::_Xout_of_range(const char*)`.
+pub extern "win64" fn throw_out_of_range(message: *const i8) -> ! {
+    throw_std("out_of_range", Some(message))
+}
+
+/// `void std::_Xinvalid_argument(const char*)`.
+pub extern "win64" fn throw_invalid_argument(message: *const i8) -> ! {
+    throw_std("invalid_argument", Some(message))
+}
+
+/// `void std::_Xruntime_error(const char*)`.
+pub extern "win64" fn throw_runtime_error(message: *const i8) -> ! {
+    throw_std("runtime_error", Some(message))
+}
+
+/// `void std::_Xregex_error(regex_constants::error_type)`.
+pub extern "win64" fn throw_regex_error(code: i32) -> ! {
+    eprintln!("[netherite] MSVCP140: std::regex_error thrown (code {code})");
+    throw_std("regex_error", None)
+}
+
+/// `void std::_Throw_Cpp_error(int)` — `std::system_error` with an error code.
+pub extern "win64" fn throw_cpp_error(code: i32) -> ! {
+    eprintln!("[netherite] MSVCP140: std::system_error thrown (code {code})");
+    throw_std("system_error", None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::CStr;
+
+    #[test]
+    fn exception_ptr_roundtrip() {
+        let mut slot = 0usize;
+        let slot_ptr = std::ptr::addr_of_mut!(slot) as *mut u8;
+        exception_ptr_create(slot_ptr);
+        assert_eq!(slot, 0);
+        assert_eq!(exception_ptr_to_bool(slot_ptr), 0);
+
+        let object = 0u8;
+        let info = 0u8;
+        exception_ptr_copy_exception(
+            slot_ptr,
+            std::ptr::addr_of!(object),
+            std::ptr::addr_of!(info),
+        );
+        assert_eq!(exception_ptr_to_bool(slot_ptr), 1);
+
+        // Copy keeps the record alive, destroy releases both slots.
+        let mut copy = 0usize;
+        let copy_ptr = std::ptr::addr_of_mut!(copy) as *mut u8;
+        exception_ptr_copy(copy_ptr, slot_ptr);
+        assert_eq!(exception_ptr_to_bool(copy_ptr), 1);
+        exception_ptr_destroy(slot_ptr);
+        assert_eq!(exception_ptr_to_bool(slot_ptr), 0);
+        assert_eq!(exception_ptr_to_bool(copy_ptr), 1);
+        exception_ptr_destroy(copy_ptr);
+
+        // Assign from an empty slot clears the destination.
+        exception_ptr_copy_exception(
+            slot_ptr,
+            std::ptr::addr_of!(object),
+            std::ptr::addr_of!(info),
+        );
+        let mut empty = 0usize;
+        exception_ptr_create(std::ptr::addr_of_mut!(empty) as *mut u8);
+        exception_ptr_assign(slot_ptr, std::ptr::addr_of_mut!(empty) as *const u8);
+        assert_eq!(exception_ptr_to_bool(slot_ptr), 0);
+
+        // Self-assignment must not drop the record.
+        exception_ptr_copy_exception(
+            slot_ptr,
+            std::ptr::addr_of!(object),
+            std::ptr::addr_of!(info),
+        );
+        exception_ptr_assign(slot_ptr, slot_ptr as *const u8);
+        assert_eq!(exception_ptr_to_bool(slot_ptr), 1);
+        exception_ptr_destroy(slot_ptr);
+    }
+
+    #[test]
+    fn current_exception_is_always_empty_and_nulls_are_ignored() {
+        let mut slot = 0usize;
+        exception_ptr_current_exception(std::ptr::addr_of_mut!(slot) as *mut u8);
+        assert_eq!(slot, 0);
+        exception_ptr_create(std::ptr::null_mut());
+        exception_ptr_destroy(std::ptr::null_mut());
+        exception_ptr_copy(std::ptr::null_mut(), std::ptr::null());
+        exception_ptr_assign(std::ptr::null_mut(), std::ptr::null());
+        assert_eq!(exception_ptr_to_bool(std::ptr::null()), 0);
+    }
+
+    #[test]
+    fn syserror_map_matches_errno_and_rejects_unknown() {
+        assert_eq!(
+            unsafe { CStr::from_ptr(syserror_map(2)) }.to_str().unwrap(),
+            "No such file or directory"
+        );
+        assert_eq!(
+            unsafe { CStr::from_ptr(syserror_map(12)) }
+                .to_str()
+                .unwrap(),
+            "Not enough memory"
+        );
+        assert!(syserror_map(9999).is_null());
+        assert!(syserror_map(0).is_null());
+    }
+
+    #[test]
+    fn winerror_map_translates_common_codes() {
+        assert_eq!(winerror_map(0), 0);
+        assert_eq!(winerror_map(2), 2); // file not found -> ENOENT
+        assert_eq!(winerror_map(5), 13); // access denied -> EACCES
+        assert_eq!(winerror_map(87), 22); // invalid parameter -> EINVAL
+        assert_eq!(winerror_map(183), 17); // already exists -> EEXIST
+        assert_eq!(winerror_map(0x7fff), 0);
+    }
+
+    #[test]
+    fn shared_ptr_lock_excludes_other_threads() {
+        use std::sync::atomic::AtomicU32;
+        static COUNTER: AtomicU32 = AtomicU32::new(0);
+        shared_ptr_spin_lock();
+        assert_eq!(COUNTER.load(Ordering::SeqCst), 0);
+        COUNTER.store(1, Ordering::SeqCst);
+        shared_ptr_spin_unlock();
+
+        let mut observed_during_hold = 0;
+        shared_ptr_spin_lock();
+        std::thread::scope(|scope| {
+            let handle = scope.spawn(|| {
+                // Blocks until the holder releases the lock.
+                shared_ptr_spin_lock();
+                COUNTER.store(2, Ordering::SeqCst);
+                shared_ptr_spin_unlock();
+            });
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            observed_during_hold = COUNTER.load(Ordering::SeqCst);
+            shared_ptr_spin_unlock();
+            handle.join().expect("locker");
+        });
+        assert_eq!(observed_during_hold, 1, "other thread ran while locked");
+        assert_eq!(COUNTER.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn thread_exit_condition_variables_are_broadcast() {
+        let mut mutex_object = [0u64; 8];
+        let mut condition_object = [0u64; 8];
+        let mutex = std::ptr::addr_of_mut!(mutex_object) as usize;
+        let condition = std::ptr::addr_of_mut!(condition_object) as usize;
+        assert_eq!(
+            crate::cpp::mtx_init_in_situ(mutex, 0),
+            crate::cpp::THRD_SUCCESS
+        );
+        assert_eq!(
+            crate::cpp::cnd_init_in_situ(condition),
+            crate::cpp::THRD_SUCCESS
+        );
+        assert_eq!(
+            cnd_register_at_thread_exit(condition),
+            crate::cpp::THRD_SUCCESS
+        );
+        // Registering twice must not duplicate the entry.
+        assert_eq!(
+            cnd_register_at_thread_exit(condition),
+            crate::cpp::THRD_SUCCESS
+        );
+        assert_eq!(cnd_register_at_thread_exit(0), crate::cpp::THRD_ERROR);
+
+        std::thread::scope(|scope| {
+            let waiter = scope.spawn(move || {
+                assert_eq!(crate::cpp::mtx_lock(mutex), crate::cpp::THRD_SUCCESS);
+                assert_eq!(
+                    crate::cpp::cnd_wait(condition, mutex),
+                    crate::cpp::THRD_SUCCESS
+                );
+                assert_eq!(crate::cpp::mtx_unlock(mutex), crate::cpp::THRD_SUCCESS);
+            });
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            cnd_do_broadcast_at_thread_exit();
+            waiter.join().expect("waiter");
+        });
+
+        // The list is empty after a broadcast.
+        cnd_do_broadcast_at_thread_exit();
+        assert_eq!(cnd_unregister_at_thread_exit(condition), ());
+        crate::cpp::mtx_destroy_in_situ(mutex);
+        crate::cpp::cnd_destroy_in_situ(condition);
+    }
+
+    #[test]
+    fn context_callback_starts_empty_and_resets() {
+        let mut slot = 0usize;
+        context_callback_reset(std::ptr::addr_of_mut!(slot));
+        assert_eq!(slot, 0);
+        context_callback_assign(std::ptr::addr_of_mut!(slot), 0x1234);
+        assert_eq!(slot, 0x1234);
+        context_callback_capture(std::ptr::addr_of!(slot));
+        assert_eq!(slot, 0x1234);
+        context_callback_reset(std::ptr::addr_of_mut!(slot));
+        assert_eq!(slot, 0);
+        assert_eq!(is_current_origin_sta(), 0);
+    }
+
+    #[test]
+    fn concurrency_helpers_report_real_values() {
+        assert_ne!(concurrency_get_current_thread_id(), 0);
+        assert_eq!(uncaught_exceptions(), 0);
+        // The logger and unobserved-error report must not touch state.
+        task_event_log_schedule_task(0);
+        task_event_log_schedule_task(1);
+        task_event_log_cancel_task();
+        task_event_log_task_completed();
+        task_event_log_task_execution_completed();
+        task_event_log_work_item_completed();
+        task_event_log_work_item_started();
+        report_unobserved_exception();
+    }
+
+    /// Child body: when `NETHERITE_CHILD_THROW` is set, run the matching
+    /// `_X*` helper. That helper must not return, so the child exits abnormally.
+    #[test]
+    fn child_throw_helper() {
+        match std::env::var("NETHERITE_CHILD_THROW").as_deref() {
+            Ok("bad_alloc") => throw_bad_alloc(),
+            Ok("length_error") => throw_length_error(std::ptr::null()),
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn throw_helpers_terminate_the_child_process() {
+        let exe = std::env::current_exe().expect("test binary");
+        for kind in ["bad_alloc", "length_error"] {
+            let output = std::process::Command::new(&exe)
+                .args([
+                    "--exact",
+                    "msvcpp::tests::child_throw_helper",
+                    "--nocapture",
+                ])
+                .env("NETHERITE_CHILD_THROW", kind)
+                .output()
+                .expect("spawn child");
+            assert!(
+                !output.status.success(),
+                "child for {kind} returned instead of terminating"
+            );
+        }
+    }
+}
