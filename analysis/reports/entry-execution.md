@@ -332,3 +332,39 @@ real de DLLs de app (`GetProcAddress` ainda devolve `null`).
   `SYMBOLS` como string e a resolução no `match` da mesma função.
 - Ordinais não têm nome; o `run.rs` agora tenta
   `NativeImports::resolve_ordinal` quando `function.name` é `None`.
+
+
+---
+
+## Atualização 2026-12-14 — CRT stdio
+
+A implementação de `__stdio_common_*` adicionou nove handlers ao CRT C:
+`__stdio_common_vfprintf`, `__stdio_common_vfprintf_s`,
+`__stdio_common_vsnprintf_s`, `__stdio_common_vsnwprintf_s`,
+`__stdio_common_vsprintf`, `__stdio_common_vsprintf_s`,
+`__stdio_common_vsscanf`, `__stdio_common_vswprintf` e
+`__stdio_common_vswprintf_s`. O alinhamento dos argumentos variádicos Win64
+também foi corrigido; 110 testes do `win32-runtime` passaram nesta etapa.
+
+Auditoria estática do manifesto `analysis/imports/Minecraft.Windows.exe.imports.txt`
+contra os handlers do `win32-runtime` na branch `win32/crt-implementation`:
+
+| Estado | Imports |
+|---|---:|
+| Implementação direta | **322** |
+| Scaffold genérico de `MSVCP140` (não conta como implementação real) | **141** |
+| Stub de falha explícita | **549** |
+| **Total** | **1012** |
+
+No subconjunto CRT:
+- `api-ms-win-crt-*`: **198/199** implementados; falta `_beginthreadex`.
+- `MallocRedirect.dll`: **18/18** implementados.
+- `MSVCP140.dll`: 24 handlers mínimos, 141 scaffolds e 9 imports sem handler.
+- `VCRUNTIME140*.dll`: 9 handlers compartilhados de memória/string e 16 imports
+  ainda sem implementação.
+
+Os nove `__stdio_common_*` têm cobertura inicial, não equivalência completa
+com a UCRT (locale, todos os especificadores, scansets e casos-limite ainda
+precisam de validação). Esta contagem é uma auditoria estática do manifesto e
+do resolver, não uma medição de boot; os números históricos acima permanecem
+como registros das execuções anteriores.

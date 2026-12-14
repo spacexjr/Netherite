@@ -83,24 +83,28 @@ implementação ainda não existe).
 - `netherite-run --enter`: instala um reporter de `SIGSEGV`/`SIGILL`/`SIGBUS`
   (RIP/RSP/fault), instala TEB/PEB e TLS, e chama o entry point; no primeiro
   import sem implementação o stub imprime o símbolo e aborta.
-- `stubs`: um stub x86-64 por import não implementado (719), com log
-  `UNIMPLEMENTED import <lib>!<sym>` e `SIGABRT` na primeira chamada; nunca
-  devolve sucesso falso. Teste de abort em processo filho.
+- `stubs`: 549 imports usam stub x86-64 de falha explícita, com log
+  `UNIMPLEMENTED import <lib>!<sym>` e `SIGABRT` na primeira chamada.
+- Outros 141 imports de `MSVCP140` chegam a um scaffold genérico: o símbolo
+  resolve, mas o comportamento não é compatível com a ABI real da STL.
+- Teste de abort em processo filho.
 - Testes: imagem sintética (relocação, IAT, proteções, `call_entry`), stubs
   (patch + abort) e, com `--ignored`, o EXE real (1012 imports, base
   `0x140000000`, entry `0x14eea6340`).
 
-**Não existe**
+**Estado da camada de imports**
 
-- Import real para parte dos 1012 símbolos: 293 têm implementação,
-  719 continuam em stub de falha explícita.
-  - Resolvidos nesta fase: loader básico (`LoadLibraryA`/`GetProcAddress`/
-    `FreeLibrary`), `MallocRedirect.dll`, `api-ms-win-crt-*` (math, string,
-    convert, environment, utility, locale, time, runtime, stdio de arquivo,
-    filesystem, heap), sincronização, error-handling e heap Win32.
-- **Bloco C++ (`MSVCP140` + `VCRUNTIME140`/`1`), 173 símbolos**: iostreams
-  (`std::ios_base`, `basic_ostream`), locale/`codecvt`, `Concurrency` e
-  SEH/unwind (`_CxxThrowException`, `__CxxFrameHandler*`).
+- No manifesto de 1012 imports: **322 têm implementação direta**, **141
+  imports de `MSVCP140` usam scaffold genérico** e **549 permanecem em stub
+  de falha explícita**.
+- UCRT (`api-ms-win-crt-*`): **198/199** imports implementados; falta
+  `_beginthreadex`. Os 18 imports de `MallocRedirect.dll` estão implementados.
+- `MSVCP140`: 24 imports têm handlers mínimos, 141 usam scaffold e 9 não
+  têm handler. `VCRUNTIME140*`: 9 handlers compartilhados de memória/string
+  e 16 imports sem implementação.
+- O bloco C++ ainda exige ABI real para iostreams, facets, RTTI, exceções e
+  unwind (`_CxxThrowException`, `__CxxFrameHandler*`).
+
 - **Bloco GUI/rede/segurança, 117 símbolos**: `USER32`, `GDI32`, `WS2_32`,
   `crypt32`/`bcrypt`, `oleaut32` — serão mapeados sobre Vulkan/PipeWire.
 - **Win32 core / api-sets, 141 símbolos**: registry, file, memory,
@@ -118,7 +122,7 @@ implementação ainda não existe).
 
 ## 1.2 `win32-runtime` (camada Win32 real)
 
-**Existe** (293 imports do alvo, com teste)
+**Existe** (322 imports do alvo com implementação direta; 141 scaffolds separados)
 
 - **TEB/PEB** (`teb`): `gs` base via `arch_prctl(ARCH_SET_GS)`, `Self`,
   `StackBase`/`StackLimit` do pthread atual, `ClientId`,
@@ -163,10 +167,13 @@ implementação ainda não existe).
   de atexit, `_set_invalid_parameter_handler` + `_invalid_parameter_noinfo*` +
   `_invoke_watson`, `set_terminate`/`terminate`, `signal`/`raise`,
   `strerror`/`strerror_s`, `_get_wide_winmain_command_line`, `_seh_filter_exe`.
-- **CRT stdio** (`crt_stdio`): `__acrt_iob_func`, `fopen`/`_wfopen(_s)`/
-  `_wfsopen`, `fclose`/`fread`/`fwrite`/`fgets`/`fputs`/`fflush`/`feof`/
-  `ferror`, `fseek`/`ftell`/`_fseeki64`/`_ftelli64`, `setvbuf`, `_fileno`,
-  `_write`, `_commit`, `_setmaxstdio`, `_setmode` — sobre o `FILE` da libc.
+- **CRT stdio** (`crt_stdio`): nove funções `__stdio_common_*` de
+  formatação/scan (incluindo `vfprintf`, `vsprintf`, `vsnprintf_s`, `vswprintf`
+  e `vsscanf`), além de `__acrt_iob_func`, `fopen`/`_wfopen(_s)`/`_wfsopen`,
+  `fclose`/`fread`/`fwrite`/`fgets`/`fputs`/`fflush`/`feof`/`ferror`,
+  `fseek`/`ftell`/`_fseeki64`/`_ftelli64`, `setvbuf`, `_fileno`, `_write`,
+  `_commit`, `_setmaxstdio` e `_setmode`. A cobertura de formatos/conversões
+  ainda é parcial.
 - **CRT filesystem** (`crt_filesystem`): `_wstat64`/`_stat64i32` (layout
   Windows `_stat64`) e `_wchmod` (bits `_S_I*` → POSIX).
 - **Sincronização** (`sync`): critical sections recursivas, SRW locks
@@ -182,15 +189,14 @@ implementação ainda não existe).
 
 **Não existe**
 
-- **Formatação `__stdio_common_v*printf`/`v*scanf`** (9 imports): a família
-  interna de UCRT com `va_list` do Win64 permanece em stub de falha explícita.
 - **`_beginthreadex`**: criar threads do CRT exige um TEB `gs` por thread
   (hoje só a thread principal tem TEB instalado); permanece stub explícito.
+- A família `__stdio_common_*` tem implementação inicial e testes, mas ainda
+  não cobre integralmente formatação, locale e scansets da UCRT.
 - `LoadLibrary`/`GetProcAddress` de DLLs aplicativas.
-- **C++ iostreams/locale ABI** (`MSVCP140`, 173 símbolos restantes):
-  `std::ios_base` (primeiro bloqueio em execução), `basic_ostream`, `locale`,
-  `codecvt`, `Concurrency` — próxima fronteira; os símbolos não implementados
-  continuam em stub de falha explícita.
+- **C++ iostreams/locale ABI** (`MSVCP140`): 24 imports têm handlers mínimos,
+  141 usam scaffold genérico e 9 continuam em stub explícito. `std::ios_base`,
+  `basic_ostream`, facets e `codecvt` ainda não têm semântica completa.
 - SEH/unwind (`_CxxThrowException`, `__CxxFrameHandler*`).
 
 ---
@@ -269,12 +275,15 @@ O `MSVCP140.dll`/`VCRUNTIME140.dll` **não são distribuídos** com o jogo (faze
 parte do VCLibs do sistema), então não podem ser executados nativamente pelo
 loader: precisam ser reconstruídos. Estado atual:
 
-- **Símbolos**: 165 funções do `MSVCP140` resolvem (via scaffold) e
-  `MSVCP140`/`VCRUNTIME140` não abortam mais na inicialização estática.
-- **Semântica real**: apenas `_Mtx_*`, `_Cnd_*`, `_Thrd_*`, `_Query_perf_*`,
-  `_Strcoll/_Strxfrm`, o núcleo de `locale` (`_Init`/`_Getgloballocale` com um
-  `_Locimp` zerado) e as fábricas `_Getcat` (facet placeholder com vtable
-  genérica). As demais 144 funções são placeholders documentados.
+- **Símbolos**: 165 nomes da lista de scaffold são reconhecidos; 24 têm
+  handlers mínimos específicos e os 141 restantes caem no scaffold genérico.
+  Outros 9 imports de `MSVCP140` permanecem sem handler.
+- **Semântica mínima**: `_Mtx_*`, `_Cnd_*`, `_Thrd_*`, `_Query_perf_*`,
+  `_Strcoll/_Strxfrm`, o núcleo de `locale` (`_Init`/`_Getgloballocale`)
+  e as fábricas `_Getcat` (facet placeholder com vtable genérica). Isso não
+  equivale a uma implementação completa da STL.
+- **VCRUNTIME**: 9 imports de memória/string usam handlers compartilhados; 16
+  imports, incluindo exceções e unwind, continuam sem implementação.
 - **Não implementado**: comportamento real de `ctype`/`collate`/`numpunct`,
   formatação de iostream, exceções SEH/C++, e o carregamento de DLLs de app
   (`GetProcAddress` ainda devolve `null`). O crash atual
