@@ -110,6 +110,28 @@ pub extern "win64" fn fopen_crt(path: *const i8, mode: *const i8) -> *mut File {
     open_path(path, mode)
 }
 
+/// `errno_t fopen_s(FILE **stream, const char *path, const char *mode)`
+///
+/// The Secure CRT requires the output slot to be cleared on failure.  The
+/// returned value is an errno-style code; ENOENT is used for host open errors
+/// because the current runtime does not expose a portable errno bridge here.
+pub extern "win64" fn fopen_s(
+    stream: *mut *mut File,
+    path: *const i8,
+    mode: *const i8,
+) -> i32 {
+    if stream.is_null() {
+        return 22; // EINVAL
+    }
+    unsafe { *stream = std::ptr::null_mut() };
+    if path.is_null() || mode.is_null() {
+        return 22;
+    }
+    let file = fopen_crt(path, mode);
+    unsafe { *stream = file };
+    if file.is_null() { 2 } else { 0 }
+}
+
 /// `FILE *_wfopen(const wchar_t *path, const wchar_t *mode)`
 pub extern "win64" fn wfopen(path: *const u16, mode: *const u16) -> *mut File {
     let (Some(path), Some(mode)) = (wide_to_utf8(path), wide_to_utf8(mode)) else {
@@ -226,12 +248,13 @@ pub extern "win64" fn ferror_crt(stream: *mut File) -> i32 {
 }
 
 /// `int fseek(FILE *stream, long offset, int origin)`
-pub extern "win64" fn fseek_crt(stream: *mut File, offset: i64, origin: i32) -> i32 {
+pub extern "win64" fn fseek_crt(stream: *mut File, offset: i32, origin: i32) -> i32 {
     if stream.is_null() {
         return -1;
     }
-    // SAFETY: `stream` is a valid FILE.
-    unsafe { fseek(stream, offset, origin) }
+    // MSVC's `long` is 32-bit even on Win64; widen only at the host libc
+    // boundary, where Linux `long` is 64-bit.
+    unsafe { fseek(stream, i64::from(offset), origin) }
 }
 
 /// `long ftell(FILE *stream)`

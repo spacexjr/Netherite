@@ -1565,6 +1565,7 @@ pub fn implementation_address(symbol: &str) -> Option<u64> {
         // api-ms-win-crt-stdio (crt_stdio.rs)
         "__acrt_iob_func" => address_of!(crate::crt_stdio::acrt_iob_func),
         "fopen" => address_of!(crate::crt_stdio::fopen_crt),
+        "fopen_s" => address_of!(crate::crt_stdio::fopen_s),
         "_wfopen" => address_of!(crate::crt_stdio::wfopen),
         "_wfopen_s" => address_of!(crate::crt_stdio::wfopen_s),
         "_wfsopen" => address_of!(crate::crt_stdio::wfsopen),
