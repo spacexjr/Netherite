@@ -28,6 +28,7 @@
 
 use std::ffi::c_void;
 use std::io;
+use std::cell::Cell;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const SYS_ARCH_PRCTL: i64 = 158;
@@ -151,8 +152,9 @@ fn set_gs_base(base: u64) -> io::Result<()> {
     Ok(())
 }
 
-/// Address of the installed TEB (0 before [`install`]).
-static TEB_ADDRESS: AtomicU64 = AtomicU64::new(0);
+/// The process PEB is shared by all PE threads.
+static PEB_ADDRESS: AtomicU64 = AtomicU64::new(0);
+thread_local! { static TEB_ADDRESS: Cell<u64> = const { Cell::new(0) }; }
 
 /// Allocate the TEB/PEB and install the TEB as the `gs` base.
 ///
@@ -180,13 +182,31 @@ pub fn install(image_base: u64) -> io::Result<u64> {
     // pointers are never freed and remain valid while `gs` points at them.
     std::mem::forget(teb);
     std::mem::forget(peb);
-    TEB_ADDRESS.store(teb_address, Ordering::Relaxed);
+    PEB_ADDRESS.store(peb_address, Ordering::Release);
+    TEB_ADDRESS.with(|slot| slot.set(teb_address));
     Ok(teb_address)
 }
 
 /// Installed TEB address, or 0.
-pub fn teb_address() -> u64 {
-    TEB_ADDRESS.load(Ordering::Relaxed)
+pub fn teb_address() -> u64 { TEB_ADDRESS.with(Cell::get) }
+
+/// Install a per-thread TEB while reusing the process PEB.
+pub fn install_thread() -> io::Result<u64> {
+    let peb_address = PEB_ADDRESS.load(Ordering::Acquire);
+    if peb_address == 0 { return Err(io::Error::other("process PEB has not been installed")); }
+    let (stack_limit, stack_base) = current_stack_bounds()?;
+    let mut teb = Teb::new();
+    let teb_address = teb.as_mut() as *mut Teb as u64;
+    teb.set(TEB_STACK_LIMIT, stack_limit);
+    teb.set(TEB_STACK_BASE, stack_base);
+    teb.set(TEB_SELF, teb_address);
+    teb.set(TEB_PROCESS_ID, u64::from(std::process::id()));
+    teb.set(TEB_THREAD_ID, u64::from(crate::thread_id()));
+    teb.set(TEB_PEB, peb_address);
+    set_gs_base(teb_address)?;
+    std::mem::forget(teb);
+    TEB_ADDRESS.with(|slot| slot.set(teb_address));
+    Ok(teb_address)
 }
 
 /// Set `TEB.ThreadLocalStoragePointer` (`+0x58`).

@@ -34,6 +34,7 @@ pub mod crt_filesystem;
 pub mod crt_math;
 pub mod crt_runtime;
 pub mod crt_stdio;
+pub mod crt_threads;
 pub mod crt_string;
 pub mod crt_time;
 pub mod crt_utility;
@@ -1536,6 +1537,7 @@ pub fn implementation_address(symbol: &str) -> Option<u64> {
         "strftime" => address_of!(crate::crt_time::strftime_crt),
         "_wutime64" => address_of!(crate::crt_time::wutime64),
         // api-ms-win-crt-runtime process/error (crt_runtime.rs)
+        "_beginthreadex" => address_of!(crate::crt_threads::beginthreadex),
         "_errno" => address_of!(crate::crt_runtime::errno),
         "_set_errno" => address_of!(crate::crt_runtime::set_errno),
         "_initialize_onexit_table" => address_of!(crate::crt_runtime::initialize_onexit_table),

@@ -523,6 +523,7 @@ pub extern "win64" fn open_mutex_a(_access: u32, _inherit: i32, _name: usize) ->
 
 /// `DWORD WaitForSingleObject(HANDLE handle, DWORD milliseconds)`
 pub extern "win64" fn wait_for_single_object(handle: usize, milliseconds: u32) -> u32 {
+    if crate::crt_threads::is_thread_handle(handle) { return crate::crt_threads::wait(handle, milliseconds); }
     // Process (-1) and thread (-2) pseudo-handles are always signaled.
     if handle >= usize::MAX - 1 {
         return WAIT_OBJECT_0;
