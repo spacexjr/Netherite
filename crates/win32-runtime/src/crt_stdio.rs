@@ -482,7 +482,14 @@ fn render_printf(format: &str, va: &mut WinVaList, wide: bool) -> String {
             }
             b's'|b'S' => {
                 let p = unsafe { va.next_ptr::<u8>() };
-                if (s.conv == b'S') ^ wide { wide_string(p.cast(), s.precision.unwrap_or(1<<20)) } else { c_string(p.cast(), s.precision.unwrap_or(1<<20)) }
+                let use_wide = if matches!(s.length, b'l'|b'w') { true } else if s.length == b'h' { false } else { (s.conv == b'S') ^ wide };
+                if use_wide { wide_string(p.cast(), s.precision.unwrap_or(1<<20)) } else { c_string(p.cast(), s.precision.unwrap_or(1<<20)) }
+            }
+            b'a'|b'A' => {
+                // Consume the promoted double even though hexadecimal-float
+                // rendering is not yet implemented; this keeps later args aligned.
+                let number = f64::from_bits(unsafe { va.next_u64() });
+                format!("{number:?}")
             }
             b'f'|b'F'|b'e'|b'E'|b'g'|b'G' => {
                 let number = f64::from_bits(unsafe { va.next_u64() });
@@ -587,6 +594,23 @@ fn scan_narrow(input:&str, format:&str, va:&mut WinVaList)->i32 {
         let rest=&input[i.min(input.len())..];let n=rest.len().min(width);let mut used=0usize;
         let ok=match c {
             b'd'|b'i'|b'u'|b'o'|b'x'|b'X'=>{let base=match c{b'o'=>8,b'x'|b'X'=>16,_=>10};if let Some((v,k))=scan_integer(&rest[..n],base,matches!(c,b'd'|b'i')){used=k;if !suppress{let p=unsafe{va.next_ptr::<u8>()};if p.is_null(){return count;}unsafe{match len{b'h'=>p.cast::<i16>().write(v as i16),b'H'=>p.cast::<i8>().write(v as i8),b'l'|b'Q'|b'z'|b't'|b'L'=>p.cast::<i64>().write(v as i64),_=>p.cast::<i32>().write(v as i32)}}count+=1;}true}else{false}}
+            b'f'|b'F'|b'e'|b'E'|b'g'|b'G'=>{
+                let candidate=rest[..n].trim_start();
+                let mut end=0usize;
+                while end<candidate.len() && (candidate.as_bytes()[end].is_ascii_digit() || matches!(candidate.as_bytes()[end],b'+'|b'-'|b'.'|b'e'|b'E')) { end+=1; }
+                if let Ok(value)=candidate[..end].parse::<f64>() {
+                    used=rest.len()-rest.trim_start().len()+end;
+                    if !suppress {
+                        if len==b'l' || len==b'L' {
+                            let p=unsafe{va.next_ptr::<f64>()}; if p.is_null(){return count;} unsafe{p.write(value);}
+                        } else {
+                            let p=unsafe{va.next_ptr::<f32>()}; if p.is_null(){return count;} unsafe{p.write(value as f32);}
+                        }
+                        count+=1;
+                    }
+                    true
+                } else { false }
+            }
             b's'=>{let k=rest[..n].find(char::is_whitespace).unwrap_or(n);if k==0{false}else{used=k;if !suppress{let p=unsafe{va.next_ptr::<i8>()};if p.is_null(){return count;}unsafe{core::ptr::copy_nonoverlapping(rest.as_ptr(),p.cast(),k);*p.add(k)=0;}count+=1;}true}}
             b'c'=>{let k=if width==usize::MAX{1}else{width};if rest.len()<k{false}else{used=k;if !suppress{let p=unsafe{va.next_ptr::<i8>()};if p.is_null(){return count;}unsafe{core::ptr::copy_nonoverlapping(rest.as_ptr(),p.cast(),k);}count+=1;}true}}
             _=>false
