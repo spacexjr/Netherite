@@ -100,6 +100,7 @@ mod tests {
     }
     #[test]
     fn thread_handle_waits_for_completion() {
+        crate::teb::install(0x1400_0000_0).expect("install test process TEB");
         VALUE.store(0, Ordering::SeqCst);
         let mut tid = 0;
         let handle = beginthreadex(0, 0, entry as usize, 0x1234, 0, &mut tid);
@@ -107,5 +108,6 @@ mod tests {
         assert_ne!(tid, 0);
         assert!(is_thread_handle(handle));
         assert_eq!(wait(handle, 5_000), 0);
+        assert_eq!(VALUE.load(Ordering::SeqCst), 0x1234);
     }
 }

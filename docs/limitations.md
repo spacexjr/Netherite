@@ -83,7 +83,7 @@ implementação ainda não existe).
 - `netherite-run --enter`: instala um reporter de `SIGSEGV`/`SIGILL`/`SIGBUS`
   (RIP/RSP/fault), instala TEB/PEB e TLS, e chama o entry point; no primeiro
   import sem implementação o stub imprime o símbolo e aborta.
-- `stubs`: 549 imports usam stub x86-64 de falha explícita, com log
+- `stubs`: 548 imports usam stub x86-64 de falha explícita, com log
   `UNIMPLEMENTED import <lib>!<sym>` e `SIGABRT` na primeira chamada.
 - Outros 141 imports de `MSVCP140` chegam a um scaffold genérico: o símbolo
   resolve, mas o comportamento não é compatível com a ABI real da STL.

@@ -271,7 +271,7 @@ exit/abort, onexit, signal/raise, strerror, terminate); stdio de arquivo sobre
 Progressão medida: `38 → 56 → 82 → 88 → 91 → 113 → 179 → 188 → 267 → 293`
 imports resolvidos de 1012. Restam 719, dos quais ~282 são DLLs empacotadas
 (loader), ~173 C++/SEH, ~141 Win32 core/api-sets, ~117 GUI/rede/segurança e 10
-de CRT (`__stdio_common_v*printf`/`v*scanf` + `_beginthreadex`).
+de CRT (`__stdio_common_v*printf`/`v*scanf`), agora parcialmente implementadas.
 
 O CRT está essencialmente concluído. O bloqueio de execução agora é a **ABI
 C++**: `MSVCP140.dll!??0ios_base@std@@IEAA@XZ` (`std::ios_base` construtor),

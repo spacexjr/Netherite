@@ -49,7 +49,7 @@ mas depois · **RISCO** = precisa de investigação antes de estimar.
   scaffold genérico. Isso permite avançar na inicialização estática, mas não
   implementa a ABI completa da STL.
 - **Winsock por ordinal**: `WS2_32!#8/#9/#14/#15` (`htonl/htons/ntohl/ntohs`).
-- Stubs explícitos para os **549 imports não resolvidos**: cada slot imprime
+- Stubs explícitos para os **548 imports não resolvidos**: cada slot imprime
   `UNIMPLEMENTED import <lib>!<sym>` e aborta.
 - Catálogo de 14 interfaces / 82 thunks / ABI por slot (`gdk-runtime`).
 - `saves.json`, autenticação Microsoft em migração Rust, CLI `netherite` (doctor/analyze/
