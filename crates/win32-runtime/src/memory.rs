@@ -68,6 +68,27 @@ pub extern "win64" fn strlen(text: *const i8) -> usize {
     length
 }
 
+/// `wchar_t* wcsrchr(const wchar_t *text, wchar_t ch)`
+pub extern "win64" fn wcsrchr(text: *const u16, ch: u16) -> *const u16 {
+    if text.is_null() {
+        return std::ptr::null();
+    }
+    let mut result = std::ptr::null();
+    let mut i = 0;
+    unsafe {
+        loop {
+            let c = *text.add(i);
+            if c == ch {
+                result = text.add(i);
+            }
+            if c == 0 {
+                return result;
+            }
+            i += 1;
+        }
+    }
+}
+
 /// `size_t wcslen(const wchar_t *text)`
 pub extern "win64" fn wcslen(text: *const u16) -> usize {
     let mut length = 0;

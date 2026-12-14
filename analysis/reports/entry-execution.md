@@ -276,3 +276,59 @@ de CRT (`__stdio_common_v*printf`/`v*scanf` + `_beginthreadex`).
 O CRT está essencialmente concluído. O bloqueio de execução agora é a **ABI
 C++**: `MSVCP140.dll!??0ios_base@std@@IEAA@XZ` (`std::ios_base` construtor),
 seguido dos demais 173 símbolos de iostreams/locale/Concurrency/SEH.
+
+---
+
+## Estado atual (2026-12-13, MSVCP140 + Winsock + loader inicial)
+
+```
+trap stubs: 566 (implemented: 446)
+[netherite] Windows App Runtime bootstrap is not implemented; continuing ...
+[netherite] LoadLibraryExW(xgameruntime.dll): app DLL not loaded yet
+[netherite] signal 11: rip=0x14eec5b4b (image+0xeec5b4b) fault=0x1
+```
+
+Progressão medida nesta etapa: `293 → 446` imports resolvidos de 1012.
+
+### O que foi destravado (com semântica, não só símbolo)
+
+- **MSVCP140 iostream/locale**: os 165 símbolos-função passaram a resolver via
+  `MSVCP140_SCAFFOLD`. Além do scaffold, três correções reais removeram os
+  segfaults iniciais:
+  - `?_Init@locale` passou a devolver um `_Locimp` válido e **zerado**
+    (`msvcpp_locale.rs`), em vez de `1`. O jogo gravava `1` em `locale+8` e
+    quebrava em `cmp 0x18(%rax),%r14` (`0x200c35`).
+  - `_Locimp` recebe alocação maior que o layout modelado (`0x100` bytes
+    zerados) porque o código lê `+0x28` antes das facets existirem; sem isso,
+    `strlen` era chamado com ponteiro de heap não inicializado.
+  - As fábricas `?_Getcat@…` (`ctype`, `codecvt`, `time_get`, `time_put`)
+    publicam uma facet no out-parameter (`rcx`); o stub anterior deixava `null`
+    e o chamador desreferenciava `null` (`0x200e15`).
+- **Winsock**: imports por ordinal (`WS2_32!#8` = `htonl`) via
+  `winsock::ordinal_address`; `#8/#9/#14/#15` (`htonl/htons/ntohl/ntohs`)
+  implementados com teste.
+- **COM**: `CoInitializeEx` com estado de apartment por thread
+  (`S_OK`/`S_FALSE`/`RPC_E_CHANGED_MODE`).
+- **Windows App Runtime**: `MddBootstrapInitialize2`/`MddBootstrapShutdown`
+  são placeholders **ruidosos** (logam a ausência do serviço e retornam `S_OK`
+  só para revelar o próximo bloqueio). Não é compatibilidade (categoria E).
+- **Loader**: `LoadLibraryExW/A`, `GetModuleHandleW/A/ExW`,
+  `GetModuleFileNameW/A`. `HMODULE` do módulo principal agora é o **base real**
+  do image mapeado (`library::set_main_module`), não uma constante — o jogo
+  desreferenciava `0x400000` como cabeçalho PE.
+
+### Novo muro (semântica STL, não import)
+
+O crash em `0xeec5b4b` (`mov (%rax),%rdx; mov (%rdx),%rax`, `fault=0x1`) é uma
+fábrica de facet da STL devolvendo um objeto cujo primeiro campo (vtable) não
+foi inicializado por um construtor do MSVCP140. Não se resolve com mais
+entradas de import: exige reconstruir as vtables e o comportamento de
+`ctype`/`collate`/`numpunct` (e possivelmente `codecvt`), além do carregamento
+real de DLLs de app (`GetProcAddress` ainda devolve `null`).
+
+### Notas de método
+
+- `address_of!` só existe dentro de `implementation_address`; símbolos vão em
+  `SYMBOLS` como string e a resolução no `match` da mesma função.
+- Ordinais não têm nome; o `run.rs` agora tenta
+  `NativeImports::resolve_ordinal` quando `function.name` é `None`.

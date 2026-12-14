@@ -131,6 +131,13 @@ fn main() {
             } else {
                 eprintln!("[run.rs resolver] native.resolve returned None");
             }
+        } else if let Some(ordinal) = function.ordinal {
+            // Ordinal-only imports (e.g. `WS2_32.dll!#8`) have no name; resolve
+            // them through the dedicated ordinal table.
+            if let Some(address) = native.resolve_ordinal(library, ordinal) {
+                implemented += 1;
+                return Some(address);
+            }
         } else {
             eprintln!("[run.rs resolver] function.name is None");
         }
@@ -246,6 +253,7 @@ fn main() {
         );
         let _ = std::io::stdout().flush();
         win32_runtime::argv::set_command_line(&exe.to_string_lossy());
+        win32_runtime::library::set_main_module(mapped.base() as usize);
         segv::install(mapped.base());
         match win32_runtime::teb::install(mapped.base()) {
             Ok(teb) => println!("TEB installed at 0x{teb:x} (gs base)"),

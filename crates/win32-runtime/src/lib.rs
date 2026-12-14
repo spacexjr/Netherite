@@ -27,6 +27,7 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub mod argv;
+pub mod com;
 pub mod cpp;
 pub mod crt_convert;
 pub mod crt_filesystem;
@@ -35,7 +36,6 @@ pub mod crt_runtime;
 pub mod crt_stdio;
 pub mod crt_string;
 pub mod crt_time;
-pub mod win32_time;
 pub mod crt_utility;
 pub mod env;
 pub mod errors;
@@ -43,9 +43,14 @@ pub mod fibers;
 pub mod heap;
 pub mod library;
 pub mod memory;
+pub mod msvcpp_locale;
 pub mod sync;
 pub mod teb;
 pub mod tls;
+pub mod win32_process;
+pub mod win32_time;
+pub mod winappruntime;
+pub mod winsock;
 
 /// Win32 `FILETIME`: 100-nanosecond intervals since 1601-01-01 UTC.
 #[repr(C)]
@@ -1195,6 +1200,179 @@ const SYMBOLS: &[&str] = &[
     "_wchmod",
 ];
 
+/// MSVCP140 iostream/locale function symbols served by
+/// [`crate::cpp::msvcp140_scaffold_stub`] until each one is reconstructed.
+///
+/// provenance: reimplemented placeholder — evidence:
+/// `analysis/imports/Minecraft.Windows.exe.imports.txt`.
+const MSVCP140_SCAFFOLD: &[&str] = &[
+    "??0?$basic_ios@DU?$char_traits@D@std@@@std@@IEAA@XZ",
+    "??0?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@_N@Z",
+    "??0?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAA@XZ",
+    "??0?$codecvt@_WDU_Mbstatet@@@std@@QEAA@_K@Z",
+    "??0_Locinfo@std@@QEAA@HPEBD@Z",
+    "??0_Locinfo@std@@QEAA@PEBD@Z",
+    "??0_Lockit@std@@QEAA@H@Z",
+    "??0facet@locale@std@@IEAA@_K@Z",
+    "??0ios_base@std@@IEAA@XZ",
+    "??0task_continuation_context@Concurrency@@AEAA@XZ",
+    "??1?$basic_ios@DU?$char_traits@D@std@@@std@@UEAA@XZ",
+    "??1?$basic_ostream@DU?$char_traits@D@std@@@std@@UEAA@XZ",
+    "??1?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAA@XZ",
+    "??1?$codecvt@_WDU_Mbstatet@@@std@@MEAA@XZ",
+    "??1_Locinfo@std@@QEAA@XZ",
+    "??1_Lockit@std@@QEAA@XZ",
+    "??1facet@locale@std@@MEAA@XZ",
+    "??1ios_base@std@@UEAA@XZ",
+    "??4?$_Yarn@D@std@@QEAAAEAV01@PEBD@Z",
+    "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAH@Z",
+    "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAI@Z",
+    "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAM@Z",
+    "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEA_N@Z",
+    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@F@Z",
+    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@G@Z",
+    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@H@Z",
+    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@I@Z",
+    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@K@Z",
+    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@M@Z",
+    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@N@Z",
+    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@P6AAEAVios_base@1@AEAV21@@Z@Z",
+    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@@Z",
+    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_J@Z",
+    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_K@Z",
+    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_N@Z",
+    "?GetCurrentThreadId@platform@details@Concurrency@@YAJXZ",
+    "?ReportUnhandledError@_ExceptionHolder@details@Concurrency@@AEAAXXZ",
+    "?_Assign@_ContextCallback@details@Concurrency@@AEAAXPEAX@Z",
+    "?_CallInContext@_ContextCallback@details@Concurrency@@QEBAXV?$function@$$A6AXXZ@std@@_N@Z",
+    "?_Capture@_ContextCallback@details@Concurrency@@AEAAXXZ",
+    "?_Decref@facet@locale@std@@UEAAPEAV_Facet_base@3@XZ",
+    "?_Getcat@?$codecvt@_WDU_Mbstatet@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z",
+    "?_Getcat@?$ctype@D@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z",
+    "?_Getcat@?$time_get@DV?$istreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z",
+    "?_Getcat@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z",
+    "?_Getcoll@_Locinfo@std@@QEBA?AU_Collvec@@XZ",
+    "?_Getcvt@_Locinfo@std@@QEBA?AU_Cvtvec@@XZ",
+    "?_Getfalse@_Locinfo@std@@QEBAPEBDXZ",
+    "?_Getgloballocale@locale@std@@CAPEAV_Locimp@12@XZ",
+    "?_Gettrue@_Locinfo@std@@QEBAPEBDXZ",
+    "?_Incref@facet@locale@std@@UEAAXXZ",
+    "?_Init@locale@std@@CAPEAV_Locimp@12@_N@Z",
+    "?_Ipfx@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA_N_N@Z",
+    "?_IsCurrentOriginSTA@_ContextCallback@details@Concurrency@@CA_NXZ",
+    "?_Locimp_Addfac@_Locimp@locale@std@@CAXPEAV123@PEAVfacet@23@_K@Z",
+    "?_Lock@?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAAXXZ",
+    "?_LogCancelTask@_TaskEventLogger@details@Concurrency@@QEAAXXZ",
+    "?_LogScheduleTask@_TaskEventLogger@details@Concurrency@@QEAAX_N@Z",
+    "?_LogTaskCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ",
+    "?_LogTaskExecutionCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ",
+    "?_LogWorkItemCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ",
+    "?_LogWorkItemStarted@_TaskEventLogger@details@Concurrency@@QEAAXXZ",
+    "?_Makeloc@_Locimp@locale@std@@CAPEAV123@AEBV_Locinfo@3@HPEAV123@PEBV23@@Z",
+    "?_New_Locimp@_Locimp@locale@std@@CAPEAV123@AEBV123@@Z",
+    "?_New_Locimp@_Locimp@locale@std@@CAPEAV123@_N@Z",
+    "?_Osfx@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAXXZ",
+    "?_Release_chore@details@Concurrency@@YAXPEAU_Threadpool_chore@12@@Z",
+    "?_ReportUnobservedException@details@Concurrency@@YAXXZ",
+    "?_Reset@_ContextCallback@details@Concurrency@@AEAAXXZ",
+    "?_Schedule_chore@details@Concurrency@@YAHPEAU_Threadpool_chore@12@@Z",
+    "?_Syserror_map@std@@YAPEBDH@Z",
+    "?_Throw_Cpp_error@std@@YAXH@Z",
+    "?_Unlock@?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAAXXZ",
+    "?_Winerror_map@std@@YAHH@Z",
+    "?_Xbad_alloc@std@@YAXXZ",
+    "?_Xbad_function_call@std@@YAXXZ",
+    "?_Xinvalid_argument@std@@YAXPEBD@Z",
+    "?_Xlength_error@std@@YAXPEBD@Z",
+    "?_Xout_of_range@std@@YAXPEBD@Z",
+    "?_Xregex_error@std@@YAXW4error_type@regex_constants@1@@Z",
+    "?_Xruntime_error@std@@YAXPEBD@Z",
+    "?__ExceptionPtrAssign@@YAXPEAXPEBX@Z",
+    "?__ExceptionPtrCopy@@YAXPEAXPEBX@Z",
+    "?__ExceptionPtrCopyException@@YAXPEAXPEBX1@Z",
+    "?__ExceptionPtrCreate@@YAXPEAX@Z",
+    "?__ExceptionPtrCurrentException@@YAXPEAX@Z",
+    "?__ExceptionPtrDestroy@@YAXPEAX@Z",
+    "?__ExceptionPtrRethrow@@YAXPEBX@Z",
+    "?__ExceptionPtrToBool@@YA_NPEBX@Z",
+    "?bad@ios_base@std@@QEBA_NXZ",
+    "?c_str@?$_Yarn@D@std@@QEBAPEBDXZ",
+    "?classic@locale@std@@SAAEBV12@XZ",
+    "?clear@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAAXH_N@Z",
+    "?eback@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ",
+    "?egptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ",
+    "?eof@ios_base@std@@QEBA_NXZ",
+    "?epptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ",
+    "?fail@ios_base@std@@QEBA_NXZ",
+    "?fill@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAADD@Z",
+    "?flush@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@XZ",
+    "?get@?$time_get@DV?$istreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@QEBA?AV?$istreambuf_iterator@DU?$char_traits@D@std@@@2@V32@0AEAVios_base@2@AEAHPEAUtm@@PEBD4@Z",
+    "?getloc@ios_base@std@@QEBA?AVlocale@2@XZ",
+    "?good@ios_base@std@@QEBA_NXZ",
+    "?gptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ",
+    "?imbue@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAA?AVlocale@2@AEBV32@@Z",
+    "?imbue@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAXAEBVlocale@2@@Z",
+    "?init@?$basic_ios@DU?$char_traits@D@std@@@std@@IEAAXPEAV?$basic_streambuf@DU?$char_traits@D@std@@@2@_N@Z",
+    "?overflow@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAHH@Z",
+    "?pbackfail@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAHH@Z",
+    "?pbase@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ",
+    "?pptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ",
+    "?put@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@D@Z",
+    "?put@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@QEBA?AV?$ostreambuf_iterator@DU?$char_traits@D@std@@@2@V32@AEAVios_base@2@DPEBUtm@@DD@Z",
+    "?put@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@QEBA?AV?$ostreambuf_iterator@DU?$char_traits@D@std@@@2@V32@AEAVios_base@2@DPEBUtm@@PEBD3@Z",
+    "?read@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@PEAD_J@Z",
+    "?readsome@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA_JPEAD_J@Z",
+    "?sbumpc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHXZ",
+    "?seekg@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@V?$fpos@U_Mbstatet@@@2@@Z",
+    "?seekg@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@_JH@Z",
+    "?seekoff@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA?AV?$fpos@U_Mbstatet@@@2@_JHH@Z",
+    "?seekpos@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA?AV?$fpos@U_Mbstatet@@@2@V32@H@Z",
+    "?setbuf@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAPEAV12@PEAD_J@Z",
+    "?setf@ios_base@std@@QEAAHH@Z",
+    "?setf@ios_base@std@@QEAAHHH@Z",
+    "?setg@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXPEAD00@Z",
+    "?setp@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXPEAD0@Z",
+    "?setprecision@std@@YA?AU?$_Smanip@_J@1@_J@Z",
+    "?setw@std@@YA?AU?$_Smanip@_J@1@_J@Z",
+    "?sgetc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHXZ",
+    "?showmanyc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JXZ",
+    "?snextc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHXZ",
+    "?sputc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHD@Z",
+    "?sync@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAHXZ",
+    "?tellg@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA?AV?$fpos@U_Mbstatet@@@2@XZ",
+    "?tellp@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAA?AV?$fpos@U_Mbstatet@@@2@XZ",
+    "?uflow@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAHXZ",
+    "?uncaught_exceptions@std@@YAHXZ",
+    "?underflow@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAHXZ",
+    "?widen@?$basic_ios@DU?$char_traits@D@std@@@std@@QEBADD@Z",
+    "?write@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@PEBD_J@Z",
+    "?xsgetn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JPEAD_J@Z",
+    "?xsputn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JPEBD_J@Z",
+    "_Cnd_broadcast",
+    "_Cnd_do_broadcast_at_thread_exit",
+    "_Cnd_init_in_situ",
+    "_Cnd_register_at_thread_exit",
+    "_Cnd_signal",
+    "_Cnd_unregister_at_thread_exit",
+    "_Cnd_wait",
+    "_Lock_shared_ptr_spin_lock",
+    "_Mtx_init_in_situ",
+    "_Mtx_lock",
+    "_Mtx_trylock",
+    "_Mtx_unlock",
+    "_Query_perf_counter",
+    "_Query_perf_frequency",
+    "_Strcoll",
+    "_Strxfrm",
+    "_Thrd_detach",
+    "_Thrd_hardware_concurrency",
+    "_Thrd_id",
+    "_Thrd_join",
+    "_Thrd_yield",
+    "_Unlock_shared_ptr_spin_lock",
+    "_Xtime_get_ticks",
+];
+
 /// Address of a real implementation, or `None`.
 pub fn implementation_address(symbol: &str) -> Option<u64> {
     macro_rules! address_of {
@@ -1242,6 +1420,7 @@ pub fn implementation_address(symbol: &str) -> Option<u64> {
         "memchr" => address_of!(crate::memory::memchr),
         "strlen" => address_of!(crate::memory::strlen),
         "wcslen" => address_of!(crate::memory::wcslen),
+        "wcsrchr" => address_of!(crate::memory::wcsrchr),
         "strcpy" => address_of!(crate::memory::strcpy),
         "strncpy" => address_of!(crate::memory::strncpy),
         "strncpy_s" => address_of!(crate::memory::strncpy_s),
@@ -1253,6 +1432,11 @@ pub fn implementation_address(symbol: &str) -> Option<u64> {
         "strstr" => address_of!(crate::memory::strstr),
         "LoadLibraryA" => address_of!(crate::library::load_library_a),
         "LoadLibraryW" => address_of!(crate::library::load_library_w),
+        "LoadLibraryExW" => address_of!(crate::library::load_library_ex_w),
+        "LoadLibraryExA" => address_of!(crate::library::load_library_ex_a),
+        "GetModuleHandleW" => address_of!(crate::library::get_module_handle_w),
+        "GetModuleHandleA" => address_of!(crate::library::get_module_handle_a),
+        "GetModuleHandleExW" => address_of!(crate::library::get_module_handle_ex_w),
         "GetProcAddress" => address_of!(crate::library::get_proc_address),
         "FreeLibrary" => address_of!(crate::library::free_library),
         // MallocRedirect.dll — C allocator (heap.rs)
@@ -1435,6 +1619,14 @@ pub fn implementation_address(symbol: &str) -> Option<u64> {
         "SetThreadErrorMode" => address_of!(crate::errors::set_thread_error_mode),
         "GetLogicalProcessorInformation" => address_of!(crate::win32_time::get_logical_processor_information),
         "GetSystemDirectoryW" => address_of!(crate::win32_time::get_system_directory_w),
+        "GetStartupInfoW" => address_of!(crate::win32_process::get_startup_info_w),
+        "GetModuleFileNameW" => address_of!(crate::win32_process::get_module_file_name_w),
+        "GetModuleFileNameA" => address_of!(crate::win32_process::get_module_file_name_a),
+        "CoInitializeEx" => address_of!(crate::com::co_initialize_ex),
+        "MddBootstrapInitialize2" => {
+            address_of!(crate::winappruntime::mdd_bootstrap_initialize2)
+        }
+        "MddBootstrapShutdown" => address_of!(crate::winappruntime::mdd_bootstrap_shutdown),
         "GetThreadErrorMode" => address_of!(crate::errors::get_thread_error_mode),
         "SetUnhandledExceptionFilter" => address_of!(crate::errors::set_unhandled_exception_filter),
         "UnhandledExceptionFilter" => address_of!(crate::errors::unhandled_exception_filter),
@@ -1538,6 +1730,28 @@ pub fn implementation_address(symbol: &str) -> Option<u64> {
         "tanh" => address_of!(crate::crt_math::tanh),
         "trunc" => address_of!(crate::crt_math::trunc),
         "truncf" => address_of!(crate::crt_math::truncf),
+        // MSVCP140 locale core: real minimal `_Locimp` so the pointer-returning
+        // statics never hand back the integer `1` (see msvcpp_locale.rs).
+        "?_Init@locale@std@@CAPEAV_Locimp@12@_N@Z" => {
+            address_of!(crate::msvcpp_locale::init_locale)
+        }
+        "?_Getgloballocale@locale@std@@CAPEAV_Locimp@12@XZ" => {
+            address_of!(crate::msvcpp_locale::get_global_locale)
+        }
+        // Facet `_Getcat` factories must publish the created facet through
+        // their out-parameter; see msvcpp_locale.rs.
+        "?_Getcat@?$codecvt@_WDU_Mbstatet@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z"
+        | "?_Getcat@?$ctype@D@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z"
+        | "?_Getcat@?$time_get@DV?$istreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z"
+        | "?_Getcat@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z" => {
+            address_of!(crate::msvcpp_locale::getcat_generic)
+        }
+        // MSVCP140 iostream/locale entry points: served by one scaffolding
+        // stub so the static-iostream initialisation advances to the next
+        // unimplemented import.
+        symbol if MSVCP140_SCAFFOLD.contains(&symbol) => {
+            address_of!(crate::cpp::msvcp140_scaffold_stub)
+        }
         _ => return None,
     };
     Some(address)
@@ -1580,9 +1794,9 @@ impl NativeImports {
             if symbol == "FreeLibrary" {
                 return implementation_address(symbol);
             }
-            // For other symbols from libraryloader api-sets, fall through to None
-            // (explicit-failure stub), since we do not implement those here.
-            return None;
+            // Other libraryloader symbols: serve any real implementation we
+            // have (e.g. `GetModuleFileNameW`), otherwise explicit failure.
+            return implementation_address(symbol);
         }
 
         if library.is_empty()
@@ -1590,11 +1804,25 @@ impl NativeImports {
             || is_crt_family(library)
             || is_allocator_family(library)
             || is_msvcpp_family(library)
+            || library
+                .to_ascii_lowercase()
+                .starts_with("microsoft.windowsappruntime.bootstrap")
         {
             implementation_address(symbol)
         } else {
             None
         }
+    }
+
+    /// Resolves an ordinal-only import (no name), e.g. `WS2_32.dll!#8`.
+    ///
+    /// Returns `None` for unknown ordinals so the caller keeps the
+    /// explicit-failure stub.
+    pub fn resolve_ordinal(&self, library: &str, ordinal: u16) -> Option<u64> {
+        if library.eq_ignore_ascii_case("ws2_32.dll") {
+            return crate::winsock::ordinal_address(ordinal);
+        }
+        None
     }
 
     /// Number of implemented symbols.

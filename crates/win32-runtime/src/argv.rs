@@ -40,6 +40,18 @@ pub fn set_command_line(command_line: &str) {
     WIDE_ARGV.store(std::ptr::null_mut(), Ordering::Relaxed);
 }
 
+/// The module path (first argument of the command line), as wide characters.
+///
+/// Used by `GetModuleFileNameW` to report the executable location. The command
+/// line is seeded by the launcher with the real game executable path.
+pub fn module_path() -> Vec<u16> {
+    let line = COMMAND_LINE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    parse(&line).into_iter().next().unwrap_or_default()
+}
+
 /// Parse a Win32 command line into arguments.
 pub fn parse(command_line: &[u16]) -> Vec<Vec<u16>> {
     let chars: Vec<u16> = command_line

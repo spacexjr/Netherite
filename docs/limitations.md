@@ -262,3 +262,32 @@ migração de formato ainda não existe (só `version: 1`).
 - `cargo fmt --check`: limpo.
 - `cargo test -p pe-analyzer -- --ignored`: valida IAT/relocações no EXE real
   (não roda no CI por custo).
+
+## 8. Runtime C++ (MSVCP140) e loader dinâmico
+
+O `MSVCP140.dll`/`VCRUNTIME140.dll` **não são distribuídos** com o jogo (fazem
+parte do VCLibs do sistema), então não podem ser executados nativamente pelo
+loader: precisam ser reconstruídos. Estado atual:
+
+- **Símbolos**: 165 funções do `MSVCP140` resolvem (via scaffold) e
+  `MSVCP140`/`VCRUNTIME140` não abortam mais na inicialização estática.
+- **Semântica real**: apenas `_Mtx_*`, `_Cnd_*`, `_Thrd_*`, `_Query_perf_*`,
+  `_Strcoll/_Strxfrm`, o núcleo de `locale` (`_Init`/`_Getgloballocale` com um
+  `_Locimp` zerado) e as fábricas `_Getcat` (facet placeholder com vtable
+  genérica). As demais 144 funções são placeholders documentados.
+- **Não implementado**: comportamento real de `ctype`/`collate`/`numpunct`,
+  formatação de iostream, exceções SEH/C++, e o carregamento de DLLs de app
+  (`GetProcAddress` ainda devolve `null`). O crash atual
+  (`Minecraft.Windows.exe+0xeec5b4b`, `fault=0x1`) é exatamente um objeto de
+  facet cuja vtable não foi inicializada.
+
+- **Windows App Runtime** (`Microsoft.WindowsAppRuntime.Bootstrap.dll`): o
+  framework é um serviço de plataforma Microsoft sem equivalente Linux e não é
+  distribuído com o jogo. `MddBootstrapInitialize2` é um placeholder ruidoso
+  (categoria E); não há compatibilidade WinUI/App SDK reivindicada.
+
+- **`xgameruntime.dll`**: o jogo chama `LoadLibraryExW("xgameruntime.dll")`; a
+  DLL do Xbox GDK não está presente no diretório do jogo. O carregamento
+  devolve falha explícita (`0`) e o jogo segue por um caminho de fallback.
+
+Nenhum desses pontos é declarado "concluído"; são bloqueios documentados.

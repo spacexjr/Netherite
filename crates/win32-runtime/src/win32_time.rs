@@ -64,22 +64,34 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     let year_of_era = year - era * 400;
     let month_index = (month + 9) % 12;
     let day_of_year = (153 * month_index + 2) / 5 + day - 1;
-    let day_of_era =
-        year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
     era * 146_097 + day_of_era - 719_468
 }
 
 /// `BOOL SystemTimeToFileTime(const SYSTEMTIME *system, LPFILETIME file_time)`
-pub extern "win64" fn system_time_to_file_time(system: *const SystemTime, file_time: *mut FileTime) -> i32 {
+pub extern "win64" fn system_time_to_file_time(
+    system: *const SystemTime,
+    file_time: *mut FileTime,
+) -> i32 {
     if system.is_null() || file_time.is_null() {
         return 0;
     }
     // SAFETY: `system` is readable by contract.
     let value = unsafe { *system };
-    if value.month == 0 || value.month > 12 || value.day == 0 || value.hour > 23 || value.minute > 59 || value.second > 60 {
+    if value.month == 0
+        || value.month > 12
+        || value.day == 0
+        || value.hour > 23
+        || value.minute > 59
+        || value.second > 60
+    {
         return 0;
     }
-    let days = days_from_civil(i64::from(value.year), i64::from(value.month), i64::from(value.day));
+    let days = days_from_civil(
+        i64::from(value.year),
+        i64::from(value.month),
+        i64::from(value.day),
+    );
     let seconds = days * 86_400
         + i64::from(value.hour) * 3_600
         + i64::from(value.minute) * 60
@@ -137,7 +149,11 @@ pub extern "win64" fn get_time_zone_information(out: *mut TimeZoneInformation) -
 
     // SAFETY: `out` is writable by contract.
     unsafe {
-        std::ptr::write_bytes(out.cast::<u8>(), 0, std::mem::size_of::<TimeZoneInformation>());
+        std::ptr::write_bytes(
+            out.cast::<u8>(),
+            0,
+            std::mem::size_of::<TimeZoneInformation>(),
+        );
         (*out).bias = if result == 0 { seconds_west / 60 } else { 0 };
         fill_name(&mut (*out).standard_name, "Coordinated Universal Time");
         fill_name(&mut (*out).daylight_name, "Daylight Time");
@@ -154,6 +170,19 @@ pub extern "win64" fn get_time_zone_information(out: *mut TimeZoneInformation) -
         2 // TIME_ZONE_ID_STANDARD
     }
 }
+
+/// `BOOL GetLogicalProcessorInformation(SYSTEM_LOGICAL_PROCESSOR_INFORMATION *lpi)`
+pub extern "win64" fn get_logical_processor_information(_lpi: *mut u8) -> i32 {
+    1
+} // Stub: returns success without actual implementation
+
+/// `BOOL GetSystemDirectoryW(LPWSTR lpDirectoryName, UINT uBufferMax)`
+pub extern "win64" fn get_system_directory_w(
+    _lp_directory_name: *mut u16,
+    _u_buffer_max: u32,
+) -> i32 {
+    1
+} // Stub: returns success without actual implementation
 
 #[cfg(test)]
 mod tests {
@@ -206,13 +235,3 @@ mod tests {
         assert_eq!(info.standard_name[0], b'C' as u16);
     }
 }
-
-/// `BOOL GetLogicalProcessorInformation(SYSTEM_LOGICAL_PROCESSOR_INFORMATION *lpi)`
-pub extern "win64" fn get_logical_processor_information(_lpi: *mut u8) -> i32 {
-    1
-}  // Stub: returns success without actual implementation
-
-/// `BOOL GetSystemDirectoryW(LPWSTR lpDirectoryName, UINT uBufferMax)`
-pub extern "win64" fn get_system_directory_w(_lp_directory_name: *mut u16, _u_buffer_max: u32) -> i32 {
-    1
-}  // Stub: returns success without actual implementation

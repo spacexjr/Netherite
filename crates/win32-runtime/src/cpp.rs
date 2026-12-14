@@ -539,6 +539,21 @@ pub extern "win64" fn strxfrm(dest: *mut i8, source: *const i8, count: usize) ->
     bytes.len() - 1
 }
 
+/// Scaffolding stub for the MSVCP140 iostream/locale entry points listed in
+/// [`crate::MSVCP140_SCAFFOLD`].
+///
+/// The real Microsoft implementation of these symbols lives in `MSVCP140.dll`
+/// and is not reconstructed yet. Returning `1` from the shared stub lets the
+/// loader's static-iostream initialisation sequence advance to the next
+/// *observed* unimplemented import instead of aborting on the very first one.
+/// This is a deliberate, documented placeholder — not a claim of compatibility.
+///
+/// provenance: reimplemented placeholder — evidence:
+/// `analysis/imports/Minecraft.Windows.exe.imports.txt`.
+pub extern "win64" fn msvcp140_scaffold_stub() -> i32 {
+    1
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

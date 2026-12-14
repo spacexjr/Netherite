@@ -159,9 +159,8 @@ pub extern "win64" fn set_thread_affinity_mask(_thread: usize, mask: usize) -> u
         index += 1;
     }
     // SAFETY: `affinity` is a correctly sized CPU set.
-    let result = unsafe {
-        sched_setaffinity(0, std::mem::size_of_val(&affinity), affinity.as_ptr())
-    };
+    let result =
+        unsafe { sched_setaffinity(0, std::mem::size_of_val(&affinity), affinity.as_ptr()) };
     if result == 0 {
         usize::MAX
     } else {
@@ -225,6 +224,43 @@ pub extern "win64" fn get_startup_info_w(info: *mut StartupInfoW) {
         (*info).std_output = get_std_handle(STD_OUTPUT_HANDLE);
         (*info).std_error = get_std_handle(STD_ERROR_HANDLE);
     }
+}
+
+/// `DWORD GetModuleFileNameW(HMODULE hModule, LPWSTR lpFilename, DWORD nSize)`
+///
+/// Reports the game executable path seeded into the command line by the
+/// launcher. `hModule` is ignored: only the main module is supported and the
+/// app resolves its own path this way.
+pub extern "win64" fn get_module_file_name_w(_module: usize, buffer: *mut u16, size: u32) -> u32 {
+    if buffer.is_null() || size == 0 {
+        return 0;
+    }
+    let path = crate::argv::module_path();
+    let writable = (size as usize).saturating_sub(1);
+    let count = path.len().min(writable);
+    // SAFETY: the caller contract guarantees `size` writable wide chars.
+    unsafe {
+        std::ptr::copy_nonoverlapping(path.as_ptr(), buffer, count);
+        *buffer.add(count) = 0;
+    }
+    count as u32
+}
+
+/// `DWORD GetModuleFileNameA(HMODULE hModule, LPSTR lpFilename, DWORD nSize)`
+pub extern "win64" fn get_module_file_name_a(_module: usize, buffer: *mut i8, size: u32) -> u32 {
+    if buffer.is_null() || size == 0 {
+        return 0;
+    }
+    let path = crate::argv::module_path();
+    let ascii: Vec<u8> = String::from_utf16_lossy(&path).into_bytes();
+    let writable = (size as usize).saturating_sub(1);
+    let count = ascii.len().min(writable);
+    // SAFETY: the caller contract guarantees `size` writable bytes.
+    unsafe {
+        std::ptr::copy_nonoverlapping(ascii.as_ptr(), buffer.cast::<u8>(), count);
+        *buffer.add(count) = 0;
+    }
+    count as u32
 }
 
 /// `void DebugBreak(void)` — raises `SIGTRAP` like a breakpoint.
