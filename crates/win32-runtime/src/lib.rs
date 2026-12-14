@@ -1172,6 +1172,15 @@ const SYMBOLS: &[&str] = &[
     "_ldsign",
     // crt-stdio
     "__acrt_iob_func",
+    "__stdio_common_vfprintf",
+    "__stdio_common_vfprintf_s",
+    "__stdio_common_vsnprintf_s",
+    "__stdio_common_vsnwprintf_s",
+    "__stdio_common_vsprintf",
+    "__stdio_common_vsprintf_s",
+    "__stdio_common_vsscanf",
+    "__stdio_common_vswprintf",
+    "__stdio_common_vswprintf_s",
     "fopen",
     "_wfopen",
     "_wfopen_s",
@@ -1564,6 +1573,15 @@ pub fn implementation_address(symbol: &str) -> Option<u64> {
         "_ldsign" => address_of!(crate::crt_math::ldsign),
         // api-ms-win-crt-stdio (crt_stdio.rs)
         "__acrt_iob_func" => address_of!(crate::crt_stdio::acrt_iob_func),
+        "__stdio_common_vfprintf" => address_of!(crate::crt_stdio::stdio_common_vfprintf),
+        "__stdio_common_vfprintf_s" => address_of!(crate::crt_stdio::stdio_common_vfprintf_s),
+        "__stdio_common_vsnprintf_s" => address_of!(crate::crt_stdio::stdio_common_vsnprintf_s),
+        "__stdio_common_vsnwprintf_s" => address_of!(crate::crt_stdio::stdio_common_vsnwprintf_s),
+        "__stdio_common_vsprintf" => address_of!(crate::crt_stdio::stdio_common_vsprintf),
+        "__stdio_common_vsprintf_s" => address_of!(crate::crt_stdio::stdio_common_vsprintf_s),
+        "__stdio_common_vsscanf" => address_of!(crate::crt_stdio::stdio_common_vsscanf),
+        "__stdio_common_vswprintf" => address_of!(crate::crt_stdio::stdio_common_vswprintf),
+        "__stdio_common_vswprintf_s" => address_of!(crate::crt_stdio::stdio_common_vswprintf_s),
         "fopen" => address_of!(crate::crt_stdio::fopen_crt),
         "fopen_s" => address_of!(crate::crt_stdio::fopen_s),
         "_wfopen" => address_of!(crate::crt_stdio::wfopen),
@@ -1903,6 +1921,18 @@ mod tests {
             .is_some());
         assert!(imports.resolve("d3d11.dll", "GetCurrentThreadId").is_none());
         assert!(imports.resolve("KERNEL32.dll", "CreateFileW").is_none());
+        for symbol in [
+            "__stdio_common_vfprintf", "__stdio_common_vfprintf_s",
+            "__stdio_common_vsnprintf_s", "__stdio_common_vsnwprintf_s",
+            "__stdio_common_vsprintf", "__stdio_common_vsprintf_s",
+            "__stdio_common_vsscanf", "__stdio_common_vswprintf",
+            "__stdio_common_vswprintf_s",
+        ] {
+            assert!(
+                imports.resolve("api-ms-win-crt-stdio-l1-1-0.dll", symbol).is_some(),
+                "CRT stdio symbol {symbol} should resolve"
+            );
+        }
     }
 
     #[test]
