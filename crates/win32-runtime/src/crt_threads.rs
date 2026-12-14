@@ -30,7 +30,7 @@ pub extern "win64" fn beginthreadex(
     init_flags: u32, thread_id_out: *mut u32,
 ) -> usize {
     const CREATE_SUSPENDED: u32 = 4;
-    if start == 0 || init_flags & CREATE_SUSPENDED != 0 { return 0; }
+    if start == 0 || init_flags != 0 { return 0; }
     let id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed) as usize;
     if id == 0 || id > u32::MAX as usize { return 0; }
     let handle = HANDLE_TAG | id;

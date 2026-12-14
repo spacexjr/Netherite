@@ -344,16 +344,16 @@ A implementação de `__stdio_common_*` adicionou nove handlers ao CRT C:
 `__stdio_common_vsprintf`, `__stdio_common_vsprintf_s`,
 `__stdio_common_vsscanf`, `__stdio_common_vswprintf` e
 `__stdio_common_vswprintf_s`. O alinhamento dos argumentos variádicos Win64
-também foi corrigido; 110 testes do `win32-runtime` passaram nesta etapa.
+também foi corrigido; 110 testes do `win32-runtime` passaram na etapa anterior; os novos testes de `_beginthreadex` ainda precisam rodar localmente.
 
 Auditoria estática do manifesto `analysis/imports/Minecraft.Windows.exe.imports.txt`
 contra os handlers do `win32-runtime` na branch `win32/crt-implementation`:
 
 | Estado | Imports |
 |---|---:|
-| Implementação direta | **322** |
+| Implementação direta | **323** |
 | Scaffold genérico de `MSVCP140` (não conta como implementação real) | **141** |
-| Stub de falha explícita | **549** |
+| Stub de falha explícita | **548** |
 | **Total** | **1012** |
 
 No subconjunto CRT:

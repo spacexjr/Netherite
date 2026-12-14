@@ -94,8 +94,8 @@ implementação ainda não existe).
 
 **Estado da camada de imports**
 
-- No manifesto de 1012 imports: **322 têm implementação direta**, **141
-  imports de `MSVCP140` usam scaffold genérico** e **549 permanecem em stub
+- No manifesto de 1012 imports: **323 têm implementação direta**, **141
+  imports de `MSVCP140` usam scaffold genérico** e **548 permanecem em stub
   de falha explícita**.
 - UCRT (`api-ms-win-crt-*`): **199/199** imports com handlers; `_beginthreadex`
   cria threads nativas com TEB/GS individual e handle aguardável. Os 18 imports de `MallocRedirect.dll` estão implementados.
@@ -113,7 +113,7 @@ implementação ainda não existe).
   `PlayFabMultiplayerGDK`, `Microsoft.Xbox.Services.C.Thunks`, `WERHandler`,
   `WindowsAppRuntime.Bootstrap` — devem ser mapeadas pelo loader, não
   reimplementadas símbolo a símbolo.
-- `__stdio_common_v*printf`/`v*scanf` (9) e `_beginthreadex` (TEB por thread).
+- `__stdio_common_v*printf`/`v*scanf` (9): implementação inicial, ainda parcial em relação à UCRT.
 - `LoadLibraryA`/`GetProcAddress` das 88 DLLs aplicativas além do subconjunto.
 - Semântica correta de delay-load: a flag é registrada no stub, mas o IAT é
   patcheado direto (o thunk de delay-load ainda não existe).
@@ -122,10 +122,10 @@ implementação ainda não existe).
 
 ## 1.2 `win32-runtime` (camada Win32 real)
 
-**Existe** (322 imports do alvo com implementação direta; 141 scaffolds separados)
+**Existe** (323 imports do alvo com implementação direta; 141 scaffolds separados)
 
 - **TEB/PEB** (`teb`): `gs` base via `arch_prctl(ARCH_SET_GS)`, `Self`,
-  `StackBase`/`StackLimit` do pthread atual, `ClientId`,
+  `StackBase`/`StackLimit` por thread, `ClientId`,
   `ThreadLocalStoragePointer`, `PEB.ImageBaseAddress`.
 - **TLS estática** (`tls`): copia o template da `.tls` (11.600 bytes neste
   alvo), instala o slot 0 em `TEB+0x58`, grava `_tls_index` e executa os
@@ -189,9 +189,6 @@ implementação ainda não existe).
 
 **Não existe**
 
-- **`_beginthreadex`**: implementado com thread nativa, TEB/GS individual,
-  retorno de thread ID e integração com `WaitForSingleObject`. `CREATE_SUSPENDED`
-  ainda retorna falha porque `ResumeThread` não faz parte do runtime.
 - A família `__stdio_common_*` tem implementação inicial e testes, mas ainda
   não cobre integralmente formatação, locale e scansets da UCRT.
 - `LoadLibrary`/`GetProcAddress` de DLLs aplicativas.
