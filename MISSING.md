@@ -4,7 +4,7 @@
 > existe** ou está **incompleto**; o que já funciona está em
 > [`README.md`](README.md) e [`docs/limitations.md`](docs/limitations.md).
 >
-> Números medidos em 2026-12-10 contra
+> Números medidos em 2026-12-13 contra
 > `Minecraft26.63GDK/Minecraft.Windows.exe` (SHA-256 `882890ed…`,
 > 12.952 arquivos no alvo, hash em `analysis/hashes/`).
 >
@@ -30,38 +30,45 @@ mas depois · **RISCO** = precisa de investigação antes de estimar.
   `_initterm`, configura app type/argv/environment e chega aos callbacks TLS
   (`0x14e94b890`, `0x14e943700`) — ver
   [`analysis/reports/entry-execution.md`](analysis/reports/entry-execution.md).
-- **26 imports com implementação real** (`win32-runtime`), incluindo
-  `GetSystemTimeAsFileTime`, `GetCurrentThreadId`,
-  `QueryPerformanceCounter`, `_initterm_e`, `_initterm`, `_set_app_type`,
-  `_configure_wide_argv`, `FlsAlloc`/`FlsGetValue`/`FlsSetValue`,
-  `GetSystemInfo` e `GetEnvironmentVariableA/W`. Nenhum devolve sucesso falso.
+- **458 imports com implementação real** (`win32-runtime`), incluindo o CRT
+  C (tempo, stdio, string, math, filesystem, convert, locale, utility), heap
+  Win32, sincronização, threads C11, FLS, ambiente, bibliotecas
+  (`LoadLibraryExW/A`, `GetModuleHandleW/A/ExW`, `GetModuleFileNameW/A`),
+  `CoInitializeEx`, ordinais de byte-order do Winsock e o núcleo de
+  `locale`/`iostream` do `MSVCP140`. Nenhum devolve sucesso falso.
 - **TEB/PEB reais** com `gs` base via `arch_prctl`, `StackBase`/`StackLimit`
   do pthread atual e `PEB.ImageBaseAddress`.
 - **TLS estática**: bloco de 11.600 bytes copiado da `.tls`, ponteiro em
   `TEB+0x58`, `_tls_index` gravado e os 2 callbacks executados com
   `DLL_PROCESS_ATTACH`.
-- Stubs explícitos para os **986 imports restantes**: cada slot aponta para um
+- **MSVCP140 destravado na inicialização estática**: os 165 símbolos-função
+  resolvem, `_Init@locale`/`_Getgloballocale` devolvem um `_Locimp` válido e as
+  fábricas `_Getcat` publicam uma facet com vtable genérica (ver
+  `analysis/reports/entry-execution.md`).
+- **Winsock por ordinal**: `WS2_32!#8/#9/#14/#15` (`htonl/htons/ntohl/ntohs`).
+- Stubs explícitos para os **554 imports restantes**: cada slot aponta para um
   stub que imprime `UNIMPLEMENTED import <lib>!<sym>` e aborta.
 - Catálogo de 14 interfaces / 82 thunks / ABI por slot (`gdk-runtime`).
 - `saves.json`, autenticação Microsoft em migração Rust, CLI `netherite` (doctor/analyze/
   report/saves/build/test).
-- 90 testes passando, 4 ignorados (exigem o alvo ou são filhos de propósito).
+- 108 testes passando em `win32-runtime` (mais os demais crates).
 
 **Não funciona**
 
-- O jogo não roda: o entry e os callbacks TLS executam, mas param no primeiro
-  import sem implementação (hoje `LoadLibraryA`).
-- **26 dos 1012 imports têm implementação real**, incluindo tempo/processo,
-  inicializadores CRT, ambiente, FLS, `GetEnvironmentVariableA/W`,
-  `InitializeSListHead`, `GetSystemInfo` e `strlen`/etc.; os outros 986 são
-  stubs de falha explícita que nunca retornam sucesso falso.
-- `LoadLibraryA/W` e o carregamento das 88 DLLs ainda não existem.
-- Nenhuma vtable de interface existe; `QueryApiImpl` responde
+- O jogo não roda: o entry, os callbacks TLS e boa parte da inicialização
+  estática executam, mas o processo cai hoje na **construção de facet da STL**
+  (`Minecraft.Windows.exe+0xeec5b4b`, `fault=0x1`) — semântica de objeto C++,
+  não import faltando.
+- **458 dos 1012 imports têm implementação real**; os outros 554 são stubs de
+  falha explícita que nunca retornam sucesso falso.
+- `GetProcAddress` ainda devolve `null` para DLLs de app; as 88 DLLs do jogo
+  não são carregadas de verdade (só bibliotecas de sistema recebem handle).
+- Nenhuma vtable de interface GDK existe; `QueryApiImpl` responde
   `REGDB_E_CLASSNOTREG`.
 - Não há janela, frame, áudio, entrada, login dentro do jogo nem ELF final.
 
-O caminho crítico atual é: **loader de DLLs (`LoadLibraryA`) → imports que os
-callbacks TLS pedem → inicialização GDK → boot**.
+O caminho crítico atual é: **semântica real das facets/iostream da STL →
+loader de DLLs de app (`GetProcAddress`) → inicialização GDK → boot**.
 
 ---
 
@@ -71,20 +78,21 @@ callbacks TLS pedem → inicialização GDK → boot**.
 |---|---|---|---|
 | 1 | **TEB/PEB e base do `gs`** | O código Windows lê `gs:[0x30]` (TEB) e `gs:[0x60]` (PEB) logo no início; sem isso o primeiro acesso segfaulta. | **Feito**: `win32-runtime::teb` aloca TEB/PEB, preenche `Self`, `StackBase/Limit`, `ClientId`, `PEB.ImageBaseAddress` e instala via `arch_prctl(ARCH_SET_GS)`. |
 | 2 | **TLS do PE** | `.tls` tem 2 callbacks (`base+0xe94b890`, `base+0xe943700`) e slots que `FlsAlloc`/`FlsSetValue` usam. | **Feito**: 11.600 bytes de template copiados, `TEB+0x58` aponta para o slot 0, `_tls_index` gravado e os 2 callbacks rodam com `DLL_PROCESS_ATTACH`. |
-| 3 | **Camada de imports** | São 1012 símbolos em 88 DLLs. Sem resolução, a primeira chamada indireta cai em endereço inválido. | **Parcial**: 26 implementações reais em `win32-runtime`; os 986 restantes são stubs que logam o símbolo e abortam. |
-| 4 | **Win32 núcleo** | Memória, arquivos, threads, sincronização, heaps, erros, bibliotecas e registro são pré-requisito de qualquer boot. | **Iniciado**: tempo, processo/thread, ambiente, FLS, `SYSTEM_INFO`, `InitializeSListHead`. Faltam heap, arquivos, `LoadLibrary`, erros e sincronização. |
-| 5 | **CRT / C++ runtime** | 416 imports: `MSVCP140` (174, C++ ABI), `VCRUNTIME140*` (25), `api-ms-win-crt-*` (199), `MallocRedirect` (18). Não dá para linkar `libstdc++` direto. | **Iniciado**: `_initterm(_e)`, `_set_app_type`, `_set_fmode`, `_configure_wide_argv`, environment, atexit. Faltam locale, stdio, malloc e todo o C++ ABI. |
+| 3 | **Camada de imports** | São 1012 símbolos em 88 DLLs. Sem resolução, a primeira chamada indireta cai em endereço inválido. | **Parcial**: 458 implementações reais em `win32-runtime`; os 554 restantes são stubs que logam o símbolo e abortam. Resolução por ordinal (Winsock) implementada. |
+| 4 | **Win32 núcleo** | Memória, arquivos, threads, sincronização, heaps, erros, bibliotecas e registro são pré-requisito de qualquer boot. | **Iniciado**: tempo, processo/thread, ambiente, FLS, `SYSTEM_INFO`, heap, sincronização, threads C11, `GetStartupInfoW`, `GetModuleFileName*`, `LoadLibraryEx*`/`GetModuleHandle*`. Faltam arquivos, registro e carregamento real de DLLs de app. |
+| 5 | **CRT / C++ runtime** | 416 imports: `MSVCP140` (174, C++ ABI), `VCRUNTIME140*` (25), `api-ms-win-crt-*` (199), `MallocRedirect` (18). Não dá para linkar `libstdc++` direto. | **Avançado**: CRT C majoritariamente implementado (math, string, stdio, time, convert, heap); `MSVCP140` com mutex/CV/thread e núcleo de `locale`/`iostream` real, demais 144 símbolos ainda placeholder. Faltam facets/formatadores reais e exceções C++. |
 | 6 | **Exceções/unwind** | O alvo usa `.pdata`, `__C_specific_handler`, `__CxxFrameHandler3`/`4` e `RaiseException`; sem unwind, qualquer exceção C++ aborta. | Nenhum suporte a SEH/unwind. |
 | 7 | **Shim GDK** | `QueryApiImpl` existe, mas faltam 5 dos 6 exports e todas as vtables. `XGameRuntimeInitialize` é chamado no sign-in. | Ver §4. |
-| 8 | **Loader de DLLs** | `LoadLibraryA` é a primeira coisa que os callbacks TLS pedem; 88 DLLs precisam ser mapeadas, relocadas e resolvidas em ordem. | Não existe. Próximo bloqueio real. |
+| 8 | **Loader de DLLs** | `LoadLibraryA/W` e `LoadLibraryExW/A` já respondem, mas carregam só bibliotecas de sistema; as 88 DLLs do jogo precisam ser mapeadas, relocadas e resolvidas em ordem. | **Parcial**: `LoadLibraryExW(xgameruntime.dll)` retorna falha explícita; `GetProcAddress` ainda devolve `null`. Próximo bloqueio após a STL. |
 
 **Critério para fechar o Marco A:** um processo Linux executa
 `base+0xeea6340`, os callbacks TLS rodam e as primeiras chamadas Win32
 aparecem em log, com falha explícita onde ainda não há implementação.
 
-> Estado: **Marco A atingido**. Entry, TEB/PEB, TLS e callbacks executam; 26
-> imports têm comportamento real e o próximo símbolo sem implementação
-> (`LoadLibraryA`) aborta explicitamente.
+> Estado: **Marco A atingido**. Entry, TEB/PEB, TLS e callbacks executam; 458
+> imports têm comportamento real. O próximo bloqueio deixou de ser um import
+> sem implementação e passou a ser **semântica de objeto C++** (facet da STL
+> sem vtable; ver `analysis/reports/entry-execution.md`).
 
 ---
 
@@ -158,8 +166,8 @@ Tabela completa das 88 bibliotecas no [Apêndice A](#apêndice-a--imports-por-dl
 | `audio` (FMOD → PipeWire/PulseAudio/ALSA) | não existe | som; 62 imports C++ |
 | `input` (teclado/mouse/gamepad) | não existe | jogabilidade |
 | `elf-builder` (link final, `rpath`, `.so`) | não existe | `dist/netherite` |
-| Camada Win32/api-set | **iniciada** em `win32-runtime` (ADR 0006): 26 imports reais | boot completo |
-| `win32-runtime` (TEB/PEB, TLS, Win32 real) | TEB/PEB + TLS + tempo/processo/ambiente/FLS/`SYSTEM_INFO` | `LoadLibrary`, heap, arquivos, threads |
+| Camada Win32/api-set | **iniciada** em `win32-runtime` (ADR 0006): 458 imports reais | boot completo |
+| `win32-runtime` (TEB/PEB, TLS, Win32 real) | TEB/PEB + TLS + CRT C + heap/sincronização/threads + loader inicial + locale/iostream mínimo | facets STL reais, arquivos, registro, carregamento real de DLLs de app |
 
 > O ADR 0006 registra `win32-runtime` como dono da camada Win32; o
 > `pe-loader` continua só mapeando/relocando/protegendo/patcheando.
@@ -170,8 +178,11 @@ Tabela completa das 88 bibliotecas no [Apêndice A](#apêndice-a--imports-por-dl
 
 ### `pe-loader`
 - Executar TLS (diretório, slots, callbacks) — hoje só lista os endereços.
-- **Stubs de import**: existem (`ImportStubs`, log + abort). Falta o dispatch
-  para implementações reais conforme cada símbolo for portado.
+- **Stubs de import**: existem (`ImportStubs`, log + abort) e o dispatch para
+  implementações reais já liga 458 símbolos via `win32-runtime`. Ordinais sem
+  nome são resolvidos por tabela (`resolve_ordinal`).
+- **Carregamento real de DLLs de app**: `LoadLibraryEx*` só devolve handle para
+  bibliotecas de sistema; `GetProcAddress` ainda devolve `null`.
 - **Delay-load**: `ImportLibrary::delay_load` é lido e o stub registra a flag,
   mas `resolve_imports` ainda patcha o IAT direto. Delay-load exige thunk
   auxiliar, não patch imediato.
@@ -222,8 +233,10 @@ Tabela completa das 88 bibliotecas no [Apêndice A](#apêndice-a--imports-por-dl
 
 ## 8. Testes e validação que faltam
 
-- **Execução real**: nenhum teste executa o entry point, callbacks TLS ou
-  imports a partir do PE. Os stubs têm teste de abort em processo filho.
+- **Execução real**: o `netherite-run --enter` mapeia e executa o entry point
+  com TEB/PEB/TLS reais até o muro atual, mas nenhum teste automatizado cobre
+  essa execução (depende do alvo). Os stubs têm teste de abort em processo
+  filho.
 - **ABI de vtable**: não há teste de tamanho/offset/assinatura das interfaces.
 - **Gráficos/áudio/entrada**: nenhum teste (features não existem).
 - **Boot**: tela inicial, criação/carregamento de mundo, primeiro frame.
@@ -238,7 +251,7 @@ Tabela completa das 88 bibliotecas no [Apêndice A](#apêndice-a--imports-por-dl
 
 | Risco | Impacto | Ação necessária |
 |---|---|---|
-| CRT C++ MSVC (416 imports) | Pode inviabilizar bibliotecas C++ (`MSVCP140`, `cohtml`, `fmod`) sem uma ABI compatível | Investigar abordagem por símbolo/chamada real; medir no boot |
+| CRT C++ MSVC (416 imports) | Pode inviabilizar bibliotecas C++ (`MSVCP140`, `cohtml`, `fmod`) sem uma ABI compatível | CRT C e núcleo de `locale`/`iostream` já reconstruídos; falta o comportamento real das facets e formatadores, medido no boot |
 | GDK estático no EXE | Não basta trocar DLL; interfaces são resolvidas por IID | Implementar shim + vtables (ADR 0002/0003) |
 | Exceções C++ | Boot pode abortar na primeira exceção | Unwind + handlers |
 | `.xbld` | Sem semântica documentada | Análise da seção/inicialização |
@@ -260,8 +273,15 @@ Tabela completa das 88 bibliotecas no [Apêndice A](#apêndice-a--imports-por-dl
      entry point é alcançado sem segfault de `gs`.
 3. **Win32 mínimo** (memória, threads, sincronização, arquivos, erros,
    library-loader, heaps, registro).
+   - **Em andamento**: tempo, processo/thread, ambiente, FLS, `SYSTEM_INFO`,
+     heap, sincronização, threads C11, `GetStartupInfoW`, `GetModuleFileName*`,
+     `LoadLibraryEx*`/`GetModuleHandle*` e `CoInitializeEx` prontos. Faltam
+     arquivos, registro e o carregamento real das DLLs de app.
    - Guiado pelo log do passo 1, não por lista de desejos.
 4. **CRT/C++ mínimo** para o subconjunto realmente chamado.
+   - **Em andamento**: CRT C majoritariamente pronto; `MSVCP140` com
+     mutex/CV/thread e `_Locimp`/`_Getcat` mínimos. Próximo: facets reais
+     (`ctype`/`collate`/`numpunct`), formatadores de iostream e unwind.
 5. **Shim GDK**: 5 exports + vtable XUser (`0x38`/`0x40`/`0x20` primeiro).
 6. **Gráficos/áudio/entrada** somente após saber o que o boot chama.
 7. **`elf-builder` + `dist/netherite`** e instalação aditiva (ADR 0004).
