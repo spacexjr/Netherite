@@ -676,11 +676,88 @@ fn alloc_placeholder_facet(pfacet: *mut *mut u8) {
         if (*pfacet).is_null() {
             let mut storage = vec![0u8; FACET_ALLOC].into_boxed_slice();
             let base = storage.as_mut_ptr();
-            std::ptr::write_unaligned(base as *mut usize, &FACET_VTBL as *const _ as usize);
+            std::ptr::write_unaligned(base as *mut usize, placeholder_vtbl() as usize);
             std::ptr::write_unaligned(base.add(8) as *mut usize, 1);
             *pfacet = Box::into_raw(storage) as *mut u8;
         }
     }
+}
+
+/// Placeholder vtable with a full-size slot range.
+///
+/// The facet trio (`~facet`, `_Incref`, `_Decref`) is real. The slots for the
+/// facet-specific virtuals (`do_in`/`do_out` for `codecvt`, `do_get`/
+/// `do_put` for the time facets) point at a handler that reports the missing
+/// functionality and terminates: a virtual call through an unpopulated slot
+/// would jump into unrelated memory, which is worse than a named abort.
+fn placeholder_vtbl() -> *const usize {
+    static TABLE: OnceLock<[usize; 16]> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            let mut table = [facet_call_unsupported as *const () as usize; 16];
+            table[0] = facet_destroy as *const () as usize;
+            table[1] = facet_incref as *const () as usize;
+            table[2] = facet_decref as *const () as usize;
+            table
+        })
+        .as_ptr()
+}
+
+extern "win64" fn facet_call_unsupported() -> ! {
+    eprintln!(
+        "[netherite] MSVCP140: a locale facet virtual was called, but this runtime does not implement it; aborting"
+    );
+    crate::crt_runtime::terminate()
+}
+
+/// `codecvt<wchar_t, char, mbstate_t>::codecvt(size_t _Refs)`.
+///
+/// The facet records its reference count and starts with an all-zero `_Cvtvec`
+/// (`stl/inc/xlocinfo`). No code page is modelled, so the conversion data stays
+/// at its zero value; the object is documented as partial and the conversion
+/// virtuals terminate through [`placeholder_vtbl`].
+pub extern "win64" fn codecvt_ctor(this: *mut u8, refs: usize) {
+    if this.is_null() {
+        return;
+    }
+    facet_ctor(this, refs);
+    // SAFETY: the caller allocated a `codecvt` facet; `_Cvtvec` starts after
+    // the facet subobject (`vtable` + `_Myrefs`).
+    unsafe { std::ptr::write_bytes(this.add(16), 0, std::mem::size_of::<Cvtvec>()) };
+}
+
+/// `codecvt<wchar_t, char, mbstate_t>::~codecvt()`.
+pub extern "win64" fn codecvt_dtor(_this: *mut u8) {}
+
+/// `const char* _Yarn<char>::c_str() const` — the owned text or the embedded
+/// `_Nul`.
+pub extern "win64" fn yarn_c_str(this: *const u8) -> *const i8 {
+    if this.is_null() {
+        return b"\0".as_ptr().cast::<i8>();
+    }
+    // SAFETY: `this` is a `_Yarn<char>`.
+    yarn_char_text(this as *const YarnChar)
+}
+
+/// `_Yarn<char>& _Yarn<char>::operator=(const char* _Right)`.
+///
+/// MSVC only re-allocates when the stored pointer differs, then duplicates the
+/// argument through the allocator (`_Duplicate`). A null argument leaves the
+/// yarn empty.
+pub extern "win64" fn yarn_assign(this: *mut u8, text: *const i8) -> *mut u8 {
+    if this.is_null() {
+        return this;
+    }
+    let yarn = this as *mut YarnChar;
+    // SAFETY: `yarn` is a `_Yarn<char>` whose `text` came from the heap (or is
+    // null), so freeing it and duplicating the argument is correct.
+    unsafe {
+        if std::ptr::eq((*yarn).text, text as *mut i8) {
+            return this;
+        }
+        yarn_char_set(yarn, text);
+    }
+    this
 }
 
 /// Bytes reserved for a placeholder facet; larger than any facet layout the
@@ -1158,7 +1235,7 @@ mod tests {
         let facet = alloc_ctype_facet();
         let decref: unsafe extern "win64" fn(*mut u8) -> *mut u8 =
             // SAFETY: slot 2 holds that signature.
-            unsafe { std::mem::transmute(*unsafe { table.add(2) }) };
+            unsafe { std::mem::transmute(*table.add(2)) };
         // SAFETY: `facet` is a live `CtypeFacet` with one reference.
         assert_eq!(unsafe { decref(facet) }, facet);
     }
@@ -1497,5 +1574,99 @@ mod tests {
         locale_free(std::ptr::null_mut());
         locale_assign(std::ptr::null_mut(), other_slot);
         assert_eq!(locale_copy(std::ptr::null()), 0);
+    }
+
+    #[test]
+    fn yarn_assign_duplicates_frees_and_keeps_the_embedded_nul() {
+        // A zeroed `_Yarn<char>` is the empty yarn.
+        let mut storage = [0u8; 16];
+        let yarn = storage.as_mut_ptr();
+        let embedded_nul = storage.as_ptr().wrapping_add(8).cast::<i8>();
+        assert_eq!(yarn_c_str(yarn), embedded_nul);
+        assert_eq!(
+            unsafe { *yarn_c_str(yarn) },
+            0,
+            "an empty yarn points at its own `_Nul`"
+        );
+
+        let text = b"Mon\0";
+        let assigned = yarn_assign(yarn, text.as_ptr().cast::<i8>());
+        assert_eq!(assigned, yarn);
+        let stored = yarn_c_str(yarn);
+        assert_ne!(stored, text.as_ptr().cast::<i8>(), "the text is duplicated");
+        // SAFETY: `stored` is a NUL-terminated string owned by the yarn.
+        assert_eq!(
+            unsafe { std::ffi::CStr::from_ptr(stored) }.to_bytes(),
+            b"Mon"
+        );
+
+        // Reassigning frees the previous buffer and copies the new text.
+        let other = b"January\0";
+        yarn_assign(yarn, other.as_ptr().cast::<i8>());
+        // SAFETY: as above.
+        assert_eq!(
+            unsafe { std::ffi::CStr::from_ptr(yarn_c_str(yarn)) }.to_bytes(),
+            b"January"
+        );
+
+        // A null argument empties the yarn again.
+        yarn_assign(yarn, std::ptr::null());
+        assert_eq!(
+            unsafe { *yarn_c_str(yarn) },
+            0,
+            "a null assignment leaves the empty string"
+        );
+        // Assigning the same pointer it already holds is a no-op.
+        let shared = b"same\0";
+        yarn_assign(yarn, shared.as_ptr().cast::<i8>());
+        yarn_assign(yarn, shared.as_ptr().cast::<i8>());
+        // SAFETY: `yarn` is a live `_Yarn<char>`.
+        assert_ne!(unsafe { *(yarn as *mut *mut i8) }, std::ptr::null_mut());
+        assert_eq!(yarn_c_str(std::ptr::null()), b"\0".as_ptr().cast::<i8>());
+        assert!(yarn_assign(std::ptr::null_mut(), shared.as_ptr().cast::<i8>()).is_null());
+        // Free the last allocation so the test does not leak.
+        yarn_assign(yarn, std::ptr::null());
+    }
+
+    #[test]
+    fn codecvt_constructor_sets_the_reference_count_and_zeroes_the_cvtvec() {
+        let mut storage = vec![0xa5u8; 64].into_boxed_slice();
+        let facet = storage.as_mut_ptr();
+        codecvt_ctor(facet, 3);
+        // SAFETY: `facet` is a `codecvt` facet built by the constructor.
+        unsafe {
+            let vtable = *(facet as *const *const usize);
+            assert!(!vtable.is_null());
+            let refs = *(facet.add(8) as *const usize);
+            assert_eq!(refs, 3);
+            // `_Cvtvec` starts after the facet subobject and is all zero.
+            let cvtvec = std::slice::from_raw_parts(facet.add(16), std::mem::size_of::<Cvtvec>());
+            assert!(cvtvec.iter().all(|byte| *byte == 0));
+        }
+        codecvt_dtor(facet);
+        codecvt_ctor(std::ptr::null_mut(), 1);
+        codecvt_dtor(std::ptr::null_mut());
+    }
+
+    #[test]
+    fn placeholder_facets_have_a_full_vtable() {
+        let vtable = placeholder_vtbl();
+        assert!(!vtable.is_null());
+        // SAFETY: the table has 16 entries built by `placeholder_vtbl`.
+        unsafe {
+            for slot in 0..16 {
+                assert_ne!(*(vtable.add(slot)), 0, "slot {slot} is unpopulated");
+            }
+        }
+        let mut pfacet: *mut u8 = std::ptr::null_mut();
+        getcat_codecvt(&mut pfacet, std::ptr::null());
+        assert!(!pfacet.is_null());
+        // SAFETY: `pfacet` is a placeholder facet.
+        unsafe {
+            assert_eq!(*(pfacet as *const usize), vtable as usize);
+        }
+        let mut pfacet: *mut u8 = std::ptr::null_mut();
+        getcat_time(&mut pfacet, std::ptr::null());
+        assert!(!pfacet.is_null());
     }
 }

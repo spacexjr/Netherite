@@ -410,6 +410,165 @@ pub extern "win64" fn init(this: *mut u8, buffer: *mut u8, is_std: u8) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Accessors used by `msvcpp_iostream`
+// ---------------------------------------------------------------------------
+//
+// The iostream layer lives in another module and cannot see these private
+// fields. Every accessor below is a direct field read/write on the same
+// layout the game compiled against (`stl/inc/xiosbase`, `stl/inc/ios`), so the
+// ABI does not change: only the Rust visibility does.
+
+/// `_Mystate` of an `ios_base` / `basic_ios`.
+pub(crate) fn ios_state(this: *const u8) -> i32 {
+    if this.is_null() {
+        return 0;
+    }
+    // SAFETY: `this` is an `ios_base`.
+    unsafe { (*base(this as *mut u8)).mystate }
+}
+
+/// `_Except` of an `ios_base`.
+#[allow(dead_code)] // used by the iostream tests
+pub(crate) fn ios_exceptions(this: *const u8) -> i32 {
+    if this.is_null() {
+        return 0;
+    }
+    // SAFETY: `this` is an `ios_base`.
+    unsafe { (*base(this as *mut u8)).except }
+}
+
+/// `_Fmtfl` of an `ios_base`.
+pub(crate) fn ios_flags(this: *const u8) -> i32 {
+    if this.is_null() {
+        return 0;
+    }
+    // SAFETY: `this` is an `ios_base`.
+    unsafe { (*base(this as *mut u8)).fmtfl }
+}
+
+/// Stores `_Fmtfl` (already masked by the caller).
+#[allow(dead_code)] // used by the iostream tests
+pub(crate) fn ios_set_flags(this: *mut u8, flags: i32) {
+    if this.is_null() {
+        return;
+    }
+    // SAFETY: `this` is an `ios_base`.
+    unsafe { (*base(this)).fmtfl = flags & FMTMASK }
+}
+
+/// `_Wide` — the field `width()` reads and writes.
+pub(crate) fn ios_width(this: *const u8) -> i64 {
+    if this.is_null() {
+        return 0;
+    }
+    // SAFETY: `this` is an `ios_base`.
+    unsafe { (*base(this as *mut u8)).wide }
+}
+
+/// Stores `width(_Newwidth)`.
+pub(crate) fn ios_set_width(this: *mut u8, width: i64) {
+    if this.is_null() {
+        return;
+    }
+    // SAFETY: `this` is an `ios_base`.
+    unsafe { (*base(this)).wide = width }
+}
+
+/// `_Prec` — the field `precision()` reads and writes.
+pub(crate) fn ios_precision(this: *const u8) -> i64 {
+    if this.is_null() {
+        return 0;
+    }
+    // SAFETY: `this` is an `ios_base`.
+    unsafe { (*base(this as *mut u8)).prec }
+}
+
+/// Stores `precision(_Newprecision)`.
+pub(crate) fn ios_set_precision(this: *mut u8, precision: i64) {
+    if this.is_null() {
+        return;
+    }
+    // SAFETY: `this` is an `ios_base`.
+    unsafe { (*base(this)).prec = precision }
+}
+
+/// `_Fillch` of a `basic_ios` (`basic_ios` is needed, not `ios_base`).
+pub(crate) fn ios_fill(this: *const u8) -> i8 {
+    if this.is_null() {
+        return 0;
+    }
+    // SAFETY: `this` is a `basic_ios`.
+    unsafe { (*ios(this as *mut u8)).fillch }
+}
+
+/// Stores `fill(_Newfill)`.
+#[allow(dead_code)] // used by the iostream tests
+pub(crate) fn ios_set_fill(this: *mut u8, value: i8) {
+    if this.is_null() {
+        return;
+    }
+    // SAFETY: `this` is a `basic_ios`.
+    unsafe { (*ios(this)).fillch = value }
+}
+
+/// `_Mystrbuf` of a `basic_ios`.
+pub(crate) fn ios_buffer(this: *const u8) -> *mut u8 {
+    if this.is_null() {
+        return std::ptr::null_mut();
+    }
+    // SAFETY: `this` is a `basic_ios`.
+    unsafe { (*ios(this as *mut u8)).mystrbuf }
+}
+
+/// Stores `rdbuf(_Newbuf)`.
+#[allow(dead_code)] // used by the iostream tests
+pub(crate) fn ios_set_buffer(this: *mut u8, buffer: *mut u8) {
+    if this.is_null() {
+        return;
+    }
+    // SAFETY: `this` is a `basic_ios`.
+    unsafe { (*ios(this)).mystrbuf = buffer }
+}
+
+/// `_Tiestr` of a `basic_ios`.
+pub(crate) fn ios_tie(this: *const u8) -> *mut u8 {
+    if this.is_null() {
+        return std::ptr::null_mut();
+    }
+    // SAFETY: `this` is a `basic_ios`.
+    unsafe { (*ios(this as *mut u8)).tiestr }
+}
+
+/// Stores `tie(_Newtie)`.
+#[allow(dead_code)] // used by the iostream tests
+pub(crate) fn ios_set_tie(this: *mut u8, tie: *mut u8) {
+    if this.is_null() {
+        return;
+    }
+    // SAFETY: `this` is a `basic_ios`.
+    unsafe { (*ios(this)).tiestr = tie }
+}
+
+/// `basic_ios::setstate(iostate)` — `clear(rdstate() | _State, false)`.
+pub(crate) fn ios_setstate(this: *mut u8, bits: i32) {
+    if this.is_null() || bits == 0 {
+        return;
+    }
+    let state = ios_state(this) | bits;
+    clear_state(this, state, 0);
+}
+
+/// `basic_ios::clear(iostate)` with the stored exception mask.
+pub(crate) fn ios_clear(this: *mut u8, state: i32) {
+    clear_state(this, state, 0);
+}
+
+/// `basic_ios::rdstate()`.
+pub(crate) fn ios_rdstate(this: *const u8) -> i32 {
+    ios_state(this)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

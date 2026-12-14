@@ -352,6 +352,20 @@ fn pbump(buffer: *mut Streambuf, offset: i32) {
     }
 }
 
+/// `pbump` for callers outside this module (`msvcpp_iostream`).
+pub fn p_bump(this: *mut u8, offset: i32) {
+    if !this.is_null() {
+        pbump(object(this), offset);
+    }
+}
+
+/// `gbump` for callers outside this module (`msvcpp_iostream`).
+pub fn g_bump(this: *mut u8, offset: i32) {
+    if !this.is_null() {
+        gbump(object(this), offset);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // character operations
 // ---------------------------------------------------------------------------
@@ -549,6 +563,10 @@ pub extern "win64" fn setbuf(this: *mut u8, _buffer: *mut i8, _count: i64) -> *m
 /// `void basic_streambuf::imbue(const locale&)` — the base does nothing.
 pub extern "win64" fn imbue(_this: *mut u8, _locale: *const u8) {}
 
+/// Size of `fpos<mbstate_t>` in the x64 ABI: `streamoff` (8) plus
+/// `mbstate_t` (8, from `corecrt_wchar.h`).
+pub const FPOS_SIZE: usize = 16;
+
 /// `void basic_streambuf::_Lock()` — base body is empty.
 pub extern "win64" fn lock(_this: *mut u8) {}
 
@@ -558,9 +576,9 @@ pub extern "win64" fn unlock(_this: *mut u8) {}
 /// `pos_type basic_streambuf::seekoff(...)` — returns `pos_type(-1)`.
 ///
 /// `pos_type` is `fpos<mbstate_t>` = `{ streamoff _Fpos; mbstate_t _Mystate; }`
-/// (24 bytes in the MSVC ABI), so it comes back through a hidden return
-/// buffer. Only the first 20 bytes are written: that is the smallest layout any
-/// MSVC build can produce, so no caller buffer is overrun.
+/// (16 bytes in the x64 ABI: 8 for `streamoff`, 8 for `mbstate_t`, which is
+/// `{ unsigned long; unsigned short; unsigned short; }` in `corecrt_wchar.h`),
+/// so it comes back through a hidden return buffer.
 pub extern "win64" fn seekoff(
     result: *mut u8,
     _this: *mut u8,
@@ -586,10 +604,10 @@ pub extern "win64" fn seekpos(
 
 fn invalid_position(result: *mut u8) -> *mut u8 {
     if !result.is_null() {
-        // SAFETY: `result` points at the caller's `fpos` buffer; 20 bytes is
-        // the minimum size of `fpos<mbstate_t>`.
+        // SAFETY: `result` points at the caller's `fpos<mbstate_t>` buffer,
+        // which is 16 bytes: `streamoff` plus `mbstate_t`.
         unsafe {
-            std::ptr::write_bytes(result, 0, 20);
+            std::ptr::write_bytes(result, 0, FPOS_SIZE);
             std::ptr::write_unaligned(result as *mut i64, -1);
         }
     }
@@ -806,9 +824,9 @@ mod tests {
         assert_eq!(returned, position.as_mut_ptr());
         // `pos_type(-1)` in the first eight bytes, the rest cleared.
         assert_eq!(i64::from_ne_bytes(position[..8].try_into().unwrap()), -1);
-        assert!(position[8..20].iter().all(|byte| *byte == 0));
-        // The bytes beyond the minimum `fpos` size are left alone.
-        assert!(position[20..].iter().all(|byte| *byte == 0xAA));
+        assert!(position[8..FPOS_SIZE].iter().all(|byte| *byte == 0));
+        // The bytes beyond `fpos` are left alone.
+        assert!(position[FPOS_SIZE..].iter().all(|byte| *byte == 0xAA));
 
         let mut second = [0u8; 24];
         seekpos(

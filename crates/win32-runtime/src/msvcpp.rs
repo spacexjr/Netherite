@@ -472,6 +472,160 @@ pub extern "win64" fn uncaught_exceptions() -> i32 {
 }
 
 // ---------------------------------------------------------------------------
+// `std::_Lockit` (`stl/inc/yvals.h` / old `stl/inc/xlock`)
+// ---------------------------------------------------------------------------
+
+/// Process-wide re-entrant lock behind `_Lockit`.
+///
+/// MSVC keeps one critical section per lock category; the target only builds
+/// `_Lockit` through `_Locinfo` and the stream sentries, so one re-entrant lock
+/// gives the same mutual exclusion with coarser granularity. Re-entrancy is
+/// required: `_Locinfo::_Locinfo` holds the lock while `_Makeloc` runs code
+/// that locks again.
+struct ReentrantLock {
+    state: std::sync::Mutex<Option<(u64, u32)>>,
+    released: std::sync::Condvar,
+}
+
+impl ReentrantLock {
+    const fn new() -> Self {
+        Self {
+            state: std::sync::Mutex::new(None),
+            released: std::sync::Condvar::new(),
+        }
+    }
+
+    fn acquire(&self) {
+        let me = u64::from(crate::thread_id());
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        loop {
+            match *state {
+                None => {
+                    *state = Some((me, 1));
+                    return;
+                }
+                Some((owner, depth)) if owner == me => {
+                    *state = Some((owner, depth.saturating_add(1)));
+                    return;
+                }
+                Some(_) => {
+                    state = self
+                        .released
+                        .wait(state)
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                }
+            }
+        }
+    }
+
+    fn release(&self) {
+        let me = u64::from(crate::thread_id());
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((owner, depth)) = *state {
+            if owner == me {
+                if depth <= 1 {
+                    *state = None;
+                    self.released.notify_one();
+                } else {
+                    *state = Some((owner, depth - 1));
+                }
+            }
+        }
+    }
+}
+
+static LOCKIT: ReentrantLock = ReentrantLock::new();
+
+/// `std::_Lockit::_Lockit(int _Kind)`.
+///
+/// The object is one `int` wide (`_Locktype`); it only has to be a distinct
+/// address per live lock, so the category is recorded there.
+pub extern "win64" fn lockit_ctor(this: *mut u8, kind: i32) {
+    if this.is_null() {
+        return;
+    }
+    LOCKIT.acquire();
+    // SAFETY: the caller allocated a `_Lockit` (4 bytes).
+    unsafe { std::ptr::write_unaligned(this as *mut i32, kind) };
+}
+
+/// `std::_Lockit::~_Lockit()`.
+pub extern "win64" fn lockit_dtor(this: *mut u8) {
+    if this.is_null() {
+        return;
+    }
+    // SAFETY: the object was written by `lockit_ctor`.
+    unsafe { std::ptr::write_unaligned(this as *mut i32, 0) };
+    LOCKIT.release();
+}
+
+// ---------------------------------------------------------------------------
+// PPL thread-pool chores (`stl/inc/ppltasks.h`, `pplwin.h`)
+// ---------------------------------------------------------------------------
+
+/// `_Threadpool_chore` as declared in the PPL headers: the work item and its
+/// cancel pointer. The runtime has no Windows thread pool, so `_Schedule_chore`
+/// cannot register it.
+///
+/// `int _Schedule_chore(_Threadpool_chore* _Chore)` — returns the Win32 error
+/// code of the scheduling call, zero on success. Returning a real error makes
+/// the PPL task machinery fail the task instead of running a continuation the
+/// runtime cannot execute.
+pub extern "win64" fn schedule_chore(chore: *mut u8) -> i32 {
+    if !chore.is_null() {
+        // SAFETY: the chore is a `_Threadpool_chore` supplied by the caller;
+        // only its first word (`_M_work`) is inspected to report the failure.
+        let work = unsafe { std::ptr::read_unaligned(chore as *const usize) };
+        if work != 0 {
+            eprintln!(
+                "[netherite] MSVCP140: _Schedule_chore is not implemented (no thread pool); refusing the work item"
+            );
+        }
+    }
+    // ERROR_CALL_NOT_IMPLEMENTED — a documented, explicit failure.
+    120
+}
+
+/// `void _Release_chore(_Threadpool_chore* _Chore)`.
+///
+/// `_Schedule_chore` never accepts a chore, so there is nothing to release;
+/// the runtime must not free a work item it does not own. The call returns
+/// without touching the object.
+pub extern "win64" fn release_chore(_chore: *mut u8) {}
+
+/// `task_continuation_context::task_continuation_context()`.
+///
+/// The default context (`use_default()`) holds a null `_ContextCallback`;
+/// the private constructor only default-initialises it.
+pub extern "win64" fn continuation_context_ctor(this: *mut u8) {
+    if this.is_null() {
+        return;
+    }
+    // SAFETY: `task_continuation_context` holds one `_ContextCallback`, which
+    // is one pointer wide.
+    unsafe { std::ptr::write_unaligned(this as *mut usize, 0) };
+}
+
+/// `void _ContextCallback::_CallInContext(const std::function<void()>&, bool) const`.
+///
+/// Running the callback needs the `std::function` machinery (its virtual
+/// invoker lives in `MSVCP140.dll`) and an execution context the runtime does
+/// not model. Neither exists, so the call is an explicit failure instead of a
+/// silently skipped continuation.
+pub extern "win64" fn call_in_context(_callback: *const usize, _function: *const u8, _inline: u8) {
+    eprintln!(
+        "[netherite] MSVCP140: _ContextCallback::_CallInContext is not implemented (no execution context or std::function); aborting"
+    );
+    crate::crt_runtime::terminate()
+}
+
+// ---------------------------------------------------------------------------
 // standard exception "throw" helpers
 // ---------------------------------------------------------------------------
 
@@ -758,5 +912,52 @@ mod tests {
                 "child for {kind} returned instead of terminating"
             );
         }
+    }
+
+    #[test]
+    fn lockit_is_reentrant_and_releases_on_destruction() {
+        let mut outer = [0u8; 4];
+        let mut inner = [0u8; 4];
+        lockit_ctor(outer.as_mut_ptr(), 16);
+        // SAFETY: `outer` is a live `_Lockit`.
+        assert_eq!(unsafe { *(outer.as_ptr() as *const i32) }, 16);
+        // A second lock on the same thread must not deadlock.
+        lockit_ctor(inner.as_mut_ptr(), 1);
+        lockit_dtor(inner.as_mut_ptr());
+        lockit_dtor(outer.as_mut_ptr());
+        // SAFETY: the destructor cleared the recorded category.
+        assert_eq!(unsafe { *(outer.as_ptr() as *const i32) }, 0);
+
+        // Another thread can now take the lock.
+        let handle = std::thread::spawn(|| {
+            let mut lock = [0u8; 4];
+            lockit_ctor(lock.as_mut_ptr(), 2);
+            lockit_dtor(lock.as_mut_ptr());
+        });
+        handle.join().expect("the lock is free after the release");
+
+        lockit_ctor(std::ptr::null_mut(), 0);
+        lockit_dtor(std::ptr::null_mut());
+    }
+
+    #[test]
+    fn chores_are_refused_explicitly_and_released_safely() {
+        // `_Threadpool_chore` starts with the work-item pointer.
+        let mut chore = [0u8; 24];
+        assert_eq!(schedule_chore(chore.as_mut_ptr()), 120);
+        assert_eq!(schedule_chore(std::ptr::null_mut()), 120);
+        // `_Release_chore` must not free a work item the runtime never owned.
+        release_chore(chore.as_mut_ptr());
+        release_chore(std::ptr::null_mut());
+        // The runtime did not write through the pointer.
+        assert!(chore.iter().all(|byte| *byte == 0));
+    }
+
+    #[test]
+    fn the_default_continuation_context_holds_no_callback() {
+        let mut context = [0xa5u8; 8];
+        continuation_context_ctor(context.as_mut_ptr());
+        assert_eq!(context, [0u8; 8]);
+        continuation_context_ctor(std::ptr::null_mut());
     }
 }

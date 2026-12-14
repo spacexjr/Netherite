@@ -470,8 +470,9 @@ Implementado: construtor (`_Plocale` + `_Init`), destrutor, `_Lock`/`_Unlock`,
 `eback`/`gptr`/`egptr`/`pbase`/`pptr`/`epptr`, `setg`, `setp`, `sbumpc`,
 `sgetc`, `snextc`, `sputc`, `xsgetn`, `xsputn`, `uflow`, `underflow`,
 `overflow`, `pbackfail`, `showmanyc`, `sync`, `setbuf`, `imbue`, `seekoff` e
-`seekpos` (ambos devolvem `pos_type(-1)`; escrevem 20 bytes, o menor tamanho
-possível de `fpos<mbstate_t>` no ABI MSVC). O construtor não escreve vtable: a
+`seekpos` (ambos devolvem `pos_type(-1)`; escrevem `FPOS_SIZE` = 16 bytes, o
+tamanho de `fpos<mbstate_t>` no ABI x64: 8 de `streamoff` mais 8 de
+`mbstate_t`). O construtor não escreve vtable: a
 classe derivada do jogo grava a dela.
 
 Medição: `trap stubs: 537 (implemented: 475)` continua igual porque esses 27
@@ -482,3 +483,68 @@ O boot segue parando em `image+0x2424566` (`fault=0x0`), antes de chegar em
 qualquer operação de stream. Os testes do módulo cobrem layout/offsets,
 `_Init`, as áreas de leitura e escrita, `sbumpc`/`sgetc`/`snextc`/`sputc`,
 `xsgetn`/`xsputn` com EOF e buffer cheio, os virtuais base e `seek*`.
+
+---
+
+## Atualização 2026-12-14 — MSVCP140 completo (iostream, cout, locale, PPL)
+
+O scaffold genérico (`MSVCP140_SCAFFOLD`) foi removido. Todo um dos 174
+imports de `MSVCP140` tem handler próprio: 121 implementados e 53 com desvio
+documentado. Fonte símbolo a símbolo:
+`analysis/reports/msvcp140-coverage.md`, gerado por
+`scripts/msvcp140-coverage.py` (o script falha se algum import ficar sem
+classificação).
+
+### Novidades verificáveis
+
+- **Layout de `basic_ostream` medido no executável**, não suposto:
+  `scripts/exe-ostream-refs.py` (parser PE próprio + varredura de `.text`)
+  desmonta os usos do IAT e grava `analysis/reports/exe-ostream-refs.txt`.
+  Resultado: vbptr em `+0x00`, vfptr em `+0x08`, vbtable `{0, 0x10}` e
+  `basic_ios` em `+0x10` (`sizeof == 0x70`); `basic_istream` tem `_Chcount` em
+  `+0x10`, `basic_ios` em `+0x18` e `sizeof == 0x78`. Todo acesso a
+  `basic_ios` passa pelo vbtable, como o código original em `0x742370`,
+  `0x3ff51c`, `0x300600` e `0x73d740`.
+- **`basic_ostream`/`basic_istream` reais** (`msvcpp_iostream.rs`):
+  construtor/destrutor, `put`, `write`, `flush`, `tellp`, `_Osfx`,
+  `operator<<` para `short`, `unsigned short`, `int`, `unsigned`,
+  `unsigned long`, `long long`, `unsigned long long`, `bool`, `float`,
+  `double`, `basic_streambuf*` e manipulador, `setw`/`setprecision`,
+  `_Ipfx`, `operator>>` para `int`/`unsigned`/`float`/`bool`, `read`,
+  `readsome`, `seekg` (offset e posição) e `tellg`. As chamadas a
+  `overflow`/`underflow`/`xsgetn`/`xsputn`/`seekoff`/`seekpos`/`sync` saem por
+  dispatch virtual, para funcionar com streambufs derivados do jogo.
+- **`std::cout`**: objeto real de 0x70 bytes com vbtable gravada e
+  `basic_ios` inicializado (flags `skipws|dec`, precisão 6), escrevendo no
+  descritor 1 por um `basic_streambuf` próprio cuja ordem de slots segue
+  `stl/inc/streambuf` (0 dtor, 1 `_Lock`, 2 `_Unlock`, 3 `overflow`, …,
+  14 `imbue`). Desvio: não é o `filebuf` da Microsoft, portanto não
+  compartilha buffer com o `stdout` C.
+- **Locale/tempo** (`msvcpp_locale.rs`, `msvcpp_time.rs`): `_Yarn<char>`,
+  `codecvt` (referências e `_Cvtvec`), facets placeholder com vtable de 16
+  slots cujos slots não implementados reportam e encerram, `time_get::get` e
+  `time_put::put` com diretivas do locale C.
+- **PPL** (`msvcpp.rs`): `_Lockit` reentrante de processo,
+  `_Schedule_chore` recusa o trabalho com `ERROR_CALL_NOT_IMPLEMENTED`,
+  `_Release_chore` é no-op e `_CallInContext` reporta e encerra.
+- **`fpos<mbstate_t>`**: `FPOS_SIZE` passou de 20 para 16 bytes
+  (`streamoff` + `mbstate_t`), usado por `seekoff`/`seekpos`/`tellg`/`seekg`.
+
+### Execução real do alvo (debug, `--enter`)
+
+```
+trap stubs: 535 (implemented: 477, delay-load: 0)
+TEB installed at 0x564be32da400 (gs base)
+TLS installed: 11600 template bytes, 0 zero-fill, 2 callback(s)
+[netherite] GetProcAddress(..., VirtualAlloc2FromApp): not implemented for app DLLs
+[netherite] Windows App Runtime bootstrap is not implemented; continuing so the next blocker is observable
+[netherite] LoadLibraryExW(xgameruntime.dll): app DLL not loaded yet
+[netherite] signal 11: rip=0x55ec60df913b (image+0x55eb20df913b) rsp=... fault=0x0
+```
+
+Os 477 imports implementados incluem os 174 do `MSVCP140`. O ponto de falha
+mudou: o `SIGSEGV` agora acontece com `rip` **fora** da imagem mapeada
+(`rip - base` estoura), ou seja em código do próprio runner ou de uma
+biblioteca do processo, não em `image+0x2424566` como na etapa anterior. Ainda
+não foi decompilado: o relatório registra o fato medido, não uma causa. O jogo
+não chega a abrir janela.

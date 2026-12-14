@@ -46,8 +46,10 @@ pub mod library;
 pub mod memory;
 pub mod msvcpp;
 pub mod msvcpp_ios;
+pub mod msvcpp_iostream;
 pub mod msvcpp_locale;
 pub mod msvcpp_streambuf;
+pub mod msvcpp_time;
 pub mod sync;
 pub mod teb;
 pub mod tls;
@@ -1025,6 +1027,8 @@ const SYMBOLS: &[&str] = &[
     "?uncaught_exceptions@std@@YAHXZ",
     // MSVCP140.dll — locale/RTTI core (msvcpp_locale.rs)
     "?classic@locale@std@@SAAEBV12@XZ",
+    "?_Init@locale@std@@CAPEAV_Locimp@12@_N@Z",
+    "?_Getgloballocale@locale@std@@CAPEAV_Locimp@12@XZ",
     "?_Id_cnt@id@locale@std@@0HA",
     "?id@?$codecvt@_WDU_Mbstatet@@@std@@2V0locale@2@A",
     "?id@?$collate@D@std@@2V0locale@2@A",
@@ -1081,6 +1085,54 @@ const SYMBOLS: &[&str] = &[
     "?underflow@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAHXZ",
     "?xsgetn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JPEAD_J@Z",
     "?xsputn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JPEBD_J@Z",
+    // MSVCP140.dll — basic_ostream/basic_istream + std::cout (msvcpp_iostream.rs)
+    "??0?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@_N@Z",
+    "??1?$basic_ostream@DU?$char_traits@D@std@@@std@@UEAA@XZ",
+    "??_8?$basic_ostream@DU?$char_traits@D@std@@@std@@7B@",
+    "?cout@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A",
+    "?put@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@D@Z",
+    "?write@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@PEBD_J@Z",
+    "?flush@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@XZ",
+    "?tellp@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAA?AV?$fpos@U_Mbstatet@@@2@XZ",
+    "?_Osfx@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAXXZ",
+    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@F@Z",
+    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@G@Z",
+    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@H@Z",
+    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@I@Z",
+    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@K@Z",
+    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@M@Z",
+    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@N@Z",
+    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_J@Z",
+    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_K@Z",
+    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_N@Z",
+    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@P6AAEAVios_base@1@AEAV21@@Z@Z",
+    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@@Z",
+    "?setw@std@@YA?AU?$_Smanip@_J@1@_J@Z",
+    "?setprecision@std@@YA?AU?$_Smanip@_J@1@_J@Z",
+    "?_Ipfx@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA_N_N@Z",
+    "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAH@Z",
+    "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAI@Z",
+    "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAM@Z",
+    "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEA_N@Z",
+    "?read@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@PEAD_J@Z",
+    "?readsome@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA_JPEAD_J@Z",
+    "?seekg@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@_JH@Z",
+    "?seekg@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@V?$fpos@U_Mbstatet@@@2@@Z",
+    "?tellg@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA?AV?$fpos@U_Mbstatet@@@2@XZ",
+    // MSVCP140.dll — _Yarn, _Lockit, codecvt and the time facets
+    "?c_str@?$_Yarn@D@std@@QEBAPEBDXZ",
+    "??4?$_Yarn@D@std@@QEAAAEAV01@PEBD@Z",
+    "??0_Lockit@std@@QEAA@H@Z",
+    "??1_Lockit@std@@QEAA@XZ",
+    "??0?$codecvt@_WDU_Mbstatet@@@std@@QEAA@_K@Z",
+    "??1?$codecvt@_WDU_Mbstatet@@@std@@MEAA@XZ",
+    "?get@?$time_get@DV?$istreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@QEBA?AV?$istreambuf_iterator@DU?$char_traits@D@std@@@2@V32@0AEAVios_base@2@AEAHPEAUtm@@PEBD4@Z",
+    "?put@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@QEBA?AV?$ostreambuf_iterator@DU?$char_traits@D@std@@@2@V32@AEAVios_base@2@DPEBUtm@@PEBD3@Z",
+    "?put@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@QEBA?AV?$ostreambuf_iterator@DU?$char_traits@D@std@@@2@V32@AEAVios_base@2@DPEBUtm@@DD@Z",
+    // MSVCP140.dll — PPL chores and continuation context (msvcpp.rs)
+    "?_Schedule_chore@details@Concurrency@@YAHPEAU_Threadpool_chore@12@@Z",
+    "?_Release_chore@details@Concurrency@@YAXPEAU_Threadpool_chore@12@@Z",
+    "??0task_continuation_context@Concurrency@@AEAA@XZ",
     // MSVCP140.dll — ios_base / basic_ios<char> (msvcpp_ios.rs)
     "??0ios_base@std@@IEAA@XZ",
     "??1ios_base@std@@UEAA@XZ",
@@ -1325,106 +1377,6 @@ const SYMBOLS: &[&str] = &[
     "_wstat64",
     "_stat64i32",
     "_wchmod",
-];
-
-/// MSVCP140 function symbols still served by
-/// [`crate::cpp::msvcp140_scaffold_stub`].
-///
-/// Every entry here resolves, but the behaviour is a placeholder that returns
-/// `1`: it is **not** an implementation. Current status per symbol is generated
-/// by `scripts/msvcp140-coverage.py` into
-/// `analysis/reports/msvcp140-coverage.md`.
-///
-/// provenance: reimplemented placeholder — evidence:
-/// `analysis/imports/Minecraft.Windows.exe.imports.txt`.
-const MSVCP140_SCAFFOLD: &[&str] = &[
-    // `basic_ostream`/`basic_ios` members that take a `basic_streambuf`
-    // argument. Their own objects are not reconstructed yet.
-    "??0?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@_N@Z",
-    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@@Z",
-    "?init@?$basic_ios@DU?$char_traits@D@std@@@std@@IEAAXPEAV?$basic_streambuf@DU?$char_traits@D@std@@@2@_N@Z",
-    "??0?$basic_ios@DU?$char_traits@D@std@@@std@@IEAA@XZ",
-    "??0?$codecvt@_WDU_Mbstatet@@@std@@QEAA@_K@Z",
-    "??0_Locinfo@std@@QEAA@HPEBD@Z",
-    "??0_Locinfo@std@@QEAA@PEBD@Z",
-    "??0_Lockit@std@@QEAA@H@Z",
-    "??0ios_base@std@@IEAA@XZ",
-    "??0task_continuation_context@Concurrency@@AEAA@XZ",
-    "??1?$basic_ios@DU?$char_traits@D@std@@@std@@UEAA@XZ",
-    "??1?$basic_ostream@DU?$char_traits@D@std@@@std@@UEAA@XZ",
-    "??1?$codecvt@_WDU_Mbstatet@@@std@@MEAA@XZ",
-    "??1_Locinfo@std@@QEAA@XZ",
-    "??1_Lockit@std@@QEAA@XZ",
-    "??1ios_base@std@@UEAA@XZ",
-    "??4?$_Yarn@D@std@@QEAAAEAV01@PEBD@Z",
-    "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAH@Z",
-    "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAI@Z",
-    "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAM@Z",
-    "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEA_N@Z",
-    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@F@Z",
-    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@G@Z",
-    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@H@Z",
-    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@I@Z",
-    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@K@Z",
-    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@M@Z",
-    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@N@Z",
-    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@P6AAEAVios_base@1@AEAV21@@Z@Z",
-    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_J@Z",
-    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_K@Z",
-    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_N@Z",
-    "?_CallInContext@_ContextCallback@details@Concurrency@@QEBAXV?$function@$$A6AXXZ@std@@_N@Z",
-    "?_Getcoll@_Locinfo@std@@QEBA?AU_Collvec@@XZ",
-    "?_Getcvt@_Locinfo@std@@QEBA?AU_Cvtvec@@XZ",
-    "?_Getgloballocale@locale@std@@CAPEAV_Locimp@12@XZ",
-    "?_Init@locale@std@@CAPEAV_Locimp@12@_N@Z",
-    "?_Ipfx@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA_N_N@Z",
-    "?_Osfx@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAXXZ",
-    "?_Release_chore@details@Concurrency@@YAXPEAU_Threadpool_chore@12@@Z",
-    "?_Schedule_chore@details@Concurrency@@YAHPEAU_Threadpool_chore@12@@Z",
-    "?bad@ios_base@std@@QEBA_NXZ",
-    "?c_str@?$_Yarn@D@std@@QEBAPEBDXZ",
-    "?clear@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAAXH_N@Z",
-    "?eof@ios_base@std@@QEBA_NXZ",
-    "?fail@ios_base@std@@QEBA_NXZ",
-    "?fill@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAADD@Z",
-    "?flush@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@XZ",
-    "?get@?$time_get@DV?$istreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@QEBA?AV?$istreambuf_iterator@DU?$char_traits@D@std@@@2@V32@0AEAVios_base@2@AEAHPEAUtm@@PEBD4@Z",
-    "?getloc@ios_base@std@@QEBA?AVlocale@2@XZ",
-    "?good@ios_base@std@@QEBA_NXZ",
-    "?imbue@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAA?AVlocale@2@AEBV32@@Z",
-    "?put@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@D@Z",
-    "?put@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@QEBA?AV?$ostreambuf_iterator@DU?$char_traits@D@std@@@2@V32@AEAVios_base@2@DPEBUtm@@DD@Z",
-    "?put@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@QEBA?AV?$ostreambuf_iterator@DU?$char_traits@D@std@@@2@V32@AEAVios_base@2@DPEBUtm@@PEBD3@Z",
-    "?read@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@PEAD_J@Z",
-    "?readsome@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA_JPEAD_J@Z",
-    "?seekg@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@V?$fpos@U_Mbstatet@@@2@@Z",
-    "?seekg@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@_JH@Z",
-    "?setf@ios_base@std@@QEAAHH@Z",
-    "?setf@ios_base@std@@QEAAHHH@Z",
-    "?setprecision@std@@YA?AU?$_Smanip@_J@1@_J@Z",
-    "?setw@std@@YA?AU?$_Smanip@_J@1@_J@Z",
-    "?tellg@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA?AV?$fpos@U_Mbstatet@@@2@XZ",
-    "?tellp@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAA?AV?$fpos@U_Mbstatet@@@2@XZ",
-    "?widen@?$basic_ios@DU?$char_traits@D@std@@@std@@QEBADD@Z",
-    "?write@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@PEBD_J@Z",
-    "_Cnd_broadcast",
-    "_Cnd_init_in_situ",
-    "_Cnd_signal",
-    "_Cnd_wait",
-    "_Mtx_init_in_situ",
-    "_Mtx_lock",
-    "_Mtx_trylock",
-    "_Mtx_unlock",
-    "_Query_perf_counter",
-    "_Query_perf_frequency",
-    "_Strcoll",
-    "_Strxfrm",
-    "_Thrd_detach",
-    "_Thrd_hardware_concurrency",
-    "_Thrd_id",
-    "_Thrd_join",
-    "_Thrd_yield",
-    "_Xtime_get_ticks",
 ];
 
 /// Address of a real implementation, or `None`.
@@ -2069,11 +2021,142 @@ pub fn implementation_address(symbol: &str) -> Option<u64> {
         | "?_Getcat@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z" => {
             address_of!(crate::msvcpp_locale::getcat_time)
         }
-        // MSVCP140 iostream/locale entry points: served by one scaffolding
-        // stub so the static-iostream initialisation advances to the next
-        // unimplemented import.
-        symbol if MSVCP140_SCAFFOLD.contains(&symbol) => {
-            address_of!(crate::cpp::msvcp140_scaffold_stub)
+        // MSVCP140 basic_ostream/basic_istream (msvcpp_iostream.rs).
+        "??0?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@_N@Z" => {
+            address_of!(crate::msvcpp_iostream::ostream_ctor)
+        }
+        "??1?$basic_ostream@DU?$char_traits@D@std@@@std@@UEAA@XZ" => {
+            address_of!(crate::msvcpp_iostream::ostream_dtor)
+        }
+        // Data imports: the vbtable and the `std::cout` object itself.
+        "??_8?$basic_ostream@DU?$char_traits@D@std@@@std@@7B@" => {
+            crate::msvcpp_iostream::vbtable_address()
+        }
+        "?cout@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A" => {
+            crate::msvcpp_iostream::cout_address()
+        }
+        "?put@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@D@Z" => {
+            address_of!(crate::msvcpp_iostream::put)
+        }
+        "?write@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@PEBD_J@Z" => {
+            address_of!(crate::msvcpp_iostream::write)
+        }
+        "?flush@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@XZ" => {
+            address_of!(crate::msvcpp_iostream::flush)
+        }
+        "?tellp@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAA?AV?$fpos@U_Mbstatet@@@2@XZ" => {
+            address_of!(crate::msvcpp_iostream::tellp)
+        }
+        "?_Osfx@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAXXZ" => {
+            address_of!(crate::msvcpp_iostream::osfx)
+        }
+        "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@F@Z" => {
+            address_of!(crate::msvcpp_iostream::insert_short)
+        }
+        "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@G@Z" => {
+            address_of!(crate::msvcpp_iostream::insert_ushort)
+        }
+        "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@H@Z" => {
+            address_of!(crate::msvcpp_iostream::insert_int)
+        }
+        "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@I@Z" => {
+            address_of!(crate::msvcpp_iostream::insert_uint)
+        }
+        "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@K@Z" => {
+            address_of!(crate::msvcpp_iostream::insert_ulong)
+        }
+        "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@M@Z" => {
+            address_of!(crate::msvcpp_iostream::insert_float)
+        }
+        "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@N@Z" => {
+            address_of!(crate::msvcpp_iostream::insert_double)
+        }
+        "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_J@Z" => {
+            address_of!(crate::msvcpp_iostream::insert_long_long)
+        }
+        "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_K@Z" => {
+            address_of!(crate::msvcpp_iostream::insert_ulong_long)
+        }
+        "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_N@Z" => {
+            address_of!(crate::msvcpp_iostream::insert_bool)
+        }
+        "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@P6AAEAVios_base@1@AEAV21@@Z@Z" => {
+            address_of!(crate::msvcpp_iostream::insert_ios_manipulator)
+        }
+        "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@@Z" => {
+            address_of!(crate::msvcpp_iostream::insert_streambuf)
+        }
+        "?setw@std@@YA?AU?$_Smanip@_J@1@_J@Z" => {
+            address_of!(crate::msvcpp_iostream::setw)
+        }
+        "?setprecision@std@@YA?AU?$_Smanip@_J@1@_J@Z" => {
+            address_of!(crate::msvcpp_iostream::setprecision)
+        }
+        "?_Ipfx@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA_N_N@Z" => {
+            address_of!(crate::msvcpp_iostream::ipfx)
+        }
+        "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAH@Z" => {
+            address_of!(crate::msvcpp_iostream::extract_int)
+        }
+        "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAI@Z" => {
+            address_of!(crate::msvcpp_iostream::extract_uint)
+        }
+        "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAM@Z" => {
+            address_of!(crate::msvcpp_iostream::extract_float)
+        }
+        "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEA_N@Z" => {
+            address_of!(crate::msvcpp_iostream::extract_bool)
+        }
+        "?read@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@PEAD_J@Z" => {
+            address_of!(crate::msvcpp_iostream::read)
+        }
+        "?readsome@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA_JPEAD_J@Z" => {
+            address_of!(crate::msvcpp_iostream::readsome)
+        }
+        "?seekg@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@_JH@Z" => {
+            address_of!(crate::msvcpp_iostream::seekg_offset)
+        }
+        "?seekg@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@V?$fpos@U_Mbstatet@@@2@@Z" => {
+            address_of!(crate::msvcpp_iostream::seekg_position)
+        }
+        "?tellg@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA?AV?$fpos@U_Mbstatet@@@2@XZ" => {
+            address_of!(crate::msvcpp_iostream::tellg)
+        }
+        // MSVCP140 locale facets and runtime services.
+        "?c_str@?$_Yarn@D@std@@QEBAPEBDXZ" => {
+            address_of!(crate::msvcpp_locale::yarn_c_str)
+        }
+        "??4?$_Yarn@D@std@@QEAAAEAV01@PEBD@Z" => {
+            address_of!(crate::msvcpp_locale::yarn_assign)
+        }
+        "??0_Lockit@std@@QEAA@H@Z" => address_of!(crate::msvcpp::lockit_ctor),
+        "??1_Lockit@std@@QEAA@XZ" => address_of!(crate::msvcpp::lockit_dtor),
+        "??0?$codecvt@_WDU_Mbstatet@@@std@@QEAA@_K@Z" => {
+            address_of!(crate::msvcpp_locale::codecvt_ctor)
+        }
+        "??1?$codecvt@_WDU_Mbstatet@@@std@@MEAA@XZ" => {
+            address_of!(crate::msvcpp_locale::codecvt_dtor)
+        }
+        "?get@?$time_get@DV?$istreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@QEBA?AV?$istreambuf_iterator@DU?$char_traits@D@std@@@2@V32@0AEAVios_base@2@AEAHPEAUtm@@PEBD4@Z" => {
+            address_of!(crate::msvcpp_time::time_get)
+        }
+        "?put@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@QEBA?AV?$ostreambuf_iterator@DU?$char_traits@D@std@@@2@V32@AEAVios_base@2@DPEBUtm@@PEBD3@Z" => {
+            address_of!(crate::msvcpp_time::time_put_format)
+        }
+        "?put@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@QEBA?AV?$ostreambuf_iterator@DU?$char_traits@D@std@@@2@V32@AEAVios_base@2@DPEBUtm@@DD@Z" => {
+            address_of!(crate::msvcpp_time::time_put_char)
+        }
+        "?_Schedule_chore@details@Concurrency@@YAHPEAU_Threadpool_chore@12@@Z" => {
+            address_of!(crate::msvcpp::schedule_chore)
+        }
+        "?_Release_chore@details@Concurrency@@YAXPEAU_Threadpool_chore@12@@Z" => {
+            address_of!(crate::msvcpp::release_chore)
+        }
+        "??0task_continuation_context@Concurrency@@AEAA@XZ" => {
+            address_of!(crate::msvcpp::continuation_context_ctor)
+        }
+        "?_CallInContext@_ContextCallback@details@Concurrency@@QEBAXV?$function@$$A6AXXZ@std@@_N@Z" => {
+            address_of!(crate::msvcpp::call_in_context)
         }
         _ => return None,
     };
@@ -2359,13 +2442,26 @@ mod tests {
         // SAFETY: the resolver returns the address of a real `locale::id`
         // static; reading it must not fault.
         let _stamp = unsafe { (address as *const usize).read_volatile() };
-        // iostream objects still have no implementation.
-        assert!(imports
+        // `std::cout` and the `basic_ostream` vbtable are data imports: the
+        // resolver must return the address of a real, aligned object.
+        let cout = imports
             .resolve(
                 "MSVCP140.dll",
-                "?cout@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A"
+                "?cout@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A",
             )
-            .is_none());
+            .expect("std::cout");
+        assert_ne!(cout, 0);
+        assert_eq!(cout % 8, 0, "std::cout must be pointer-aligned");
+        // SAFETY: the resolver returns a live `basic_ostream`; its first word
+        // is the vbtable pointer.
+        assert_ne!(unsafe { (cout as *const usize).read_volatile() }, 0);
+        let vbtable = imports
+            .resolve(
+                "MSVCP140.dll",
+                "??_8?$basic_ostream@DU?$char_traits@D@std@@@std@@7B@",
+            )
+            .expect("basic_ostream vbtable");
+        assert_ne!(vbtable, 0);
     }
 
     #[test]
@@ -2390,13 +2486,18 @@ mod tests {
         assert!(imports
             .resolve("VCRUNTIME140.dll", "_CxxThrowException")
             .is_none());
-        // Unimplemented C++ streams must still fail explicitly.
+        // Symbols the runtime does not implement still come back as `None`, so
+        // the loader keeps its explicit-failure stub.
+        assert!(imports
+            .resolve("MSVCP140.dll", "?_Throw_bad_array_new_length@std@@YAXXZ")
+            .is_none());
+        // `_CallInContext` is served by a handler that reports and terminates.
         assert!(imports
             .resolve(
                 "MSVCP140.dll",
-                "?cout@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A"
+                "?_CallInContext@_ContextCallback@details@Concurrency@@QEBAXV?$function@$$A6AXXZ@std@@_N@Z"
             )
-            .is_none());
+            .is_some());
     }
 
     #[test]

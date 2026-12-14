@@ -9,7 +9,10 @@ use std::time::{Duration, Instant};
 const HANDLE_TAG: usize = 0x4E45_5448_0000_0000usize;
 const HANDLE_MASK: usize = 0xFFFF_FFFF_0000_0000usize;
 static NEXT_HANDLE: AtomicU64 = AtomicU64::new(1);
-struct ThreadState { done: Mutex<bool>, finished: Condvar }
+struct ThreadState {
+    done: Mutex<bool>,
+    finished: Condvar,
+}
 static THREADS: Mutex<Option<HashMap<usize, Arc<ThreadState>>>> = Mutex::new(None);
 
 fn registry() -> std::sync::MutexGuard<'static, Option<HashMap<usize, Arc<ThreadState>>>> {
@@ -26,20 +29,33 @@ pub fn is_thread_handle(handle: usize) -> bool {
 /// unsigned (__stdcall *start)(void *), void *arg, unsigned initflag, unsigned *thread_id).
 /// CREATE_SUSPENDED is rejected until ResumeThread exists.
 pub extern "win64" fn beginthreadex(
-    _security: usize, stack_size: u32, start: usize, argument: usize,
-    init_flags: u32, thread_id_out: *mut u32,
+    _security: usize,
+    stack_size: u32,
+    start: usize,
+    argument: usize,
+    init_flags: u32,
+    thread_id_out: *mut u32,
 ) -> usize {
     const CREATE_SUSPENDED: u32 = 4;
-    if start == 0 || init_flags != 0 { return 0; }
+    if start == 0 || init_flags != 0 {
+        return 0;
+    }
     let id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed) as usize;
-    if id == 0 || id > u32::MAX as usize { return 0; }
+    if id == 0 || id > u32::MAX as usize {
+        return 0;
+    }
     let handle = HANDLE_TAG | id;
-    let thread_state = Arc::new(ThreadState { done: Mutex::new(false), finished: Condvar::new() });
+    let thread_state = Arc::new(ThreadState {
+        done: Mutex::new(false),
+        finished: Condvar::new(),
+    });
     let state_for_thread = Arc::clone(&thread_state);
     let (started_tx, started_rx) = std::sync::mpsc::sync_channel::<u32>(1);
     let callback: extern "win64" fn(*mut c_void) -> u32 = unsafe { std::mem::transmute(start) };
     let mut builder = std::thread::Builder::new().name(format!("ucrt-{id}"));
-    if stack_size != 0 { builder = builder.stack_size(stack_size as usize); }
+    if stack_size != 0 {
+        builder = builder.stack_size(stack_size as usize);
+    }
     let spawn = builder.spawn(move || {
         let tid = crate::thread_id();
         let _ = started_tx.send(tid);
@@ -48,15 +64,28 @@ pub extern "win64" fn beginthreadex(
         } else {
             let _exit_code = callback(argument as *mut c_void);
         }
-        let mut done = state_for_thread.done.lock().unwrap_or_else(|p| p.into_inner());
+        let mut done = state_for_thread
+            .done
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
         *done = true;
         state_for_thread.finished.notify_all();
     });
-    if spawn.is_err() { return 0; }
+    if spawn.is_err() {
+        return 0;
+    }
     let tid = started_rx.recv().unwrap_or(0);
-    if tid == 0 { return 0; }
-    if !thread_id_out.is_null() { unsafe { *thread_id_out = tid; } }
-    registry().get_or_insert_with(HashMap::new).insert(handle, thread_state);
+    if tid == 0 {
+        return 0;
+    }
+    if !thread_id_out.is_null() {
+        unsafe {
+            *thread_id_out = tid;
+        }
+    }
+    registry()
+        .get_or_insert_with(HashMap::new)
+        .insert(handle, thread_state);
     handle
 }
 
@@ -66,20 +95,33 @@ pub fn wait(handle: usize, milliseconds: u32) -> u32 {
     const WAIT_TIMEOUT: u32 = 258;
     const WAIT_FAILED: u32 = 0xFFFF_FFFF;
     const INFINITE: u32 = 0xFFFF_FFFF;
-    let Some(state) = state(handle) else { return WAIT_FAILED };
+    let Some(state) = state(handle) else {
+        return WAIT_FAILED;
+    };
     let mut done = state.done.lock().unwrap_or_else(|p| p.into_inner());
-    if *done { return WAIT_OBJECT_0; }
+    if *done {
+        return WAIT_OBJECT_0;
+    }
     if milliseconds == INFINITE {
-        while !*done { done = state.finished.wait(done).unwrap_or_else(|p| p.into_inner()); }
+        while !*done {
+            done = state.finished.wait(done).unwrap_or_else(|p| p.into_inner());
+        }
         return WAIT_OBJECT_0;
     }
     let deadline = Instant::now() + Duration::from_millis(u64::from(milliseconds));
     while !*done {
         let now = Instant::now();
-        if now >= deadline { return WAIT_TIMEOUT; }
-        let (guard, timeout) = state.finished.wait_timeout(done, deadline - now).unwrap_or_else(|p| p.into_inner());
+        if now >= deadline {
+            return WAIT_TIMEOUT;
+        }
+        let (guard, timeout) = state
+            .finished
+            .wait_timeout(done, deadline - now)
+            .unwrap_or_else(|p| p.into_inner());
         done = guard;
-        if timeout.timed_out() && !*done { return WAIT_TIMEOUT; }
+        if timeout.timed_out() && !*done {
+            return WAIT_TIMEOUT;
+        }
     }
     WAIT_OBJECT_0
 }
@@ -96,7 +138,10 @@ mod tests {
     #[test]
     fn rejects_null_entry_and_suspended_threads() {
         assert_eq!(beginthreadex(0, 0, 0, 0, 0, std::ptr::null_mut()), 0);
-        assert_eq!(beginthreadex(0, 0, entry as usize, 0, 4, std::ptr::null_mut()), 0);
+        assert_eq!(
+            beginthreadex(0, 0, entry as usize, 0, 4, std::ptr::null_mut()),
+            0
+        );
     }
     #[test]
     fn thread_handle_waits_for_completion() {

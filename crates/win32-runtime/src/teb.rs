@@ -26,9 +26,9 @@
 //! disassembly of `__scrt_acquire_startup_lock` at `0x14e935ce4`
 //! (`analysis/reports/entry-execution.md`).
 
+use std::cell::Cell;
 use std::ffi::c_void;
 use std::io;
-use std::cell::Cell;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const SYS_ARCH_PRCTL: i64 = 158;
@@ -188,12 +188,16 @@ pub fn install(image_base: u64) -> io::Result<u64> {
 }
 
 /// Installed TEB address, or 0.
-pub fn teb_address() -> u64 { TEB_ADDRESS.with(Cell::get) }
+pub fn teb_address() -> u64 {
+    TEB_ADDRESS.with(Cell::get)
+}
 
 /// Install a per-thread TEB while reusing the process PEB.
 pub fn install_thread() -> io::Result<u64> {
     let peb_address = PEB_ADDRESS.load(Ordering::Acquire);
-    if peb_address == 0 { return Err(io::Error::other("process PEB has not been installed")); }
+    if peb_address == 0 {
+        return Err(io::Error::other("process PEB has not been installed"));
+    }
     let (stack_limit, stack_base) = current_stack_bounds()?;
     let mut teb = Teb::new();
     let teb_address = teb.as_mut() as *mut Teb as u64;

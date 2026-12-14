@@ -85,8 +85,8 @@ implementação ainda não existe).
   import sem implementação o stub imprime o símbolo e aborta.
 - `stubs`: 537 imports usam stub x86-64 de falha explícita, com log
   `UNIMPLEMENTED import <lib>!<sym>` e `SIGABRT` na primeira chamada.
-- Outros 67 imports de `MSVCP140` chegam a um scaffold genérico: o símbolo
-  resolve, mas o comportamento não é compatível com a ABI real da STL.
+- O scaffold genérico do `MSVCP140` foi removido: todo import dessa DLL tem
+  handler próprio (implementado ou com desvio documentado).
 - Teste de abort em processo filho.
 - Testes: imagem sintética (relocação, IAT, proteções, `call_entry`), stubs
   (patch + abort) e, com `--ignored`, o EXE real (1012 imports, base
@@ -94,9 +94,9 @@ implementação ainda não existe).
 
 **Estado da camada de imports**
 
-- No manifesto de 1012 imports: **475 têm implementação direta**, **67
-  imports de `MSVCP140` usam scaffold genérico** e **537 permanecem em stub
-  de falha explícita** (medido com `netherite-run --enter --release`).
+- No manifesto de 1012 imports: **475 têm implementação direta** (os 174 do
+  `MSVCP140` incluídos) e **537 permanecem em stub de falha explícita**
+  (medido com `netherite-run --enter --release`).
 - UCRT (`api-ms-win-crt-*`): **199/199** imports com handlers; `_beginthreadex`
   cria threads nativas com TEB/GS individual e handle aguardável. Os 18 imports de `MallocRedirect.dll` estão implementados.
 - `MSVCP140` (174 imports, ver `analysis/reports/msvcp140-coverage.md`): **79
@@ -292,9 +292,10 @@ O `MSVCP140.dll`/`VCRUNTIME140.dll` **não são distribuídos** com o jogo (faze
 parte do VCLibs do sistema), então não podem ser executados nativamente pelo
 loader: precisam ser reconstruídos. Estado atual:
 
-- **Símbolos**: dos 174 imports de `MSVCP140`, 98 têm handler específico, 28
-  têm handler com desvio documentado, 46 caem no scaffold genérico e 2 não têm
-  handler. Fonte: `analysis/reports/msvcp140-coverage.md`.
+- **Símbolos**: dos 174 imports de `MSVCP140`, 121 estão implementados e 53
+  têm handler com desvio documentado; nenhum import fica sem handler. Fonte:
+  `analysis/reports/msvcp140-coverage.md` (gerado por
+  `scripts/msvcp140-coverage.py`).
 - **Semântica mínima**: `_Mtx_*`, `_Cnd_*`, `_Thrd_*`, `_Query_perf_*`,
   `_Strcoll/_Strxfrm`, o núcleo de `locale` (`_Init`/`_Getgloballocale`),
   as fábricas `_Getcat` (facet placeholder com vtable genérica), `_Locinfo`,
@@ -314,11 +315,43 @@ loader: precisam ser reconstruídos. Estado atual:
   streams padrão) não está implementado, em vez de fingir sucesso.
 - **VCRUNTIME**: 9 imports de memória/string usam handlers compartilhados; 16
   imports, incluindo exceções e unwind, continuam sem implementação.
-- **Não implementado**: comportamento real de `ctype`/`collate`/`numpunct`,
-  formatação de iostream, exceções SEH/C++, e o carregamento de DLLs de app
-  (`GetProcAddress` ainda devolve `null`). O crash atual
-  (`Minecraft.Windows.exe+0xeec5b4b`, `fault=0x1`) é exatamente um objeto de
-  facet cuja vtable não foi inicializada.
+- **`basic_ostream`/`basic_istream` e `std::cout`** (`msvcpp_iostream.rs`):
+  o layout foi medido no executável original
+  (`analysis/reports/exe-ostream-refs.txt`, gerado por
+  `scripts/exe-ostream-refs.py`): vbptr em `+0x00`, vfptr em `+0x08`, vbtable
+  com `{0, 0x10}` e `basic_ios` em `+0x10` (`sizeof(basic_ostream) == 0x70`).
+  Todos os membros alcançam `basic_ios` pelo vbtable, como o jogo faz.
+  Implementados: construtor/destrutor, `put`, `write`, `flush`, `tellp`,
+  `_Osfx`, `operator<<` para `short`/`unsigned short`/`int`/`unsigned`/
+  `unsigned long`/`long long`/`unsigned long long`/`bool`/`float`/`double`/
+  `basic_streambuf*`/manipulador e `setw`/`setprecision`; no lado de entrada,
+  `_Ipfx`, `operator>>` para `int`/`unsigned`/`float`/`bool`, `read`,
+  `readsome`, `seekg` (duas sobrecargas) e `tellg`.
+  Desvios: a formatação/leitura usa o locale C (sem separador de milhares,
+  `"true"`/`"false"` fixos, arredondamento do Rust em vez do CRT) e o
+  `operator>>` não reporta overflow por `errno`.
+- **`std::cout`**: objeto real de 0x70 bytes, com vbtable e `basic_ios`
+  inicializado, escrevendo no descritor 1 por um `basic_streambuf` próprio.
+  A ordem dos slots do `basic_streambuf` segue a declaração de
+  `stl/inc/streambuf`; não é o `filebuf` da Microsoft, então `std::cout` não
+  compartilha buffer com o `stdout` C. `std::cin`/`std::cerr` não existem porque
+  o alvo não os importa.
+- **`_Yarn<char>`/`_Lockit`**: `c_str` devolve o texto próprio ou o `_Nul`
+  embutido, `operator=` duplica e libera o buffer; `_Lockit` usa um lock
+  reentrante de processo (mais grosso que as seções críticas por categoria do
+  MSVC, mas corretamente exclusivo).
+- **Facets**: `codecvt` só tem contagem de referências e `_Cvtvec` zerado; as
+  facets de tempo e de conversão são placeholders cuja vtable completa aponta
+  para um handler que reporta e encerra. `time_get::get` e `time_put::put` são
+  reais, mas só com dados do locale C (sem números de semana e sem prefixos de
+  nome).
+- **PPL**: `_Schedule_chore` recusa o trabalho com
+  `ERROR_CALL_NOT_IMPLEMENTED` (não há thread pool); `_Release_chore` é no-op;
+  `_CallInContext` reporta e encerra porque não há contexto de execução nem
+  invocador de `std::function`.
+- **Não implementado**: `ctype`/`collate`/`numpunct` dependentes de locale do
+  Windows, exceções SEH/C++ e o carregamento de DLLs de app
+  (`GetProcAddress` ainda devolve `null`).
 
 - **Windows App Runtime** (`Microsoft.WindowsAppRuntime.Bootstrap.dll`): o
   framework é um serviço de plataforma Microsoft sem equivalente Linux e não é
