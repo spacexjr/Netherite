@@ -1144,6 +1144,7 @@ const SYMBOLS: &[&str] = &[
     "strftime",
     "_wutime64",
     // crt-runtime
+    "_beginthreadex",
     "_errno",
     "_set_errno",
     "_initialize_onexit_table",

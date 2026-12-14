@@ -357,7 +357,7 @@ contra os handlers do `win32-runtime` na branch `win32/crt-implementation`:
 | **Total** | **1012** |
 
 No subconjunto CRT:
-- `api-ms-win-crt-*`: **198/199** implementados; falta `_beginthreadex`.
+- `api-ms-win-crt-*`: **199/199** imports com handlers, incluindo `_beginthreadex`.
 - `MallocRedirect.dll`: **18/18** implementados.
 - `MSVCP140.dll`: 24 handlers mínimos, 141 scaffolds e 9 imports sem handler.
 - `VCRUNTIME140*.dll`: 9 handlers compartilhados de memória/string e 16 imports
@@ -368,3 +368,14 @@ com a UCRT (locale, todos os especificadores, scansets e casos-limite ainda
 precisam de validação). Esta contagem é uma auditoria estática do manifesto e
 do resolver, não uma medição de boot; os números históricos acima permanecem
 como registros das execuções anteriores.
+
+
+### `_beginthreadex` (CRT C)
+
+O último import UCRT pendente foi ligado a uma implementação nativa em
+`crt_threads.rs`. A criação usa `std::thread::Builder`, instala um TEB próprio
+com GS base por thread e compartilha o PEB do processo. O retorno é um handle
+interno reconhecido por `WaitForSingleObject`; o thread ID é escrito no
+parâmetro de saída quando fornecido. `CREATE_SUSPENDED` é rejeitado
+explicitamente até existir suporte a `ResumeThread`. O callback só é chamado
+depois da instalação bem-sucedida do TEB.

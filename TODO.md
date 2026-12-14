@@ -194,7 +194,7 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 - [x] `crates/pe-loader::exec` — mapeamento real: `mmap` na base preferida (ou fallback alinhado a 64 KiB), relocações para a base real, patch de IAT e `mprotect` por seção — evidência em testes unitários + teste `--ignored` no EXE real
 - [x] `netherite-run` — mapeia `Minecraft.Windows.exe`, imprime base/entry/proteções e **para no entry point**; patcha os 1012 imports com stubs de falha explícita (`--no-stubs` desliga)
 - [x] `pe-loader::stubs` — stub x86-64 por import: log `UNIMPLEMENTED import <lib>!<sym>` + `SIGABRT`; teste em processo filho valida a mensagem e o sinal
-- [x] Camada de imports Win32/api-set/CRT com 322 imports ligados a implementações diretas em `win32-runtime` (TEB/PEB, TLS, tempo, processo, ambiente, FLS, initialize, argv, env, I SListHead, stringas)
+- [x] Camada de imports Win32/api-set/CRT com 323 imports ligados a implementações diretas em `win32-runtime` (TEB/PEB, TLS, tempo, processo, ambiente, FLS, initialize, argv, env, I SListHead, stringas)
 - [ ] Loader de DLLs (`LoadLibraryA`) mapeando as 88 DLLs do alvo, relocações e resolução de imports em ordem
 - [ ] `crates/graphics`: mapear D3D11/DXGI usados → Vulkan; shaders, buffers, texturas, sincronização
 - [ ] `crates/audio`: FMOD → PipeWire (fallback PulseAudio/ALSA)
@@ -244,7 +244,7 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 | `crates/pe-loader` — image builder em memória + `exec::MappedImage` (mmap/relocação/IAT/proteções) | ✅ Concluído (9 testes, 3 ignored) |
 | `netherite-run` — mapeia o PE e para no entry point, relata imports | ✅ Concluído (1012 stubs; `--enter`) |
 | `pe-loader::stubs` — falha explícita por import (log + abort) | ✅ Concluído (teste de abort em filho) |
-| `win32-runtime` — TEB/PEB + `gs` base + TLS estática + 322 imports diretos | ✅ 110 testes passando |
+| `win32-runtime` — TEB/PEB + `gs` base + TLS estática + 323 imports diretos | ✅ 110 testes passando |
 | Entry point + TLS callbacks executam até `LoadLibraryA` | ✅ Concluído (`analysis/reports/entry-execution.md`) |
 | `crates/gdk-runtime` — IIDs + `QueryApiImpl` com ABI recuperada + `SLOT_ABI`/`KNOWN_METHODS`/`CANDIDATE_METHODS` do API set XUser | ✅ Concluído (12 testes; nenhuma vtable) |
 | `crates/netherite` — CLI completa | ⚠️ comandos de auth ampliados; sem validação de build nesta execução |

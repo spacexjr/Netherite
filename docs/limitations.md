@@ -97,8 +97,8 @@ implementação ainda não existe).
 - No manifesto de 1012 imports: **322 têm implementação direta**, **141
   imports de `MSVCP140` usam scaffold genérico** e **549 permanecem em stub
   de falha explícita**.
-- UCRT (`api-ms-win-crt-*`): **198/199** imports implementados; falta
-  `_beginthreadex`. Os 18 imports de `MallocRedirect.dll` estão implementados.
+- UCRT (`api-ms-win-crt-*`): **199/199** imports com handlers; `_beginthreadex`
+  cria threads nativas com TEB/GS individual e handle aguardável. Os 18 imports de `MallocRedirect.dll` estão implementados.
 - `MSVCP140`: 24 imports têm handlers mínimos, 141 usam scaffold e 9 não
   têm handler. `VCRUNTIME140*`: 9 handlers compartilhados de memória/string
   e 16 imports sem implementação.
@@ -189,8 +189,9 @@ implementação ainda não existe).
 
 **Não existe**
 
-- **`_beginthreadex`**: criar threads do CRT exige um TEB `gs` por thread
-  (hoje só a thread principal tem TEB instalado); permanece stub explícito.
+- **`_beginthreadex`**: implementado com thread nativa, TEB/GS individual,
+  retorno de thread ID e integração com `WaitForSingleObject`. `CREATE_SUSPENDED`
+  ainda retorna falha porque `ResumeThread` não faz parte do runtime.
 - A família `__stdio_common_*` tem implementação inicial e testes, mas ainda
   não cobre integralmente formatação, locale e scansets da UCRT.
 - `LoadLibrary`/`GetProcAddress` de DLLs aplicativas.
