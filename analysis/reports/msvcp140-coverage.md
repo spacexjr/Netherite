@@ -9,9 +9,9 @@ Total imports: **174**
 
 | Status | Imports |
 |---|---:|
-| Implemented | 51 |
+| Implemented | 79 |
 | Partial | 26 |
-| Stub (generic scaffold, not an implementation) | 95 |
+| Stub (generic scaffold, not an implementation) | 67 |
 | Missing (explicit-failure stub) | 2 |
 
 ## Per import
@@ -20,7 +20,7 @@ Total imports: **174**
 |---|---|---|
 | `??0?$basic_ios@DU?$char_traits@D@std@@@std@@IEAA@XZ` | Stub | generic scaffold returns 1 |
 | `??0?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@_N@Z` | Stub | generic scaffold returns 1 |
-| `??0?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAA@XZ` | Stub | generic scaffold returns 1 |
+| `??0?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAA@XZ` | Implemented |  |
 | `??0?$codecvt@_WDU_Mbstatet@@@std@@QEAA@_K@Z` | Stub | generic scaffold returns 1 |
 | `??0_Locinfo@std@@QEAA@HPEBD@Z` | Stub | generic scaffold returns 1 |
 | `??0_Locinfo@std@@QEAA@PEBD@Z` | Stub | generic scaffold returns 1 |
@@ -30,7 +30,7 @@ Total imports: **174**
 | `??0task_continuation_context@Concurrency@@AEAA@XZ` | Stub | generic scaffold returns 1 |
 | `??1?$basic_ios@DU?$char_traits@D@std@@@std@@UEAA@XZ` | Stub | generic scaffold returns 1 |
 | `??1?$basic_ostream@DU?$char_traits@D@std@@@std@@UEAA@XZ` | Stub | generic scaffold returns 1 |
-| `??1?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAA@XZ` | Stub | generic scaffold returns 1 |
+| `??1?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAA@XZ` | Implemented |  |
 | `??1?$codecvt@_WDU_Mbstatet@@@std@@MEAA@XZ` | Stub | generic scaffold returns 1 |
 | `??1_Locinfo@std@@QEAA@XZ` | Stub | generic scaffold returns 1 |
 | `??1_Lockit@std@@QEAA@XZ` | Stub | generic scaffold returns 1 |
@@ -75,7 +75,7 @@ Total imports: **174**
 | `?_Ipfx@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA_N_N@Z` | Stub | generic scaffold returns 1 |
 | `?_IsCurrentOriginSTA@_ContextCallback@details@Concurrency@@CA_NXZ` | Implemented |  |
 | `?_Locimp_Addfac@_Locimp@locale@std@@CAXPEAV123@PEAVfacet@23@_K@Z` | Implemented |  |
-| `?_Lock@?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAAXXZ` | Stub | generic scaffold returns 1 |
+| `?_Lock@?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAAXXZ` | Implemented |  |
 | `?_LogCancelTask@_TaskEventLogger@details@Concurrency@@QEAAXXZ` | Partial | no ETW provider |
 | `?_LogScheduleTask@_TaskEventLogger@details@Concurrency@@QEAAX_N@Z` | Partial | no ETW provider |
 | `?_LogTaskCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ` | Partial | no ETW provider |
@@ -92,7 +92,7 @@ Total imports: **174**
 | `?_Schedule_chore@details@Concurrency@@YAHPEAU_Threadpool_chore@12@@Z` | Stub | generic scaffold returns 1 |
 | `?_Syserror_map@std@@YAPEBDH@Z` | Implemented |  |
 | `?_Throw_Cpp_error@std@@YAXH@Z` | Partial | reports and terminates; no C++ unwind |
-| `?_Unlock@?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAAXXZ` | Stub | generic scaffold returns 1 |
+| `?_Unlock@?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAAXXZ` | Implemented |  |
 | `?_Winerror_map@std@@YAHH@Z` | Implemented |  |
 | `?_Xbad_alloc@std@@YAXXZ` | Partial | reports and terminates; no C++ unwind |
 | `?_Xbad_function_call@std@@YAXXZ` | Partial | reports and terminates; no C++ unwind |
@@ -114,17 +114,17 @@ Total imports: **174**
 | `?classic@locale@std@@SAAEBV12@XZ` | Implemented |  |
 | `?clear@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAAXH_N@Z` | Stub | generic scaffold returns 1 |
 | `?cout@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A` | Missing | explicit-failure stub |
-| `?eback@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ` | Stub | generic scaffold returns 1 |
-| `?egptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ` | Stub | generic scaffold returns 1 |
+| `?eback@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ` | Implemented |  |
+| `?egptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ` | Implemented |  |
 | `?eof@ios_base@std@@QEBA_NXZ` | Stub | generic scaffold returns 1 |
-| `?epptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ` | Stub | generic scaffold returns 1 |
+| `?epptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ` | Implemented |  |
 | `?fail@ios_base@std@@QEBA_NXZ` | Stub | generic scaffold returns 1 |
 | `?fill@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAADD@Z` | Stub | generic scaffold returns 1 |
 | `?flush@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@XZ` | Stub | generic scaffold returns 1 |
 | `?get@?$time_get@DV?$istreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@QEBA?AV?$istreambuf_iterator@DU?$char_traits@D@std@@@2@V32@0AEAVios_base@2@AEAHPEAUtm@@PEBD4@Z` | Stub | generic scaffold returns 1 |
 | `?getloc@ios_base@std@@QEBA?AVlocale@2@XZ` | Stub | generic scaffold returns 1 |
 | `?good@ios_base@std@@QEBA_NXZ` | Stub | generic scaffold returns 1 |
-| `?gptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ` | Stub | generic scaffold returns 1 |
+| `?gptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ` | Implemented |  |
 | `?id@?$codecvt@_WDU_Mbstatet@@@std@@2V0locale@2@A` | Implemented |  |
 | `?id@?$collate@D@std@@2V0locale@2@A` | Implemented |  |
 | `?id@?$ctype@D@std@@2V0locale@2@A` | Implemented |  |
@@ -132,43 +132,43 @@ Total imports: **174**
 | `?id@?$time_get@DV?$istreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@2V0locale@2@A` | Implemented |  |
 | `?id@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@2V0locale@2@A` | Implemented |  |
 | `?imbue@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAA?AVlocale@2@AEBV32@@Z` | Stub | generic scaffold returns 1 |
-| `?imbue@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAXAEBVlocale@2@@Z` | Stub | generic scaffold returns 1 |
+| `?imbue@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAXAEBVlocale@2@@Z` | Implemented |  |
 | `?init@?$basic_ios@DU?$char_traits@D@std@@@std@@IEAAXPEAV?$basic_streambuf@DU?$char_traits@D@std@@@2@_N@Z` | Stub | generic scaffold returns 1 |
-| `?overflow@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAHH@Z` | Stub | generic scaffold returns 1 |
-| `?pbackfail@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAHH@Z` | Stub | generic scaffold returns 1 |
-| `?pbase@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ` | Stub | generic scaffold returns 1 |
-| `?pptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ` | Stub | generic scaffold returns 1 |
+| `?overflow@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAHH@Z` | Implemented |  |
+| `?pbackfail@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAHH@Z` | Implemented |  |
+| `?pbase@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ` | Implemented |  |
+| `?pptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ` | Implemented |  |
 | `?put@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@D@Z` | Stub | generic scaffold returns 1 |
 | `?put@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@QEBA?AV?$ostreambuf_iterator@DU?$char_traits@D@std@@@2@V32@AEAVios_base@2@DPEBUtm@@DD@Z` | Stub | generic scaffold returns 1 |
 | `?put@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@QEBA?AV?$ostreambuf_iterator@DU?$char_traits@D@std@@@2@V32@AEAVios_base@2@DPEBUtm@@PEBD3@Z` | Stub | generic scaffold returns 1 |
 | `?read@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@PEAD_J@Z` | Stub | generic scaffold returns 1 |
 | `?readsome@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA_JPEAD_J@Z` | Stub | generic scaffold returns 1 |
-| `?sbumpc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHXZ` | Stub | generic scaffold returns 1 |
+| `?sbumpc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHXZ` | Implemented |  |
 | `?seekg@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@V?$fpos@U_Mbstatet@@@2@@Z` | Stub | generic scaffold returns 1 |
 | `?seekg@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@_JH@Z` | Stub | generic scaffold returns 1 |
-| `?seekoff@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA?AV?$fpos@U_Mbstatet@@@2@_JHH@Z` | Stub | generic scaffold returns 1 |
-| `?seekpos@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA?AV?$fpos@U_Mbstatet@@@2@V32@H@Z` | Stub | generic scaffold returns 1 |
-| `?setbuf@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAPEAV12@PEAD_J@Z` | Stub | generic scaffold returns 1 |
+| `?seekoff@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA?AV?$fpos@U_Mbstatet@@@2@_JHH@Z` | Implemented |  |
+| `?seekpos@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA?AV?$fpos@U_Mbstatet@@@2@V32@H@Z` | Implemented |  |
+| `?setbuf@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAPEAV12@PEAD_J@Z` | Implemented |  |
 | `?setf@ios_base@std@@QEAAHH@Z` | Stub | generic scaffold returns 1 |
 | `?setf@ios_base@std@@QEAAHHH@Z` | Stub | generic scaffold returns 1 |
-| `?setg@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXPEAD00@Z` | Stub | generic scaffold returns 1 |
-| `?setp@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXPEAD0@Z` | Stub | generic scaffold returns 1 |
+| `?setg@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXPEAD00@Z` | Implemented |  |
+| `?setp@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXPEAD0@Z` | Implemented |  |
 | `?setprecision@std@@YA?AU?$_Smanip@_J@1@_J@Z` | Stub | generic scaffold returns 1 |
 | `?setw@std@@YA?AU?$_Smanip@_J@1@_J@Z` | Stub | generic scaffold returns 1 |
-| `?sgetc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHXZ` | Stub | generic scaffold returns 1 |
-| `?showmanyc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JXZ` | Stub | generic scaffold returns 1 |
-| `?snextc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHXZ` | Stub | generic scaffold returns 1 |
-| `?sputc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHD@Z` | Stub | generic scaffold returns 1 |
-| `?sync@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAHXZ` | Stub | generic scaffold returns 1 |
+| `?sgetc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHXZ` | Implemented |  |
+| `?showmanyc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JXZ` | Implemented |  |
+| `?snextc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHXZ` | Implemented |  |
+| `?sputc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHD@Z` | Implemented |  |
+| `?sync@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAHXZ` | Implemented |  |
 | `?tellg@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA?AV?$fpos@U_Mbstatet@@@2@XZ` | Stub | generic scaffold returns 1 |
 | `?tellp@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAA?AV?$fpos@U_Mbstatet@@@2@XZ` | Stub | generic scaffold returns 1 |
-| `?uflow@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAHXZ` | Stub | generic scaffold returns 1 |
+| `?uflow@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAHXZ` | Implemented |  |
 | `?uncaught_exceptions@std@@YAHXZ` | Implemented |  |
-| `?underflow@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAHXZ` | Stub | generic scaffold returns 1 |
+| `?underflow@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAHXZ` | Implemented |  |
 | `?widen@?$basic_ios@DU?$char_traits@D@std@@@std@@QEBADD@Z` | Stub | generic scaffold returns 1 |
 | `?write@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@PEBD_J@Z` | Stub | generic scaffold returns 1 |
-| `?xsgetn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JPEAD_J@Z` | Stub | generic scaffold returns 1 |
-| `?xsputn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JPEBD_J@Z` | Stub | generic scaffold returns 1 |
+| `?xsgetn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JPEAD_J@Z` | Implemented |  |
+| `?xsputn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JPEBD_J@Z` | Implemented |  |
 | `_Cnd_broadcast` | Implemented |  |
 | `_Cnd_do_broadcast_at_thread_exit` | Implemented |  |
 | `_Cnd_init_in_situ` | Implemented |  |

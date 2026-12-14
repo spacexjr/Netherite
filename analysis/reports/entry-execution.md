@@ -448,3 +448,37 @@ objeto com o decompilador (Ghidra, `+0x2424566`), não adicionar mais handlers.
 Ver `analysis/reports/msvcp140-coverage.md` (gerado por
 `scripts/msvcp140-coverage.py`): 51 implementados, 26 parciais, 95 no scaffold
 genérico e 2 sem handler (`?cout`, `??_8?$basic_ostream…7B@`).
+
+---
+
+## Atualização 2026-12-14 — `basic_streambuf<char>` (27 imports)
+
+O corpo base do `std::basic_streambuf<char, char_traits<char>>` foi
+reconstruído em `msvcpp_streambuf.rs`, com o layout de `stl/inc/streambuf`:
+
+| Offset | Campo |
+|---|---|
+| `+0x08` | `_Gfirst`, `+0x10` `_Pfirst` |
+| `+0x18` | `_IGfirst`, `+0x20` `_IPfirst` |
+| `+0x28` | `_Gnext`, `+0x30` `_Pnext` |
+| `+0x38` | `_IGnext`, `+0x40` `_IPnext` |
+| `+0x48` | `_Gcount`, `+0x4C` `_Pcount` |
+| `+0x50` | `_IGcount`, `+0x58` `_IPcount` |
+| `+0x60` | `_Plocale` (tamanho total `0x68`) |
+
+Implementado: construtor (`_Plocale` + `_Init`), destrutor, `_Lock`/`_Unlock`,
+`eback`/`gptr`/`egptr`/`pbase`/`pptr`/`epptr`, `setg`, `setp`, `sbumpc`,
+`sgetc`, `snextc`, `sputc`, `xsgetn`, `xsputn`, `uflow`, `underflow`,
+`overflow`, `pbackfail`, `showmanyc`, `sync`, `setbuf`, `imbue`, `seekoff` e
+`seekpos` (ambos devolvem `pos_type(-1)`; escrevem 20 bytes, o menor tamanho
+possível de `fpos<mbstate_t>` no ABI MSVC). O construtor não escreve vtable: a
+classe derivada do jogo grava a dela.
+
+Medição: `trap stubs: 537 (implemented: 475)` continua igual porque esses 27
+símbolos já resolviam pelo scaffold — a mudança é de semântica, não de
+contagem de slots. A contagem do scaffold genérico caiu de 95 para 67.
+
+O boot segue parando em `image+0x2424566` (`fault=0x0`), antes de chegar em
+qualquer operação de stream. Os testes do módulo cobrem layout/offsets,
+`_Init`, as áreas de leitura e escrita, `sbumpc`/`sgetc`/`snextc`/`sputc`,
+`xsgetn`/`xsputn` com EOF e buffer cheio, os virtuais base e `seek*`.
