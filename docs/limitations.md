@@ -292,13 +292,26 @@ O `MSVCP140.dll`/`VCRUNTIME140.dll` **não são distribuídos** com o jogo (faze
 parte do VCLibs do sistema), então não podem ser executados nativamente pelo
 loader: precisam ser reconstruídos. Estado atual:
 
-- **Símbolos**: 165 nomes da lista de scaffold são reconhecidos; 24 têm
-  handlers mínimos específicos e os 141 restantes caem no scaffold genérico.
-  Outros 9 imports de `MSVCP140` permanecem sem handler.
+- **Símbolos**: dos 174 imports de `MSVCP140`, 98 têm handler específico, 28
+  têm handler com desvio documentado, 46 caem no scaffold genérico e 2 não têm
+  handler. Fonte: `analysis/reports/msvcp140-coverage.md`.
 - **Semântica mínima**: `_Mtx_*`, `_Cnd_*`, `_Thrd_*`, `_Query_perf_*`,
-  `_Strcoll/_Strxfrm`, o núcleo de `locale` (`_Init`/`_Getgloballocale`)
-  e as fábricas `_Getcat` (facet placeholder com vtable genérica). Isso não
-  equivale a uma implementação completa da STL.
+  `_Strcoll/_Strxfrm`, o núcleo de `locale` (`_Init`/`_Getgloballocale`),
+  as fábricas `_Getcat` (facet placeholder com vtable genérica), `_Locinfo`,
+  `ios_base` e `basic_ios<char>` (`msvcpp_ios.rs`). Isso não equivale a uma
+  implementação completa da STL.
+- **`_Locinfo`** (`msvcpp_locale.rs`): o construtor guarda o nome e mantém o
+  lock de locale (reentrante, liberado no destrutor). Não há tabelas de locale
+  do Windows: `_Getcoll` devolve `_Page = 0` e nome nulo, e `_Getcvt` devolve
+  `_Page = 0`, `MB_CUR_MAX = 1` e sem lead bytes, ou seja, os dados do locale
+  "C". O locale de processo não é alterado.
+- **`ios_base`/`basic_ios<char>`** (`msvcpp_ios.rs`): estado, flags, precisão,
+  largura e locale são reais; `clear` força `badbit` sem streambuf e segue a
+  máscara `_Statmask`. Desvios: exceções de `clear` não podem ser lançadas
+  (sem unwind C++: reporta e termina), `_Callfns` nunca roda porque
+  `register_callback` não é importado, `widen` é a identidade
+  (`ctype<char>`), e `init(..., true)` avisa que `_Addstd` (registro dos
+  streams padrão) não está implementado, em vez de fingir sucesso.
 - **VCRUNTIME**: 9 imports de memória/string usam handlers compartilhados; 16
   imports, incluindo exceções e unwind, continuam sem implementação.
 - **Não implementado**: comportamento real de `ctype`/`collate`/`numpunct`,

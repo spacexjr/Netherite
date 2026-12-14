@@ -45,6 +45,7 @@ pub mod heap;
 pub mod library;
 pub mod memory;
 pub mod msvcpp;
+pub mod msvcpp_ios;
 pub mod msvcpp_locale;
 pub mod msvcpp_streambuf;
 pub mod sync;
@@ -1041,6 +1042,12 @@ const SYMBOLS: &[&str] = &[
     "?_New_Locimp@_Locimp@locale@std@@CAPEAV123@AEBV123@@Z",
     "?_Gettrue@_Locinfo@std@@QEBAPEBDXZ",
     "?_Getfalse@_Locinfo@std@@QEBAPEBDXZ",
+    // MSVCP140.dll — _Locinfo (msvcpp_locale.rs)
+    "??0_Locinfo@std@@QEAA@PEBD@Z",
+    "??0_Locinfo@std@@QEAA@HPEBD@Z",
+    "??1_Locinfo@std@@QEAA@XZ",
+    "?_Getcoll@_Locinfo@std@@QEBA?AU_Collvec@@XZ",
+    "?_Getcvt@_Locinfo@std@@QEBA?AU_Cvtvec@@XZ",
     "?_Getcat@?$ctype@D@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z",
     "?_Getcat@?$codecvt@_WDU_Mbstatet@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z",
     "?_Getcat@?$time_get@DV?$istreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z",
@@ -1074,6 +1081,23 @@ const SYMBOLS: &[&str] = &[
     "?underflow@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAHXZ",
     "?xsgetn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JPEAD_J@Z",
     "?xsputn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JPEBD_J@Z",
+    // MSVCP140.dll — ios_base / basic_ios<char> (msvcpp_ios.rs)
+    "??0ios_base@std@@IEAA@XZ",
+    "??1ios_base@std@@UEAA@XZ",
+    "?bad@ios_base@std@@QEBA_NXZ",
+    "?eof@ios_base@std@@QEBA_NXZ",
+    "?fail@ios_base@std@@QEBA_NXZ",
+    "?good@ios_base@std@@QEBA_NXZ",
+    "?getloc@ios_base@std@@QEBA?AVlocale@2@XZ",
+    "?setf@ios_base@std@@QEAAHH@Z",
+    "?setf@ios_base@std@@QEAAHHH@Z",
+    "??0?$basic_ios@DU?$char_traits@D@std@@@std@@IEAA@XZ",
+    "??1?$basic_ios@DU?$char_traits@D@std@@@std@@UEAA@XZ",
+    "?clear@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAAXH_N@Z",
+    "?fill@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAADD@Z",
+    "?imbue@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAA?AVlocale@2@AEBV32@@Z",
+    "?init@?$basic_ios@DU?$char_traits@D@std@@@std@@IEAAXPEAV?$basic_streambuf@DU?$char_traits@D@std@@@2@_N@Z",
+    "?widen@?$basic_ios@DU?$char_traits@D@std@@@std@@QEBADD@Z",
     // errorhandling / debug
     "GetLastError",
     "SetLastError",
@@ -1779,6 +1803,18 @@ pub fn implementation_address(symbol: &str) -> Option<u64> {
         }
         "?_Gettrue@_Locinfo@std@@QEBAPEBDXZ" => address_of!(crate::msvcpp_locale::gettrue),
         "?_Getfalse@_Locinfo@std@@QEBAPEBDXZ" => address_of!(crate::msvcpp_locale::getfalse),
+        // MSVCP140.dll — _Locinfo (msvcpp_locale.rs)
+        "??0_Locinfo@std@@QEAA@PEBD@Z" => address_of!(crate::msvcpp_locale::locinfo_ctor),
+        "??0_Locinfo@std@@QEAA@HPEBD@Z" => {
+            address_of!(crate::msvcpp_locale::locinfo_ctor_cat)
+        }
+        "??1_Locinfo@std@@QEAA@XZ" => address_of!(crate::msvcpp_locale::locinfo_dtor),
+        "?_Getcoll@_Locinfo@std@@QEBA?AU_Collvec@@XZ" => {
+            address_of!(crate::msvcpp_locale::locinfo_getcoll)
+        }
+        "?_Getcvt@_Locinfo@std@@QEBA?AU_Cvtvec@@XZ" => {
+            address_of!(crate::msvcpp_locale::locinfo_getcvt)
+        }
         // MSVCP140.dll — basic_streambuf<char> base bodies (msvcpp_streambuf.rs)
         "??0?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAA@XZ" => {
             address_of!(crate::msvcpp_streambuf::ctor)
@@ -1863,6 +1899,37 @@ pub fn implementation_address(symbol: &str) -> Option<u64> {
         }
         "?xsputn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JPEBD_J@Z" => {
             address_of!(crate::msvcpp_streambuf::xsputn)
+        }
+        // MSVCP140.dll — ios_base / basic_ios<char> (msvcpp_ios.rs)
+        "??0ios_base@std@@IEAA@XZ" => address_of!(crate::msvcpp_ios::ios_base_ctor),
+        "??1ios_base@std@@UEAA@XZ" => address_of!(crate::msvcpp_ios::ios_base_dtor),
+        "?bad@ios_base@std@@QEBA_NXZ" => address_of!(crate::msvcpp_ios::bad),
+        "?eof@ios_base@std@@QEBA_NXZ" => address_of!(crate::msvcpp_ios::eof),
+        "?fail@ios_base@std@@QEBA_NXZ" => address_of!(crate::msvcpp_ios::fail),
+        "?good@ios_base@std@@QEBA_NXZ" => address_of!(crate::msvcpp_ios::good),
+        "?getloc@ios_base@std@@QEBA?AVlocale@2@XZ" => address_of!(crate::msvcpp_ios::getloc),
+        "?setf@ios_base@std@@QEAAHH@Z" => address_of!(crate::msvcpp_ios::setf),
+        "?setf@ios_base@std@@QEAAHHH@Z" => address_of!(crate::msvcpp_ios::setf_masked),
+        "??0?$basic_ios@DU?$char_traits@D@std@@@std@@IEAA@XZ" => {
+            address_of!(crate::msvcpp_ios::basic_ios_ctor)
+        }
+        "??1?$basic_ios@DU?$char_traits@D@std@@@std@@UEAA@XZ" => {
+            address_of!(crate::msvcpp_ios::basic_ios_dtor)
+        }
+        "?clear@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAAXH_N@Z" => {
+            address_of!(crate::msvcpp_ios::clear_state)
+        }
+        "?fill@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAADD@Z" => {
+            address_of!(crate::msvcpp_ios::fill)
+        }
+        "?imbue@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAA?AVlocale@2@AEBV32@@Z" => {
+            address_of!(crate::msvcpp_ios::imbue)
+        }
+        "?init@?$basic_ios@DU?$char_traits@D@std@@@std@@IEAAXPEAV?$basic_streambuf@DU?$char_traits@D@std@@@2@_N@Z" => {
+            address_of!(crate::msvcpp_ios::init)
+        }
+        "?widen@?$basic_ios@DU?$char_traits@D@std@@@std@@QEBADD@Z" => {
+            address_of!(crate::msvcpp_ios::widen)
         }
         // api-ms-win-core-errorhandling / debug (errors.rs)
         "GetLastError" => address_of!(crate::errors::get_last_error),

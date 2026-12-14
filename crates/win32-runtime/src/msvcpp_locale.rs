@@ -29,7 +29,7 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
 use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Condvar, Mutex, OnceLock};
 
 // ---------------------------------------------------------------------------
 // locale::facet
@@ -702,6 +702,379 @@ pub fn id_count_address() -> u64 {
     std::ptr::addr_of!(ID_COUNT) as usize as u64
 }
 
+// ---------------------------------------------------------------------------
+// std::locale objects owned by other classes
+// ---------------------------------------------------------------------------
+
+/// Read the `_Locimp*` a `std::locale` holds.
+///
+/// A `std::locale` is one pointer (`locale::_Ptr`), so the object the game
+/// passes around is eight bytes wide.
+pub fn locale_imp(slot: *const u8) -> *mut u8 {
+    if slot.is_null() {
+        return std::ptr::null_mut();
+    }
+    // SAFETY: the caller passes a `std::locale` per the MSVC ABI.
+    unsafe { std::ptr::read_unaligned(slot as *const usize) as *mut u8 }
+}
+
+/// `locale` copy construction: take one more reference on the `_Locimp`.
+pub fn locale_copy(slot: *const u8) -> usize {
+    let imp = locale_imp(slot);
+    if !imp.is_null() {
+        // SAFETY: `imp` is a `_Locimp`, which starts with a `locale::facet`.
+        unsafe { facet_incref(imp) }
+    }
+    imp as usize
+}
+
+/// `new locale` — allocate a `std::locale` that shares the global `_Locimp`.
+///
+/// `ios_base::_Init` and `basic_streambuf::basic_streambuf` both store a
+/// heap-allocated `locale`; the caller frees it through [`locale_free`].
+pub fn new_locale_box() -> *mut usize {
+    let imp = global_locimp() as *mut u8;
+    // SAFETY: the global `_Locimp` is a live facet.
+    unsafe { facet_incref(imp) };
+    Box::into_raw(Box::new(imp as usize))
+}
+
+/// `locale& locale::operator=(const locale&)` — release the old `_Locimp` and
+/// keep one reference on the new one.
+pub fn locale_assign(destination: *mut u8, source: *const u8) {
+    if destination.is_null() || source.is_null() {
+        return;
+    }
+    let new = locale_imp(source);
+    // SAFETY: `destination` is a writable `std::locale` and `new` is a facet.
+    unsafe {
+        let old = std::ptr::read_unaligned(destination as *const usize) as *mut u8;
+        if old == new {
+            return;
+        }
+        if !new.is_null() {
+            facet_incref(new);
+        }
+        std::ptr::write_unaligned(destination as *mut usize, new as usize);
+        if !old.is_null() {
+            // `_Locimp` objects are process-lifetime; `_Decref` only drops the
+            // count (see `facet_decref`).
+            facet_decref(old);
+        }
+    }
+}
+
+/// `delete` on a heap `locale` created by [`new_locale_box`].
+pub fn locale_free(slot: *mut u8) {
+    if slot.is_null() {
+        return;
+    }
+    let imp = locale_imp(slot);
+    if !imp.is_null() {
+        // SAFETY: `imp` is a live `_Locimp`.
+        unsafe { facet_decref(imp) };
+    }
+    // SAFETY: the box was created by `new_locale_box`.
+    unsafe { drop(Box::from_raw(slot as *mut usize)) }
+}
+
+// ---------------------------------------------------------------------------
+// the locale lock held by _Locinfo
+// ---------------------------------------------------------------------------
+
+/// Re-entrant lock, the model of `_Lockit(_LOCK_LOCALE)`.
+///
+/// `_Locinfo` holds the locale lock for its whole lifetime because the MSVC
+/// constructor changes the process locale. This reconstruction does not touch
+/// the process locale, but it keeps the lock so concurrent `locale`
+/// constructions still serialise like the original.
+struct LocaleLock {
+    state: Mutex<LockState>,
+    released: Condvar,
+}
+
+struct LockState {
+    /// Thread that owns the lock; zero when the lock is free.
+    owner: u32,
+    depth: u32,
+}
+
+impl LocaleLock {
+    const fn new() -> Self {
+        Self {
+            state: Mutex::new(LockState { owner: 0, depth: 0 }),
+            released: Condvar::new(),
+        }
+    }
+
+    fn acquire(&self) {
+        let me = crate::thread_id();
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        loop {
+            if state.owner == 0 {
+                state.owner = me;
+                state.depth = 1;
+                return;
+            }
+            if state.owner == me {
+                state.depth += 1;
+                return;
+            }
+            state = self
+                .released
+                .wait(state)
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+        }
+    }
+
+    fn release(&self) {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if state.depth == 0 {
+            // Unbalanced release (a `_Locinfo` the constructor never filled):
+            // nothing to give back.
+            return;
+        }
+        state.depth -= 1;
+        if state.depth == 0 {
+            state.owner = 0;
+            drop(state);
+            self.released.notify_one();
+        }
+    }
+}
+
+static LOCALE_LOCK: LocaleLock = LocaleLock::new();
+
+// ---------------------------------------------------------------------------
+// _Locinfo
+// ---------------------------------------------------------------------------
+
+/// `_Collvec` (`__msvc_xlocinfo_types.hpp`) — data used by `_Strcoll`.
+#[repr(C)]
+pub struct Collvec {
+    /// Collation code page.
+    pub page: u32,
+    _pad: u32,
+    /// Locale name, or null for the C locale.
+    pub locale_name: *mut u16,
+}
+
+/// `_Cvtvec` (`__msvc_xlocinfo_types.hpp`) — data used by `_Mbrtowc`.
+#[repr(C)]
+pub struct Cvtvec {
+    /// Code page.
+    pub page: u32,
+    /// `MB_CUR_MAX`.
+    pub mbcurmax: u32,
+    /// Non-zero when the C locale is active.
+    pub isclocale: i32,
+    /// One bit per byte value: `1` when the byte starts a multibyte character.
+    pub leadbyte: [u8; 32],
+}
+
+/// `_Yarn<char>` — an owned NTBS (`xlocinfo`).
+#[repr(C)]
+struct YarnChar {
+    text: *mut i8,
+    nul: i8,
+    _pad: [u8; 7],
+}
+
+/// `_Yarn<wchar_t>` — an owned wide NTBS.
+#[repr(C)]
+struct YarnWide {
+    text: *mut u16,
+    nul: u16,
+    _pad: [u8; 6],
+}
+
+/// `std::_Locinfo` — the locale summary the facet factories read.
+///
+/// Member order and sizes come from `stl/inc/xlocinfo`:
+///
+/// ```text
+/// +0x00  _Lockit     _Lock          (4 bytes, padded)
+/// +0x08  _Yarn<char> _Days
+/// +0x18  _Yarn<char> _Months
+/// +0x28  _Yarn<wchar_t> _W_Days
+/// +0x38  _Yarn<wchar_t> _W_Months
+/// +0x48  _Yarn<char> _Oldlocname
+/// +0x58  _Yarn<char> _Newlocname
+/// ```
+///
+/// The game inlines `_Locinfo::_Getname()` (`_Newlocname._C_str()`), so the
+/// member offsets must match the Microsoft layout exactly.
+#[repr(C)]
+pub struct Locinfo {
+    /// `_Lockit _Lock`; holds the owning thread id in this reconstruction.
+    lock: i32,
+    _pad: i32,
+    days: YarnChar,
+    months: YarnChar,
+    w_days: YarnWide,
+    w_months: YarnWide,
+    old_locname: YarnChar,
+    new_locname: YarnChar,
+}
+
+/// `sizeof(std::_Locinfo)` in the MSVC ABI, exposed for ABI tests.
+pub const LOCINFO_SIZE: usize = std::mem::size_of::<Locinfo>();
+
+fn yarn_char_text(yarn: *const YarnChar) -> *const i8 {
+    // SAFETY: the caller passes a `_Yarn<char>`.
+    let text = unsafe { (*yarn).text };
+    if text.is_null() {
+        // SAFETY: `_C_str()` returns the address of the embedded NUL.
+        unsafe { std::ptr::addr_of!((*yarn).nul) }
+    } else {
+        text
+    }
+}
+
+fn yarn_char_clear(yarn: *mut YarnChar) {
+    // SAFETY: the caller passes a writable `_Yarn<char>` whose `text` came from
+    // `crate::heap::malloc` (or is null).
+    unsafe {
+        let text = (*yarn).text;
+        if !text.is_null() {
+            crate::heap::free(text.cast::<u8>());
+            (*yarn).text = std::ptr::null_mut();
+        }
+    }
+}
+
+fn yarn_char_set(yarn: *mut YarnChar, text: *const i8) {
+    yarn_char_clear(yarn);
+    if text.is_null() {
+        return;
+    }
+    // SAFETY: the caller passes a NUL-terminated string per the MSVC ABI.
+    let length = unsafe { std::ffi::CStr::from_ptr(text) }.to_bytes().len();
+    let memory = crate::heap::malloc(length + 1);
+    if memory.is_null() {
+        // No memory: keep the empty string instead of a dangling pointer.
+        return;
+    }
+    // SAFETY: `memory` holds `length + 1` bytes.
+    unsafe {
+        std::ptr::copy_nonoverlapping(text.cast::<u8>(), memory, length);
+        *memory.add(length) = 0;
+        (*yarn).text = memory.cast::<i8>();
+    }
+}
+
+fn yarn_wide_clear(yarn: *mut YarnWide) {
+    // SAFETY: as `yarn_char_clear`, for the wide yarn.
+    unsafe {
+        let text = (*yarn).text;
+        if !text.is_null() {
+            crate::heap::free(text.cast::<u8>());
+            (*yarn).text = std::ptr::null_mut();
+        }
+    }
+}
+
+fn locinfo_construct(this: *mut u8, name: *const i8) {
+    if this.is_null() {
+        return;
+    }
+    LOCALE_LOCK.acquire();
+    let object = this as *mut Locinfo;
+    // SAFETY: the caller allocated a `_Locinfo` sized object and passed it here.
+    unsafe {
+        std::ptr::write_bytes(this, 0, LOCINFO_SIZE);
+        (*object).lock = crate::thread_id() as i32;
+        yarn_char_set(std::ptr::addr_of_mut!((*object).new_locname), name);
+    }
+}
+
+/// `std::_Locinfo::_Locinfo(const char* _Pname)`.
+///
+/// The name is recorded and returned by [`locinfo_getname`]. The MSVC body also
+/// calls `setlocale`; this runtime has no Windows locale tables, so the process
+/// locale stays untouched and the facets keep using the classic table.
+pub extern "win64" fn locinfo_ctor(this: *mut u8, name: *const i8) {
+    locinfo_construct(this, name);
+}
+
+/// `std::_Locinfo::_Locinfo(int _Cat, const char* _Pname)`.
+///
+/// Only the requested categories would change in MSVC. Since no category has a
+/// locale-specific table here, the name is recorded and the lock is the same.
+pub extern "win64" fn locinfo_ctor_cat(this: *mut u8, _cat: i32, name: *const i8) {
+    locinfo_construct(this, name);
+}
+
+/// `std::_Locinfo::~_Locinfo()`.
+pub extern "win64" fn locinfo_dtor(this: *mut u8) {
+    if this.is_null() {
+        return;
+    }
+    let object = this as *mut Locinfo;
+    // SAFETY: `object` is a `_Locinfo` built by `locinfo_construct`.
+    unsafe {
+        yarn_char_clear(std::ptr::addr_of_mut!((*object).days));
+        yarn_char_clear(std::ptr::addr_of_mut!((*object).months));
+        yarn_wide_clear(std::ptr::addr_of_mut!((*object).w_days));
+        yarn_wide_clear(std::ptr::addr_of_mut!((*object).w_months));
+        yarn_char_clear(std::ptr::addr_of_mut!((*object).old_locname));
+        yarn_char_clear(std::ptr::addr_of_mut!((*object).new_locname));
+        (*object).lock = 0;
+    }
+    LOCALE_LOCK.release();
+}
+
+/// `std::_Locinfo::_Getname()` — the locale name this object was built with.
+pub extern "win64" fn locinfo_getname(this: *const u8) -> *const i8 {
+    if this.is_null() {
+        return b"\0".as_ptr().cast::<i8>();
+    }
+    let object = this as *const Locinfo;
+    // SAFETY: `object` is a `_Locinfo`.
+    unsafe { yarn_char_text(std::ptr::addr_of!((*object).new_locname)) }
+}
+
+/// `_Collvec std::_Locinfo::_Getcoll() const`.
+///
+/// `_Collvec` is 16 bytes, so the MSVC x64 ABI returns it through a hidden
+/// buffer: the buffer arrives in `RCX` and `this` in `RDX`.
+///
+/// The data is the C-locale one (`_Page = 0`, no locale name): this runtime has
+/// no Windows collation tables. Documented in `docs/limitations.md`.
+pub extern "win64" fn locinfo_getcoll(result: *mut u8, _this: *const u8) -> *mut u8 {
+    if result.is_null() {
+        return result;
+    }
+    // SAFETY: `result` points at the caller's `_Collvec` (16 bytes).
+    unsafe { std::ptr::write_bytes(result, 0, std::mem::size_of::<Collvec>()) };
+    result
+}
+
+/// `_Cvtvec std::_Locinfo::_Getcvt() const`.
+///
+/// `_Cvtvec` is 44 bytes, so it also returns through a hidden buffer (in `RCX`,
+/// `this` in `RDX`). The values describe the C locale: code page 0,
+/// `MB_CUR_MAX == 1`, no lead bytes. Documented in `docs/limitations.md`.
+pub extern "win64" fn locinfo_getcvt(result: *mut u8, _this: *const u8) -> *mut u8 {
+    if result.is_null() {
+        return result;
+    }
+    // SAFETY: `result` points at the caller's `_Cvtvec` (44 bytes).
+    unsafe {
+        std::ptr::write_bytes(result, 0, std::mem::size_of::<Cvtvec>());
+        let cvt = result as *mut Cvtvec;
+        (*cvt).mbcurmax = 1;
+        (*cvt).isclocale = 1;
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -972,5 +1345,157 @@ mod tests {
     fn id_count_symbol_has_a_stable_address() {
         assert_ne!(id_count_address(), 0);
         assert_eq!(id_count_address(), id_count_address());
+    }
+
+    /// Fresh, zeroed `_Locinfo` storage with the MSVC alignment.
+    fn new_locinfo() -> Box<Locinfo> {
+        // SAFETY: zeroed storage; `locinfo_ctor` initialises the modelled
+        // members before any of them is read.
+        unsafe { Box::new(std::mem::zeroed()) }
+    }
+
+    #[test]
+    fn locinfo_layout_matches_the_msvc_offsets() {
+        assert_eq!(std::mem::offset_of!(Locinfo, days), 0x08);
+        assert_eq!(std::mem::offset_of!(Locinfo, months), 0x18);
+        assert_eq!(std::mem::offset_of!(Locinfo, w_days), 0x28);
+        assert_eq!(std::mem::offset_of!(Locinfo, w_months), 0x38);
+        assert_eq!(std::mem::offset_of!(Locinfo, old_locname), 0x48);
+        assert_eq!(std::mem::offset_of!(Locinfo, new_locname), 0x58);
+        // `_Lockit` + six `_Yarn` members, as in `stl/inc/xlocinfo`.
+        assert_eq!(LOCINFO_SIZE, 0x68);
+        assert_eq!(std::mem::size_of::<Collvec>(), 0x10);
+        assert_eq!(std::mem::size_of::<Cvtvec>(), 0x2c);
+    }
+
+    #[test]
+    fn locinfo_constructor_records_the_name_and_the_destructor_frees_it() {
+        let mut object = new_locinfo();
+        let this = object.as_mut() as *mut Locinfo as *mut u8;
+        locinfo_ctor(this, c"pt_BR.UTF-8".as_ptr());
+        assert_eq!(
+            // SAFETY: both pointers are NUL-terminated strings.
+            unsafe { std::ffi::CStr::from_ptr(locinfo_getname(this)) }
+                .to_str()
+                .unwrap(),
+            "pt_BR.UTF-8"
+        );
+        locinfo_dtor(this);
+        // SAFETY: the destructor replaced the pointer with the embedded NUL.
+        unsafe {
+            assert_eq!(
+                std::ffi::CStr::from_ptr(locinfo_getname(this))
+                    .to_str()
+                    .unwrap(),
+                ""
+            );
+            assert!(object.new_locname.text.is_null());
+        }
+    }
+
+    #[test]
+    fn locinfo_category_constructor_behaves_like_the_plain_one() {
+        let mut object = new_locinfo();
+        let this = object.as_mut() as *mut Locinfo as *mut u8;
+        locinfo_ctor_cat(this, LC_CTYPE, c"de_DE".as_ptr());
+        // SAFETY: `locinfo_getname` returns a NUL-terminated static buffer.
+        assert_eq!(
+            unsafe { std::ffi::CStr::from_ptr(locinfo_getname(this)) }
+                .to_str()
+                .unwrap(),
+            "de_DE"
+        );
+        locinfo_dtor(this);
+
+        // A null name is allowed and leaves the empty string.
+        let mut empty = new_locinfo();
+        let empty_this = empty.as_mut() as *mut Locinfo as *mut u8;
+        locinfo_ctor(empty_this, std::ptr::null());
+        // SAFETY: as above.
+        assert_eq!(
+            unsafe { std::ffi::CStr::from_ptr(locinfo_getname(empty_this)) }
+                .to_str()
+                .unwrap(),
+            ""
+        );
+        locinfo_dtor(empty_this);
+    }
+
+    #[test]
+    fn locinfo_lock_is_reentrant_and_released() {
+        // Two `_Locinfo` objects on one thread: the locale lock is re-entrant
+        // in MSVC and must not deadlock here.
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut outer = new_locinfo();
+            let outer_this = outer.as_mut() as *mut Locinfo as *mut u8;
+            locinfo_ctor(outer_this, c"C".as_ptr());
+            let mut inner = new_locinfo();
+            let inner_this = inner.as_mut() as *mut Locinfo as *mut u8;
+            locinfo_ctor(inner_this, c"C".as_ptr());
+            locinfo_dtor(inner_this);
+            locinfo_dtor(outer_this);
+            // Another thread can take the lock afterwards.
+            let mut main_thread = new_locinfo();
+            let this = main_thread.as_mut() as *mut Locinfo as *mut u8;
+            locinfo_ctor(this, c"C".as_ptr());
+            locinfo_dtor(this);
+            let _ = sender.send(());
+        });
+        receiver
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("the locale lock deadlocked");
+    }
+
+    #[test]
+    fn getcoll_and_getcvt_write_the_msvc_structs() {
+        let mut object = new_locinfo();
+        let this = object.as_mut() as *mut Locinfo as *mut u8;
+        locinfo_ctor(this, c"C".as_ptr());
+
+        let mut coll = std::mem::MaybeUninit::<Collvec>::zeroed();
+        let returned = locinfo_getcoll(coll.as_mut_ptr() as *mut u8, this);
+        assert_eq!(returned, coll.as_mut_ptr() as *mut u8);
+        // SAFETY: `locinfo_getcoll` wrote the whole struct.
+        let coll = unsafe { coll.assume_init() };
+        assert_eq!(coll.page, 0, "the C locale has no code page");
+        assert!(coll.locale_name.is_null());
+
+        let mut cvt = std::mem::MaybeUninit::<Cvtvec>::zeroed();
+        let returned = locinfo_getcvt(cvt.as_mut_ptr() as *mut u8, this);
+        assert_eq!(returned, cvt.as_mut_ptr() as *mut u8);
+        // SAFETY: `locinfo_getcvt` wrote the whole struct.
+        let cvt = unsafe { cvt.assume_init() };
+        assert_eq!(cvt.page, 0);
+        assert_eq!(cvt.mbcurmax, 1, "MB_CUR_MAX is one byte in the C locale");
+        assert_eq!(cvt.isclocale, 1);
+        assert_eq!(cvt.leadbyte, [0u8; 32]);
+
+        // Null buffers are ignored, and the functions never read past them.
+        assert!(locinfo_getcoll(std::ptr::null_mut(), this).is_null());
+        assert!(locinfo_getcvt(std::ptr::null_mut(), this).is_null());
+        locinfo_dtor(this);
+    }
+
+    #[test]
+    fn locale_boxes_share_the_global_locimp_and_release_it() {
+        let global = get_global_locale() as usize;
+        let slot = new_locale_box();
+        assert_eq!(locale_imp(slot as *const u8), global as *mut u8);
+        assert_eq!(locale_copy(slot as *const u8), global);
+
+        let mut other = global;
+        let other_slot = std::ptr::addr_of_mut!(other) as *const u8;
+        locale_assign(slot as *mut u8, other_slot);
+        // SAFETY: `slot` is our heap locale.
+        assert_eq!(unsafe { *slot }, global);
+        // Assigning the same value twice keeps one reference.
+        locale_assign(slot as *mut u8, other_slot);
+
+        locale_free(slot as *mut u8);
+        // Null arguments are ignored.
+        locale_free(std::ptr::null_mut());
+        locale_assign(std::ptr::null_mut(), other_slot);
+        assert_eq!(locale_copy(std::ptr::null()), 0);
     }
 }

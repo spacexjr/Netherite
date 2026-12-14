@@ -56,7 +56,7 @@ mas depois · **RISCO** = precisa de investigação antes de estimar.
 - Catálogo de 14 interfaces / 82 thunks / ABI por slot (`gdk-runtime`).
 - `saves.json`, autenticação Microsoft em migração Rust, CLI `netherite` (doctor/analyze/
   report/saves/build/test).
-- 147 testes passando em `win32-runtime` (mais os demais crates).
+- 163 testes passando em `win32-runtime` (mais os demais crates).
 
 **Não funciona**
 
@@ -65,9 +65,10 @@ mas depois · **RISCO** = precisa de investigação antes de estimar.
   (`fault=0x0`): um objeto devolvido por uma chamada virtual tem o primeiro
   campo nulo e o jogo chama `vtable[0](1)` nele (`delete _Target->_Decref()`).
   É semântica de objeto C++, não import faltando.
-- Sem `?cout`, sem `basic_ostream`/`basic_ios`; 67 imports do
-  `MSVCP140` continuam no scaffold genérico (iostream, facets por nome,
-  `_Locinfo`) e 2 não têm handler.
+- Sem `?cout` e sem `basic_ostream`; `basic_ios`/`ios_base`/`_Locinfo` já têm
+  handlers reais que não dependem do layout de `basic_ostream`. Dos 174 imports
+  do `MSVCP140`: 98 com handler específico, 28 com desvio documentado, 46 ainda
+  no scaffold genérico (iostream, facets por nome, PPL) e 2 sem handler.
 - Dos 1012 imports: **475 têm implementação direta**, 95 usam scaffold
   genérico do MSVCP140 e 537 continuam em stub de falha explícita.
 - `GetProcAddress` ainda devolve `null` para DLLs de app; as 88 DLLs do jogo

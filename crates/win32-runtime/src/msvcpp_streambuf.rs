@@ -166,13 +166,8 @@ pub extern "win64" fn ctor(this: *mut u8) {
         return;
     }
     let buffer = object(this);
-    let locale_storage = Box::into_raw(Box::new(0usize));
     // SAFETY: `buffer` is a `basic_streambuf` supplied by the caller.
-    unsafe {
-        (*buffer).plocale = locale_storage;
-        // A `std::locale` is one `_Locimp*`.
-        *locale_storage = crate::msvcpp_locale::get_global_locale() as usize;
-    }
+    unsafe { (*buffer).plocale = crate::msvcpp_locale::new_locale_box() }
     init(buffer);
 }
 
@@ -184,13 +179,44 @@ pub extern "win64" fn dtor(this: *mut u8) {
         return;
     }
     let buffer = object(this);
-    // SAFETY: `_Plocale` was allocated by `ctor` with `Box::into_raw`.
+    // SAFETY: `_Plocale` was allocated by `ctor` with `new_locale_box`.
     unsafe {
         if !(*buffer).plocale.is_null() {
-            drop(Box::from_raw((*buffer).plocale));
+            crate::msvcpp_locale::locale_free((*buffer).plocale.cast::<u8>());
             (*buffer).plocale = std::ptr::null_mut();
         }
     }
+}
+
+/// `locale basic_streambuf::pubimbue(const locale& _Newlocale)` — body.
+///
+/// Saves the current locale, runs the virtual `imbue` (the base body does
+/// nothing and no class the target links overrides it), then stores the new
+/// locale. The returned locale is a copy, so it holds its own reference.
+pub fn pubimbue(this: *mut u8, new_locale: *const u8) -> usize {
+    if this.is_null() || new_locale.is_null() {
+        return 0;
+    }
+    let buffer = object(this);
+    imbue(this, new_locale);
+    // SAFETY: `_Plocale` is a heap `locale` created by `ctor`.
+    let slot = unsafe { (*buffer).plocale };
+    let old = crate::msvcpp_locale::locale_copy(slot.cast::<u8>() as *const u8);
+    crate::msvcpp_locale::locale_assign(slot.cast::<u8>(), new_locale);
+    old
+}
+
+/// `locale basic_streambuf::getloc() const` — a copy of the imbued locale.
+pub fn getloc(this: *const u8) -> usize {
+    if this.is_null() {
+        return 0;
+    }
+    // SAFETY: `this` is a `basic_streambuf`.
+    let slot = unsafe { (*object(this as *mut u8)).plocale };
+    if slot.is_null() {
+        return 0;
+    }
+    crate::msvcpp_locale::locale_copy(slot.cast::<u8>() as *const u8)
 }
 
 // ---------------------------------------------------------------------------

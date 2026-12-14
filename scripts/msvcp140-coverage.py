@@ -55,6 +55,10 @@ PARTIAL = {
     "?_Assign@_ContextCallback@details@Concurrency@@AEAAXPEAX@Z": "single-pointer model, no STA context",
     "?_Capture@_ContextCallback@details@Concurrency@@AEAAXXZ": "single-pointer model, no STA context",
     "?_Reset@_ContextCallback@details@Concurrency@@AEAAXXZ": "single-pointer model, no STA context",
+    # _Locinfo: the name is recorded, but there are no Windows locale tables,
+    # so the C-locale data is reported.
+    "?_Getcoll@_Locinfo@std@@QEBA?AU_Collvec@@XZ": "C-locale data only: no Windows collation tables",
+    "?_Getcvt@_Locinfo@std@@QEBA?AU_Cvtvec@@XZ": "C-locale data only: code page 0, MB_CUR_MAX 1",
     # Facets whose locale data is not modelled.
     "?_Getcat@?$codecvt@_WDU_Mbstatet@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z": "placeholder facet, no code page data",
     "?_Getcat@?$time_get@DV?$istreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z": "placeholder facet, no time names",
