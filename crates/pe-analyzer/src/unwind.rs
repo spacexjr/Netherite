@@ -481,7 +481,7 @@ mod tests {
 
     #[test]
     fn rejects_invalid_unwind_opcode_operands_and_order() {
-        assert!(decode_unwind_codes(1, 4, &[0x0001, 0x0002])
+        assert!(decode_unwind_codes(1, 4, &[0x3001, 0x3002])
             .unwrap_err().contains("not sorted"));
         assert!(decode_unwind_codes(1, 4, &[0x0000])
             .unwrap_err().contains("volatile register"));
