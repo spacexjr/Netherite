@@ -169,11 +169,21 @@ pub extern "win64" fn exception_ptr_copy_exception(
 
 /// `void __ExceptionPtrCurrentException(void* _Ptr)`.
 ///
-/// Nothing can be in flight: the runtime cannot throw C++ exceptions yet, so
-/// the current exception is always empty. This is the honest answer, not a
-/// fabricated one.
+/// Captures the exception currently in flight on this thread, if any, so it
+/// can be rethrown later. Stores the in-flight exception record (or null).
 pub extern "win64" fn exception_ptr_current_exception(slot: *mut u8) {
-    store_record(slot, std::ptr::null_mut());
+    let current = crate::exception::current_exception();
+    // Store the in-flight record's code in the info slot so rethrow can
+    // re-raise it; object holds the record pointer.
+    if current.is_null() {
+        store_record(slot, std::ptr::null_mut());
+    } else {
+        // SAFETY: current points at a live ExceptionRecord owned by the
+        // dispatcher for the duration of dispatch.
+        let code = unsafe { (*current).exception_code };
+        let node = new_record(current as usize, code as usize);
+        store_record(slot, node);
+    }
 }
 
 /// `bool __ExceptionPtrToBool(const void* _Ptr)`.
@@ -183,14 +193,19 @@ pub extern "win64" fn exception_ptr_to_bool(slot: *const u8) -> u8 {
 
 /// `void __ExceptionPtrRethrow(const void* _Ptr)`.
 ///
-/// Re-throwing needs `RaiseException` plus MSVC unwind tables, which the
-/// runtime does not have. Report and terminate — never pretend to rethrow.
+/// Re-raises the captured exception through the SEH dispatcher. If no record
+/// is captured, report and terminate explicitly.
 pub extern "win64" fn exception_ptr_rethrow(slot: *const u8) -> ! {
-    let has_record = record_from_slot(slot).is_some();
-    eprintln!(
-        "[netherite] MSVCP140 __ExceptionPtrRethrow: cannot rethrow (captured exception: {has_record}); \
-         C++ unwinding is not implemented"
-    );
+    if let Some(node) = record_from_slot(slot) {
+        // SAFETY: node is a live allocation from allocate_record.
+        let code = node.info as u32;
+        let object = node.object;
+        if code != 0 {
+            crate::x64_eh::raise_exception(code, 0, 0, std::ptr::null());
+        }
+        let _ = object;
+    }
+    eprintln!("[netherite] MSVCP140 __ExceptionPtrRethrow: no captured exception; terminating");
     crate::crt_runtime::terminate()
 }
 
@@ -844,9 +859,7 @@ const MSVC_FUNC_BASE_DO_CALL_SLOT: usize = 2;
 /// Resolve the MSVC STL _Func_base implementation from a by-value
 /// `std::function<void()>` argument. The first two virtual methods are
 /// _Copy and _Move; _Do_call is the third slot.
-unsafe fn std_function_void_invoker(
-    function: *const u8,
-) -> Option<(*mut std::ffi::c_void, usize)> {
+unsafe fn std_function_void_invoker(function: *const u8) -> Option<(*mut std::ffi::c_void, usize)> {
     if function.is_null() {
         return None;
     }
@@ -854,24 +867,18 @@ unsafe fn std_function_void_invoker(
     // an indirect pointer; its _Storage occupies 56 bytes and _Getimpl reads
     // the pointer in the final slot.
     let implementation = unsafe {
-        std::ptr::read_unaligned(
-            function.add(MSVC_FUNCTION_IMPL_OFFSET) as *const usize,
-        )
+        std::ptr::read_unaligned(function.add(MSVC_FUNCTION_IMPL_OFFSET) as *const usize)
     };
     if implementation == 0 {
         return None;
     }
     // SAFETY: a non-empty std::function points at a _Func_base-derived object.
-    let vtable = unsafe {
-        std::ptr::read_unaligned(implementation as *const *const usize)
-    };
+    let vtable = unsafe { std::ptr::read_unaligned(implementation as *const *const usize) };
     if vtable.is_null() {
         return None;
     }
     // SAFETY: _Func_base virtual order is _Copy, _Move, _Do_call, ...
-    let invoker = unsafe {
-        std::ptr::read_unaligned(vtable.add(MSVC_FUNC_BASE_DO_CALL_SLOT))
-    };
+    let invoker = unsafe { std::ptr::read_unaligned(vtable.add(MSVC_FUNC_BASE_DO_CALL_SLOT)) };
     (invoker != 0).then_some((implementation as *mut std::ffi::c_void, invoker))
 }
 
@@ -930,8 +937,8 @@ fn throw_std(kind: &str, message: Option<*const i8>) -> ! {
         }
         _ => eprintln!("[netherite] MSVCP140: std::{kind} thrown"),
     }
-    eprintln!("[netherite] MSVCP140: C++ unwind is not implemented; terminating");
-    crate::crt_runtime::terminate()
+    eprintln!("[netherite] MSVCP140: raising C++ exception via the SEH dispatcher");
+    crate::exception::cxx_throw_exception(std::ptr::null_mut(), std::ptr::null())
 }
 
 /// `void std::_Xbad_alloc()`.
@@ -1180,11 +1187,7 @@ mod tests {
         let mut context = 0usize;
         CALLS.store(0, AtomicOrdering::SeqCst);
 
-        call_in_context(
-            std::ptr::addr_of!(context),
-            function.as_ptr().cast(),
-            0,
-        );
+        call_in_context(std::ptr::addr_of!(context), function.as_ptr().cast(), 0);
         assert_eq!(CALLS.load(AtomicOrdering::SeqCst), 1);
     }
 

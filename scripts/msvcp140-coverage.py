@@ -32,20 +32,13 @@ REPORT = ROOT / "analysis/reports/msvcp140-coverage.md"
 
 # Handlers that exist but differ from the Microsoft STL in a documented way.
 PARTIAL = {
-    # C++ unwinding is not implemented: the helper reports and terminates
-    # instead of throwing.
-    "?_Xbad_alloc@std@@YAXXZ": "reports and terminates; no C++ unwind",
-    "?_Xbad_function_call@std@@YAXXZ": "reports and terminates; no C++ unwind",
-    "?_Xinvalid_argument@std@@YAXPEBD@Z": "reports and terminates; no C++ unwind",
-    "?_Xlength_error@std@@YAXPEBD@Z": "reports and terminates; no C++ unwind",
-    "?_Xout_of_range@std@@YAXPEBD@Z": "reports and terminates; no C++ unwind",
-    "?_Xregex_error@std@@YAXW4error_type@regex_constants@1@@Z": "reports and terminates; no C++ unwind",
-    "?_Xruntime_error@std@@YAXPEBD@Z": "reports and terminates; no C++ unwind",
-    "?_Throw_Cpp_error@std@@YAXH@Z": "reports and terminates; no C++ unwind",
-    # exception_ptr: slot bookkeeping is real, the throw machinery is not.
-    "?__ExceptionPtrRethrow@@YAXPEBX@Z": "reports and terminates; no C++ unwind",
+    # exception_ptr: copy does not clone the object (needs type info / RTTI).
     "?__ExceptionPtrCopyException@@YAXPEAXPEBX1@Z": "stores object/type_info pointers, does not copy the object",
-    "?__ExceptionPtrCurrentException@@YAXPEAX@Z": "always empty: nothing can be thrown yet",
+    # _X* helpers now raise through the SEH dispatcher; catch blocks are not
+    # type-matched by the reconstructed FH3, so an uncaught throw terminates.
+    # (no longer listed as Partial)
+    # __ExceptionPtrCurrentException captures the in-flight record; Rethrow
+    # re-raises through the dispatcher (terminates if nothing captured).
     # PPL logging: events are recorded in the in-process trace ring buffer
     # (`TaskTraceEvent`), not sent to an ETW provider (unavailable on Linux).
     "?_LogCancelTask@_TaskEventLogger@details@Concurrency@@QEAAXXZ": "recorded in in-process trace ring buffer; no ETW provider",

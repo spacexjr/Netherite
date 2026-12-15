@@ -312,15 +312,9 @@ pub extern "win64" fn netherite_dispatch_raise(
     context: *mut Context,
     arguments: *const RaiseArguments,
 ) -> ! {
-    let raw = DISPATCHER.load(Ordering::Acquire);
-    if raw == 0 {
-        missing_dispatcher(context, arguments);
-    }
-    // SAFETY: the address was written by `set_dispatcher` with release ordering
-    // and always points to an `extern "win64"` function with this signature.
-    let dispatcher: fn(*mut Context, *const RaiseArguments) -> ! =
-        unsafe { core::mem::transmute(raw) };
-    dispatcher(context, arguments)
+    // The default dispatcher is installed lazily so `RaiseException` works
+    // without an explicit initialization call.
+    crate::exception::dispatch_raise_entry(context, arguments)
 }
 
 /// Stack space reserved by `RaiseException`: shadow space, `CONTEXT`, the four

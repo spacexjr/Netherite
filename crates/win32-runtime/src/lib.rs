@@ -40,6 +40,7 @@ pub mod crt_time;
 pub mod crt_utility;
 pub mod env;
 pub mod errors;
+pub mod exception;
 pub mod fibers;
 pub mod heap;
 pub mod library;
@@ -48,18 +49,18 @@ pub mod msvcpp;
 pub mod msvcpp_ios;
 pub mod msvcpp_iostream;
 pub mod msvcpp_locale;
-pub mod nls;
 pub mod msvcpp_streambuf;
 pub mod msvcpp_time;
+pub mod nls;
 pub mod sync;
 pub mod teb;
 pub mod tls;
+pub mod unwind;
 pub mod win32_process;
 pub mod win32_time;
 pub mod winappruntime;
-pub mod x64_eh;
-pub mod unwind;
 pub mod winsock;
+pub mod x64_eh;
 
 /// Win32 `FILETIME`: 100-nanosecond intervals since 1601-01-01 UTC.
 #[repr(C)]
@@ -1161,6 +1162,12 @@ const SYMBOLS: &[&str] = &[
     "GetThreadErrorMode",
     "SetUnhandledExceptionFilter",
     "UnhandledExceptionFilter",
+    "RaiseException",
+    // VCRUNTIME140.dll / VCRUNTIME140_1.dll — C++ exceptions
+    "_CxxThrowException",
+    "__C_specific_handler",
+    "__CxxFrameHandler3",
+    "__CxxFrameHandler4",
     "OutputDebugStringA",
     "OutputDebugStringW",
     // synch
@@ -1904,6 +1911,11 @@ pub fn implementation_address(symbol: &str) -> Option<u64> {
         "GetThreadErrorMode" => address_of!(crate::errors::get_thread_error_mode),
         "SetUnhandledExceptionFilter" => address_of!(crate::errors::set_unhandled_exception_filter),
         "UnhandledExceptionFilter" => address_of!(crate::errors::unhandled_exception_filter),
+        "RaiseException" => address_of!(crate::x64_eh::raise_exception),
+        "_CxxThrowException" => address_of!(crate::exception::cxx_throw_exception),
+        "__C_specific_handler" => address_of!(crate::exception::c_specific_handler),
+        "__CxxFrameHandler3" => address_of!(crate::exception::cxx_frame_handler3),
+        "__CxxFrameHandler4" => address_of!(crate::exception::cxx_frame_handler4),
         "OutputDebugStringA" => address_of!(crate::errors::output_debug_string_a),
         "OutputDebugStringW" => address_of!(crate::errors::output_debug_string_w),
         // api-ms-win-core-synch* (sync.rs)
@@ -2486,11 +2498,20 @@ mod tests {
                 "MSVCP140.dll!{symbol} should resolve"
             );
         }
-        // VCRUNTIME140 memory helpers are answered; the C++ EH symbols are not.
+        // VCRUNTIME140 memory helpers and C++ EH symbols are answered now.
         assert!(imports.resolve("VCRUNTIME140.dll", "memcpy").is_some());
         assert!(imports
             .resolve("VCRUNTIME140.dll", "_CxxThrowException")
-            .is_none());
+            .is_some());
+        assert!(imports
+            .resolve("VCRUNTIME140.dll", "__C_specific_handler")
+            .is_some());
+        assert!(imports
+            .resolve("VCRUNTIME140.dll", "__CxxFrameHandler3")
+            .is_some());
+        assert!(imports
+            .resolve("VCRUNTIME140_1.dll", "__CxxFrameHandler4")
+            .is_some());
         // Symbols the runtime does not implement still come back as `None`, so
         // the loader keeps its explicit-failure stub.
         assert!(imports

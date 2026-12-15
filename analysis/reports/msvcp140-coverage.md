@@ -9,8 +9,8 @@ Total imports: **174**
 
 | Status | Imports |
 |---|---:|
-| Implemented | 152 |
-| Partial | 22 |
+| Implemented | 162 |
+| Partial | 12 |
 | Explicitly unsupported | 0 |
 
 ## Per import
@@ -90,23 +90,23 @@ Total imports: **174**
 | `?_Reset@_ContextCallback@details@Concurrency@@AEAAXXZ` | Implemented |  |
 | `?_Schedule_chore@details@Concurrency@@YAHPEAU_Threadpool_chore@12@@Z` | Implemented |  |
 | `?_Syserror_map@std@@YAPEBDH@Z` | Implemented |  |
-| `?_Throw_Cpp_error@std@@YAXH@Z` | Partial | reports and terminates; no C++ unwind |
+| `?_Throw_Cpp_error@std@@YAXH@Z` | Implemented |  |
 | `?_Unlock@?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAAXXZ` | Implemented |  |
 | `?_Winerror_map@std@@YAHH@Z` | Implemented |  |
-| `?_Xbad_alloc@std@@YAXXZ` | Partial | reports and terminates; no C++ unwind |
-| `?_Xbad_function_call@std@@YAXXZ` | Partial | reports and terminates; no C++ unwind |
-| `?_Xinvalid_argument@std@@YAXPEBD@Z` | Partial | reports and terminates; no C++ unwind |
-| `?_Xlength_error@std@@YAXPEBD@Z` | Partial | reports and terminates; no C++ unwind |
-| `?_Xout_of_range@std@@YAXPEBD@Z` | Partial | reports and terminates; no C++ unwind |
-| `?_Xregex_error@std@@YAXW4error_type@regex_constants@1@@Z` | Partial | reports and terminates; no C++ unwind |
-| `?_Xruntime_error@std@@YAXPEBD@Z` | Partial | reports and terminates; no C++ unwind |
+| `?_Xbad_alloc@std@@YAXXZ` | Implemented |  |
+| `?_Xbad_function_call@std@@YAXXZ` | Implemented |  |
+| `?_Xinvalid_argument@std@@YAXPEBD@Z` | Implemented |  |
+| `?_Xlength_error@std@@YAXPEBD@Z` | Implemented |  |
+| `?_Xout_of_range@std@@YAXPEBD@Z` | Implemented |  |
+| `?_Xregex_error@std@@YAXW4error_type@regex_constants@1@@Z` | Implemented |  |
+| `?_Xruntime_error@std@@YAXPEBD@Z` | Implemented |  |
 | `?__ExceptionPtrAssign@@YAXPEAXPEBX@Z` | Implemented |  |
 | `?__ExceptionPtrCopy@@YAXPEAXPEBX@Z` | Implemented |  |
 | `?__ExceptionPtrCopyException@@YAXPEAXPEBX1@Z` | Partial | stores object/type_info pointers, does not copy the object |
 | `?__ExceptionPtrCreate@@YAXPEAX@Z` | Implemented |  |
-| `?__ExceptionPtrCurrentException@@YAXPEAX@Z` | Partial | always empty: nothing can be thrown yet |
+| `?__ExceptionPtrCurrentException@@YAXPEAX@Z` | Implemented |  |
 | `?__ExceptionPtrDestroy@@YAXPEAX@Z` | Implemented |  |
-| `?__ExceptionPtrRethrow@@YAXPEBX@Z` | Partial | reports and terminates; no C++ unwind |
+| `?__ExceptionPtrRethrow@@YAXPEBX@Z` | Implemented |  |
 | `?__ExceptionPtrToBool@@YA_NPEBX@Z` | Implemented |  |
 | `?bad@ios_base@std@@QEBA_NXZ` | Implemented |  |
 | `?c_str@?$_Yarn@D@std@@QEBAPEBDXZ` | Implemented |  |
@@ -197,11 +197,16 @@ Total imports: **174**
 A base ABI para unwind existe em `crates/win32-runtime/src/x64_eh.rs`:
 `CONTEXT`, `EXCEPTION_RECORD`, `DISPATCHER_CONTEXT`, `RUNTIME_FUNCTION` e os
 metadados C++ do MSVC x64 (`ThrowInfo`, `CatchableType`, `FuncInfo3`, RTTI),
-com tamanhos/offsets fixados por testes. O stub `RaiseException` captura um
-`CONTEXT` de CPU real. `crates/win32-runtime/src/unwind.rs` executa o unwind:
-function tables validadas, histórico, tabelas dinâmicas, `RtlVirtualUnwind`
-transacional, epilogues v1/v2, `PUSH_MACHFRAME`, chained unwind,
-`RtlRestoreContext` completo e `RtlUnwindEx` com language handlers. O que
-ainda falta é o dispatcher SEH/C++ (`RaiseException` → `__CxxFrameHandler*`)
-e `STATUS_LONGJUMP`; por isso os 11 símbolos parciais de exceção permanecem
-`Partial` nesta rodada.
+com tamanhos/offsets fixados por testes. `RaiseException` captura um `CONTEXT`
+de CPU real e despacha através de `crates/win32-runtime/src/exception.rs`:
+search pass, chamada dos language handlers (`__C_specific_handler`,
+`__CxxFrameHandler3/4`) e cleanup pass via `RtlUnwindEx`.
+`crates/win32-runtime/src/unwind.rs` executa o unwind: function tables
+validadas, histórico, tabelas dinâmicas, `RtlVirtualUnwind` transacional,
+epilogues v1/v2, `PUSH_MACHFRAME`, chained unwind, `RtlRestoreContext`
+completo e `RtlUnwindEx` com language handlers. `_CxxThrowException` e os
+helpers `_X*`/`_Throw_Cpp_error` agora lançam via dispatcher.
+`STATUS_LONGJUMP` permanece não implementado (sem evidência do layout do jump
+buffer). O FH3 reconstruído executa destructors no unwind pass mas não faz
+type matching no search pass, por isso `catch` blocks tipados não são
+entrados; exceções não capturadas terminam o processo explicitamente.

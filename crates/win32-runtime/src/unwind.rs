@@ -1035,7 +1035,11 @@ fn decode_epilogue(
     }
 }
 
-fn get_establisher_frame(context: &Context, info: &UnwindInfo, code_offset: u64) -> Result<u64> {
+fn get_establisher_frame(
+    context: &Context,
+    info: &UnwindInfo,
+    code_offset: u64,
+) -> Result<u64> {
     if info.frame_register == 0 {
         return Ok(context.rsp);
     }
@@ -1633,6 +1637,116 @@ pub fn make_dispatcher_context(
         scope_index,
         fill0: 0,
     }
+}
+
+/// Dispatch an exception through the registered unwind tables.
+///
+/// Returns `true` only when a handler accepted the exception and control was
+/// transferred (via `resume_context`, so this function does not actually
+/// return on that path). Returns `false` when no handler accepted it; the
+/// caller must then abort explicitly.
+pub fn dispatch_exception(record: *mut ExceptionRecord, context: *mut Context) -> bool {
+    if record.is_null() || context.is_null() {
+        return false;
+    }
+    // SAFETY: caller-owned pointers.
+    let mut working = unsafe { *context };
+
+    let mut frames = 0usize;
+    loop {
+        if frames >= UNWIND_MAX_FRAMES {
+            break;
+        }
+        if working.rip == 0 {
+            break;
+        }
+        let Some((image_base, entry_ptr)) = find_entry(working.rip) else {
+            break;
+        };
+        // SAFETY: registry entry is leaked and immutable.
+        let entry = unsafe { &*entry_ptr };
+        let function_begin = image_base.saturating_add(u64::from(entry.raw.begin_address));
+        if working.rip < function_begin {
+            break;
+        }
+        let code_offset = working.rip - function_begin;
+        let establisher =
+            get_establisher_frame(&working, &entry.info, code_offset).unwrap_or(working.rsp);
+
+        if entry.info.flags as u32 & UNW_FLAG_EHANDLER != 0 {
+            let (handler, handler_data) =
+                resolve_handler(image_base, &entry.info, UNW_FLAG_EHANDLER)
+                    .unwrap_or((0usize, std::ptr::null_mut()));
+            if handler != 0 {
+                let mut dispatcher = DispatcherContext {
+                    control_pc: working.rip,
+                    image_base,
+                    function_entry: &entry.raw as *const RuntimeFunction as *mut RuntimeFunction,
+                    establisher_frame: establisher,
+                    target_ip: 0,
+                    context_record: &mut working,
+                    language_handler: handler,
+                    handler_data,
+                    history_table: std::ptr::null_mut(),
+                    scope_index: 0,
+                    fill0: 0,
+                };
+                // SAFETY: handler address comes from a validated UNWIND_INFO.
+                let function: LanguageHandler = unsafe { std::mem::transmute(handler) };
+                let disposition =
+                    unsafe { function(record, establisher, &mut working, &mut dispatcher) };
+                match disposition {
+                    x if x == crate::x64_eh::EXCEPTION_CONTINUE_EXECUTION => {
+                        // SAFETY: caller-owned context.
+                        unsafe { *context = working };
+                        crate::x64_eh::resume_context(unsafe { &*context })
+                    }
+                    1 => {
+                        let target_ip = dispatcher.target_ip;
+                        if target_ip != 0 {
+                            // SAFETY: record and context are caller-owned.
+                            unsafe {
+                                (*record).exception_flags |=
+                                    EXCEPTION_UNWINDING | EXCEPTION_EXIT_UNWIND;
+                            }
+                            rtl_unwind_ex(
+                                establisher as *mut std::ffi::c_void,
+                                target_ip as *mut std::ffi::c_void,
+                                record,
+                                std::ptr::null_mut(),
+                                context,
+                                std::ptr::null_mut(),
+                            );
+                            return true;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        // Virtual-unwind one frame to reach the caller.
+        let mut pointers = NonvolatileContextPointers::default();
+        let mut handler_data_out = std::ptr::null_mut();
+        let mut establisher_out = 0u64;
+        let prev_rsp = working.rsp;
+        let _ = rtl_virtual_unwind(
+            0,
+            image_base,
+            working.rip,
+            &entry.raw as *const RuntimeFunction,
+            &mut working,
+            &mut handler_data_out,
+            &mut establisher_out,
+            &mut pointers,
+        );
+        if working.rsp <= prev_rsp {
+            break;
+        }
+        frames += 1;
+    }
+
+    false
 }
 
 #[cfg(test)]

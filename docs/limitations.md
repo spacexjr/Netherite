@@ -105,8 +105,9 @@ implementação ainda não existe).
   `VCRUNTIME140*`: 9 handlers compartilhados de memória/string e 16 imports
   sem implementação.
 - O bloco C++ ainda exige ABI real para `basic_ios`/`basic_ostream` e
-  formatadores, `codecvt`/`numpunct`/`time_get`/`time_put`, exceções e unwind
-  (`_CxxThrowException`, `__CxxFrameHandler*`). O `basic_streambuf<char>` já
+  formatadores, `codecvt`/`numpunct`/`time_get`/`time_put`. `_CxxThrowException`
+  e `__CxxFrameHandler*` agora têm dispatcher SEH/C++; type matching de `catch`
+  permanece ausente. O `basic_streambuf<char>` já
   tem o corpo base implementado; `basic_filebuf` e string streams ainda não
   têm vtable própria.
 
@@ -206,8 +207,8 @@ implementação ainda não existe).
 - A família `__stdio_common_*` tem implementação inicial e testes, mas ainda
   não cobre integralmente formatação, locale e scansets da UCRT.
 - `LoadLibrary`/`GetProcAddress` de DLLs aplicativas.
-- **C++ iostreams/locale ABI** (`MSVCP140`): 152 imports implementados, 22
-  parciais (11 de exceções/unwind, 6 de log PPL sem ETW, `_Getcoll`, `_Strcoll`/`_Strxfrm` em locale C, `_CallInContext` (MTA direto; marshaling de contexto COM capturado ainda ausente) e
+- **C++ iostreams/locale ABI** (`MSVCP140`): 162 imports implementados, 12
+  parciais (1 de exceção — `__ExceptionPtrCopyException` —, 6 de log PPL sem ETW, `_Getcoll`, `_Strcoll`/`_Strxfrm` em locale C, `_CallInContext` (MTA direto; marshaling de contexto COM capturado ainda ausente) e
   `std::cout` como streambuf reconstruído), 0 no scaffold.
   `basic_filebuf` continua fora do escopo dos imports do alvo.
 - **Exceções C++**: o `pe-analyzer` decodifica `.pdata`, `RUNTIME_FUNCTION`
@@ -221,10 +222,12 @@ implementação ainda não existe).
   `rep ret`, `add rsp`, `lea rsp`, pops, `jmp` relativo), `PUSH_MACHFRAME`
   com e sem error code, chained unwind, `RtlRestoreContext` completo
   (GPR, XMM0-15, MXCSR, EFLAGS, RIP, RSP) e `RtlUnwindEx` com caminhada de
-  frames e chamada de language handlers. Ainda faltam o dispatcher SEH/C++
-  (`RaiseException` → `__CxxFrameHandler*`), `STATUS_LONGJUMP` e a semântica
-  de `catch`; por isso os helpers `_X*` e `__ExceptionPtrRethrow` continuam
-  terminando o processo.
+  frames e chamada de language handlers. O dispatcher SEH/C++ está implementado
+  em `win32-runtime::exception`: search pass, `__C_specific_handler`/
+  `__CxxFrameHandler3/4` e cleanup pass via `RtlUnwindEx`; `_CxxThrowException`
+  e os helpers `_X*`/`_Throw_Cpp_error` agora lançam via dispatcher.
+  `STATUS_LONGJUMP` e o type matching de `catch` no FH3 permanecem ausentes;
+  exceções não capturadas terminam o processo explicitamente.
 
 ---
 
@@ -319,13 +322,15 @@ loader: precisam ser reconstruídos. Estado atual:
   para locale nomeado, com desvio documentado em relação ao Windows NLS e falha explícita sem backend.
 - **`ios_base`/`basic_ios<char>`** (`msvcpp_ios.rs`): estado, flags, precisão,
   largura e locale são reais; `clear` força `badbit` sem streambuf e segue a
-  máscara `_Statmask`. Desvios: exceções de `clear` não podem ser lançadas
-  (sem unwind C++: reporta e termina), `_Callfns` nunca roda porque
+  máscara `_Statmask`. Desvios: exceções de `clear` são lançadas via
+  dispatcher SEH/C++ (type matching de `catch` não implementado), `_Callfns`
+  nunca roda porque
   `register_callback` não é importado, `widen` é a identidade
   (`ctype<char>`), e `init(..., true)` registra o stream para flush no exit
   via `atexit`.
-- **VCRUNTIME**: 9 imports de memória/string usam handlers compartilhados; 16
-  imports, incluindo exceções e unwind, continuam sem implementação.
+- **VCRUNTIME**: `_CxxThrowException`, `__C_specific_handler`, `__CxxFrameHandler3/4`
+  têm implementação real (dispatcher SEH/C++). Demais imports de memória/string
+  usam handlers compartilhados.
 - **`basic_ostream`/`basic_istream` e `std::cout`** (`msvcpp_iostream.rs`):
   o layout foi medido no executável original
   (`analysis/reports/exe-ostream-refs.txt`, gerado por

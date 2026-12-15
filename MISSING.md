@@ -52,7 +52,7 @@ mas depois · **RISCO** = precisa de investigação antes de estimar.
   locale/grouping/arredondamento, `_Yarn`, locale/facets reais incluindo
   `codecvt` UTF-8/CP1252 e `time_get`/`time_put` com nomes e semanas, e
   `std::cout` via `stdout` C). Os outros 22 funcionam com desvio documentado
-  (11 de unwind/exceções C++, 6 de log PPL sem ETW, `_CallInContext` (marshaling COM capturado; MTA direto implementado),
+  (1 de unwind/exceção C++ remanescente — `__ExceptionPtrCopyException`; 6 de log PPL sem ETW, `_CallInContext` (marshaling COM capturado; MTA direto implementado),
   `_Getcoll` e `cout` como streambuf reconstruído).
   Status por símbolo em `analysis/reports/msvcp140-coverage.md`.
 - **Winsock por ordinal**: `WS2_32!#8/#9/#14/#15` (`htonl/htons/ntohl/ntohs`).
@@ -76,7 +76,7 @@ mas depois · **RISCO** = precisa de investigação antes de estimar.
 - A formatação/leitura usa o locale do stream (`numpunct`/`grouping` e
   arredondamento half-away-from-zero); `_Strcoll`/`_Strxfrm` usam ICU/CLDR para locales nomeados, com CP1252/UTF-8; isso não é idêntico às regras NLS do Windows e falha explicitamente sem ICU ou locale suportado. Os desvios restantes
   estão listados símbolo a símbolo no relatório (22 parciais).
-- Sem unwind C++ (`_X*` reportam e encerram); o PPL executa chores num pool
+- Unwind C++ parcial: `_X*`/`_Throw_Cpp_error` agora lançam via dispatcher; FH3 reconstruído executa destructors no unwind pass mas não faz type matching no search pass; o PPL executa chores num pool
   real de threads com trace em ring buffer (sem ETW) e `_CallInContext`
   reporta e encerra.
 - Dos 1012 imports: **475 têm implementação direta** (antes do MSVCP140 final
@@ -102,7 +102,7 @@ loader de DLLs de app (`GetProcAddress`) → inicialização GDK → boot**.
 | 3 | **Camada de imports** | São 1012 símbolos em 88 DLLs. Sem resolução, a primeira chamada indireta cai em endereço inválido. | **Parcial**: 475 imports com implementação direta (os 174 do MSVCP140 entre eles) e 537 em stubs de falha explícita. Resolução por ordinal (Winsock) implementada. |
 | 4 | **Win32 núcleo** | Memória, arquivos, threads, sincronização, heaps, erros, bibliotecas e registro são pré-requisito de qualquer boot. | **Iniciado**: tempo, processo/thread, ambiente, FLS, `SYSTEM_INFO`, heap, sincronização, threads C11, `GetStartupInfoW`, `GetModuleFileName*`, `LoadLibraryEx*`/`GetModuleHandle*`. Faltam arquivos, registro e carregamento real de DLLs de app. |
 | 5 | **CRT / C++ runtime** | 416 imports: `MSVCP140` (174, C++ ABI), `VCRUNTIME140*` (25), `api-ms-win-crt-*` (199), `MallocRedirect` (18). Não dá para linkar `libstdc++` direto. | **CRT C**: 199/199 imports UCRT implementados, incluindo `_beginthreadex`. `MSVCP140`: 152 implementados, 22 parciais e 0 sem handler. `VCRUNTIME140*`: 9 handlers compartilhados de memória/string e 16 ausentes. |
-| 6 | **Exceções/unwind** | O alvo usa `.pdata`, `__C_specific_handler`, `__CxxFrameHandler3`/`4` e `RaiseException`; sem unwind, qualquer exceção C++ aborta. | **Execução pronta**: parser valida `.pdata`/`UNWIND_INFO`; `win32-runtime::unwind` registra function tables validadas, mantém `UNWIND_HISTORY_TABLE`, aceita tabelas dinâmicas, executa `RtlVirtualUnwind` transacional (opcodes, epilogues v1/v2, `PUSH_MACHFRAME`, chained), restaura o contexto completo e caminha frames em `RtlUnwindEx` chamando language handlers. Falta o dispatcher SEH/C++ (`RaiseException` → `__CxxFrameHandler*`) e `STATUS_LONGJUMP`. |
+| 6 | **Exceções/unwind** | O alvo usa `.pdata`, `__C_specific_handler`, `__CxxFrameHandler3`/`4` e `RaiseException`; sem unwind, qualquer exceção C++ aborta. | **Execução pronta**: parser valida `.pdata`/`UNWIND_INFO`; `win32-runtime::unwind` registra function tables validadas, mantém `UNWIND_HISTORY_TABLE`, aceita tabelas dinâmicas, executa `RtlVirtualUnwind` transacional (opcodes, epilogues v1/v2, `PUSH_MACHFRAME`, chained), restaura o contexto completo e caminha frames em `RtlUnwindEx` chamando language handlers. Dispatcher SEH/C++ implementado em `win32-runtime::exception` (`RtlDispatchException`-style search pass, `__C_specific_handler`/`__CxxFrameHandler3/4`, cleanup pass via `RtlUnwindEx`); `_CxxThrowException` e os helpers `_X*`/`_Throw_Cpp_error` lançam via dispatcher. Falta `STATUS_LONGJUMP` e type matching de `catch` no FH3. |
 | 7 | **Shim GDK** | `QueryApiImpl` existe, mas faltam 5 dos 6 exports e todas as vtables. `XGameRuntimeInitialize` é chamado no sign-in. | Ver §4. |
 | 8 | **Loader de DLLs** | `LoadLibraryA/W` e `LoadLibraryExW/A` já respondem, mas carregam só bibliotecas de sistema; as 88 DLLs do jogo precisam ser mapeadas, relocadas e resolvidas em ordem. | **Parcial**: `LoadLibraryExW(xgameruntime.dll)` retorna falha explícita; `GetProcAddress` ainda devolve `null`. Próximo bloqueio após a STL. |
 
@@ -272,7 +272,7 @@ Tabela completa das 88 bibliotecas no [Apêndice A](#apêndice-a--imports-por-dl
 
 | Risco | Impacto | Ação necessária |
 |---|---|---|
-| CRT C++ MSVC (416 imports) | Pode inviabilizar bibliotecas C++ (`MSVCP140`, `cohtml`, `fmod`) sem uma ABI compatível | CRT C e núcleo de `locale`/`iostream` reconstruídos; `MSVCP140` com 154/174 implementados e 20 parciais documentados (20 restantes concentrados em unwind/exceções e ETW) |
+| CRT C++ MSVC (416 imports) | Pode inviabilizar bibliotecas C++ (`MSVCP140`, `cohtml`, `fmod`) sem uma ABI compatível | CRT C e núcleo de `locale`/`iostream` reconstruídos; `MSVCP140` com 162/174 implementados e 12 parciais documentados (concentrados em ETW, NLS, COM e `cout`) |
 | GDK estático no EXE | Não basta trocar DLL; interfaces são resolvidas por IID | Implementar shim + vtables (ADR 0002/0003) |
 | Exceções C++ | Boot pode abortar na primeira exceção | Unwind + handlers |
 | `.xbld` | Sem semântica documentada | Análise da seção/inicialização |
@@ -302,7 +302,7 @@ Tabela completa das 88 bibliotecas no [Apêndice A](#apêndice-a--imports-por-dl
 4. **CRT/C++ mínimo** para o subconjunto realmente chamado.
    - **Em andamento**: CRT C majoritariamente pronto; `MSVCP140` com
      mutex/CV/thread e `_Locimp`/`_Getcat` mínimos. Próximo: facets reais
-     (`ctype`/`collate`/`numpunct`), formatadores de iostream e unwind.
+     (`ctype`/`collate`/`numpunct`), formatadores de iostream e type matching de `catch` no FH3.
 5. **Shim GDK**: 5 exports + vtable XUser (`0x38`/`0x40`/`0x20` primeiro).
 6. **Gráficos/áudio/entrada** somente após saber o que o boot chama.
 7. **`elf-builder` + `dist/netherite`** e instalação aditiva (ADR 0004).
