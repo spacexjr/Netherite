@@ -178,6 +178,14 @@ pub extern "win64" fn ios_base_dtor(this: *mut u8) {
     if this.is_null() {
         return;
     }
+
+    // Unregister before releasing resources to prevent stale pointers
+    // from being accessed by flush_standard_streams at process exit.
+    STANDARD_STREAMS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .retain(|&address| address != this as usize);
+
     let object = base(this);
     // SAFETY: `object` is an `ios_base`; `_Ploc` came from `new_locale_box`.
     unsafe {
@@ -868,5 +876,20 @@ mod tests {
             let state = (*pointer.cast::<BasicIos>()).base.mystate;
             assert_eq!(state, BADBIT, "no buffer means badbit, as in MSVC");
         }
+
+        assert!(STANDARD_STREAMS
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .contains(&(pointer as usize)));
+
+        ios_base_dtor(pointer);
+
+        assert!(
+            !STANDARD_STREAMS
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .contains(&(pointer as usize)),
+            "destroyed stream must not remain registered"
+        );
     }
 }
