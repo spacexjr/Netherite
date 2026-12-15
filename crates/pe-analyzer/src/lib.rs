@@ -11,6 +11,8 @@ use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+pub mod unwind;
+
 // ---------------------------------------------------------------------------
 // Errors
 // ---------------------------------------------------------------------------
@@ -196,6 +198,9 @@ pub struct PeInfo {
     /// Function boundaries from the x64 exception directory (`.pdata`).
     /// These are authoritative unwind records, not heuristic code discovery.
     pub exception_functions: Vec<FunctionRange>,
+    /// Decoded x64 RUNTIME_FUNCTION and UNWIND_INFO metadata. Parsing only;
+    /// executing Windows unwind handlers remains the runtime's responsibility.
+    pub exception_unwind: Vec<unwind::RuntimeFunction>,
     /// TLS callback RVAs resolved from the TLS directory.
     pub tls_callbacks: Vec<u32>,
     /// Number of base-relocation blocks in `.reloc`.
@@ -464,25 +469,18 @@ pub fn parse_bytes(path: PathBuf, bytes: &[u8]) -> Result<PeInfo> {
 
     let tls_present = dir(9).is_some();
 
-    // x64 exception table: RUNTIME_FUNCTION = { Begin, End, UnwindInfo } (12 bytes).
-    // This enumerates real function extents even when full disassembly is too
-    // expensive, and is independent of any heuristic.
-    let mut exception_functions = Vec::new();
-    if let Some((rva, size)) = dir(3) {
-        if let Some(off) = rva_to_offset(rva) {
-            let count = (size as usize / 12).min(bytes.len().saturating_sub(off) / 12);
-            exception_functions.reserve(count);
-            for i in 0..count {
-                let e = off + i * 12;
-                let begin = u32_at(bytes, e, "RUNTIME_FUNCTION.Begin")?;
-                let end = u32_at(bytes, e + 4, "RUNTIME_FUNCTION.End")?;
-                if begin != 0 && end > begin {
-                    exception_functions.push(FunctionRange { begin, end });
-                }
-            }
-        }
-    }
-    exception_functions.shrink_to_fit();
+    // Decode the x64 exception directory and every referenced UNWIND_INFO.
+    // This validates metadata only; it does not execute unwind opcodes/handlers.
+    let exception_unwind = match dir(3) {
+        Some((rva, size)) if size != 0 => unwind::parse_exception_directory(
+            bytes, rva, size, &rva_to_offset,
+        ).map_err(PeError::Malformed)?,
+        _ => Vec::new(),
+    };
+    let exception_functions = exception_unwind.iter().map(|entry| FunctionRange {
+        begin: entry.begin_address,
+        end: entry.end_address,
+    }).collect();
 
     // TLS callbacks: pointer array in the TLS directory's AddressOfCallBacks.
     let mut tls = None;
@@ -614,6 +612,7 @@ pub fn parse_bytes(path: PathBuf, bytes: &[u8]) -> Result<PeInfo> {
         tls_present,
         tls,
         exception_functions,
+        exception_unwind,
         tls_callbacks,
         relocation_count,
         relocations,
@@ -1082,7 +1081,10 @@ mod tests {
             let e = fo(0x2200) + i * 12;
             b[e..e + 4].copy_from_slice(&begin.to_le_bytes());
             b[e + 4..e + 8].copy_from_slice(&end.to_le_bytes());
+            b[e + 8..e + 12].copy_from_slice(&0x2230u32.to_le_bytes());
         }
+        // Version 1 UNWIND_INFO, with no prologue codes or handler.
+        b[fo(0x2230)] = 1;
         // TLS directory (index 9), callbacks array at 0x2260.
         b[dirs + 72..dirs + 76].copy_from_slice(&0x2240u32.to_le_bytes());
         b[dirs + 76..dirs + 80].copy_from_slice(&0x28u32.to_le_bytes());
@@ -1095,6 +1097,9 @@ mod tests {
         assert_eq!(info.exception_functions.len(), 2);
         assert_eq!(info.exception_functions[0].begin, 0x1000);
         assert_eq!(info.exception_functions[1].end, 0x1200);
+        assert_eq!(info.exception_unwind.len(), 2);
+        assert_eq!(info.exception_unwind[0].unwind_info.version, 1);
+        assert!(info.exception_unwind[0].unwind_info.codes.is_empty());
         assert_eq!(info.tls_callbacks, vec![0x1000]);
     }
 
