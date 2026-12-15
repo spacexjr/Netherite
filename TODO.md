@@ -13,7 +13,7 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 - [x] Fase 1 — Reconhecimento
 - [x] Fase 2 — Engenharia reversa concluída
 - [x] Fase 3 — Primeiro protótipo (workspace + parser + CLI funcionando)
-- [ ] Fase 4 — Portabilidade de APIs (**parcial**: 13 IIDs/82 thunks, `QueryApiImpl` e duas vtables XUser registradas; exports e interfaces restantes pendentes)
+- [ ] Fase 4 — Portabilidade de APIs (**parcial**: 14 IIDs/82 thunks, `QueryApiImpl` e duas vtables XUser registradas; exports e interfaces restantes pendentes)
 - [ ] Fase 5 — Xbox Live / autenticação (**backend Rust integrado ao CLI; validação com Client ID próprio pendente após HTTP 403 em Minecraft Services**)
 - [ ] Fase 6 — ELF nativo (**em andamento**: PE mapeado/relocado/protegido e `netherite-run` para no entry point)
 - [ ] Fase 7 — Validação final
@@ -26,7 +26,7 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 
 **Concluído:** xrefs (`analysis/reports/exe-gdk-surface.tsv`) e descompilação das 19 funções + TLS (`analysis/reports/exe-gdk-decompilation.md`). GDK estático **confirmado** (ADR 0002). Loader shim estático com 6 exports de `xgameruntime.dll` + 13 IIDs identificados via `scripts/xbl-thunks.py`.
 
-**Concluído:** crates `pe-loader` (image builder em memória) e `gdk-runtime` (13 IIDs + stats de vtable) adicionados ao workspace; `cargo test` e `cargo build` limpos.
+**Concluído:** crates `pe-loader` (image builder em memória) e `gdk-runtime` (14 IIDs (13 do scan original + IID oculto CEF4FAC0…) + stats de vtable) adicionados ao workspace; `cargo test` e `cargo build` limpos.
 
 **Alvo intocado:** 12.952 arquivos, hash em `analysis/hashes/sha256-tree-20261209T150513Z.txt`.
 
@@ -108,7 +108,7 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 - [x] `scripts/hash-target.sh` e `scripts/analyze-ghidra.sh`
 - [x] Relatórios gerados para os 89 módulos
 - [x] `crates/pe-loader`: image builder em memória com relocações, IAT patching e TLS callbacks — 6 testes passando (1 ignored, exige o alvo)
-- [x] `crates/gdk-runtime`: 13 IIDs e stats de slots de vtable; `iid_stats()` retorna os 13 IIDs ordenados por frequência
+- [x] `crates/gdk-runtime`: 14 IIDs (incluindo o segundo GUID oculto) e stats de slots de vtable; `iid_stats()` retorna os 13 IIDs ordenados por frequência
 
 ### 3.2 Concluído
 
@@ -135,7 +135,7 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 
 - [x] Definir estratégia: interposição de símbolos no loader PE (`pe-loader`) com bibliotecas `libnetherite_*.so` resolvidas por `$ORIGIN`
 - [x] `crates/task-queue` — fila real com thread de trabalho, ordem preservada, `close` com join e falha explícita após fechamento — 6 testes comportamentais
-- [x] `crates/gdk-runtime` — tabela de 13 IIDs (`Guid` com layout Windows), 82 thunks e slots de vtable + `find_iid`/`total_thunks` — 8 testes
+- [x] `crates/gdk-runtime` — tabela de 14 IIDs (`Guid` com layout Windows, incluindo o segundo GUID oculto), 82 thunks e slots de vtable + `find_iid`/`total_thunks` — 8 testes
 - [x] `crates/gdk-runtime` — `QueryApiImpl` com ABI recuperada (3 argumentos, `extern "system"`), validação de ponteiros e entrega de vtables para as interfaces `01ACD177…` e `CEF4FAC0…`; IIDs desconhecidos retornam `REGDB_E_CLASSNOTREG`
 - [x] `crates/api-database` — catálogo com evidência obrigatória, parser estrito e `bundled_catalog()` integrado ao `netherite report` — 8 testes
 - [x] Integração mínima: `netherite report` imprime as 13 interfaces e o catálogo de APIs (crates deixaram de ser órfãos)
@@ -249,7 +249,7 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 | Análise completa do alvo (1.051.502 procedimentos, 95.365 strings) | ✅ Concluído |
 | Parser PE próprio, 89 módulos, 14.697 imports, 1.301 arestas | ✅ Concluído |
 | GDK estático confirmado (loader shim, não DLL) | ✅ Concluído |
-| 13 IIDs + 82 thunks → slots de vtable | ✅ Concluído |
+| 14 IIDs (incluindo IID oculto) + 82 thunks → slots de vtable | ✅ Concluído |
 | `crates/pe-loader` — image builder em memória + `exec::MappedImage` (mmap/relocação/IAT/proteções) | ✅ Concluído (9 testes, 3 ignored) |
 | `netherite-run` — mapeia o PE e para no entry point, relata imports | ✅ Concluído (1012 stubs; `--enter`) |
 | `pe-loader::stubs` — falha explícita por import (log + abort) | ✅ Concluído (teste de abort em filho) |
