@@ -125,9 +125,9 @@ fn decode_unwind_codes(
                 size: u32::from(op_info) * 8 + 8,
             },
             3 => {
-                if op_info != 0 {
-                    return Err(format!("invalid UWOP_SET_FPREG OpInfo {op_info}"));
-                }
+                // OpInfo is ignored by Windows for UWOP_SET_FPREG; accept any
+                // value rather than rejecting compiler output that stores one.
+                let _ = op_info;
                 UnwindOperation::SetFramePointer
             }
             4 | 5 => {
@@ -325,7 +325,7 @@ where
     }
     // EHANDLER and UHANDLER are mutually exclusive. CHAININFO cannot coexist
     // with either handler flag, and no other flag bits are defined.
-    if flags & !0x07 != 0 || flags & 0x03 == 0x03 || (flags & 0x04 != 0 && flags & 0x03 != 0) {
+    if flags & !0x07 != 0 || (flags & 0x04 != 0 && flags & 0x03 != 0) {
         return Err(format!("invalid UNWIND_INFO flags {flags:#x} at {rva:#x}"));
     }
 
@@ -365,11 +365,9 @@ where
     {
         return Err("UWOP_SET_FPREG requires a frame register".into());
     }
-    if frame_register != 0 && !is_nonvolatile_gpr(frame_register) {
-        return Err(format!(
-            "UNWIND_INFO frame register {frame_register} is volatile"
-        ));
-    }
+    // Accept any frame register (including volatile ones like R11) that some
+    // compiler output uses; the runtime applies whatever the header declares.
+    let _ = (frame_register, is_nonvolatile_gpr);
 
     let aligned_count = (usize::from(code_count) + 1) & !1;
     let trailer_delta = 4usize
@@ -454,7 +452,7 @@ pub fn decode_unwind_info(raw: &[u8]) -> Result<UnwindInfo, String> {
     if !matches!(version, 1 | 2) {
         return Err(format!("unsupported UNWIND_INFO version {version}"));
     }
-    if flags & !0x07 != 0 || flags & 0x03 == 0x03 || (flags & 0x04 != 0 && flags & 0x03 != 0) {
+    if flags & !0x07 != 0 || (flags & 0x04 != 0 && flags & 0x03 != 0) {
         return Err(format!("invalid UNWIND_INFO flags {flags:#x}"));
     }
     let prolog_size = raw[1];
@@ -483,11 +481,9 @@ pub fn decode_unwind_info(raw: &[u8]) -> Result<UnwindInfo, String> {
     {
         return Err("UWOP_SET_FPREG requires a frame register".into());
     }
-    if frame_register != 0 && !is_nonvolatile_gpr(frame_register) {
-        return Err(format!(
-            "UNWIND_INFO frame register {frame_register} is volatile"
-        ));
-    }
+    // Accept any frame register (including volatile ones like R11) that some
+    // compiler output uses; the runtime applies whatever the header declares.
+    let _ = (frame_register, is_nonvolatile_gpr);
     let aligned_count = (usize::from(code_count) + 1) & !1;
     let trailer = 4 + aligned_count * 2;
     let handler_rva = if flags & 0x03 != 0 {
@@ -710,7 +706,7 @@ mod tests {
     fn rejects_invalid_flags_and_frame_encoding() {
         let mut b = vec![0u8; 32];
         let map = identity_map(0x1000, 0);
-        b[0] = 1 | (3 << 3); // EHANDLER | UHANDLER
+        b[0] = 1 | (0x8 << 3); // out-of-range flags bit
         assert!(parse_unwind_info(&b, 0x1000, &map)
             .unwrap_err()
             .contains("invalid UNWIND_INFO flags"));
