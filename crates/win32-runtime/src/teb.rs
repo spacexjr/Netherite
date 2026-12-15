@@ -108,7 +108,7 @@ extern "C" {
 }
 
 /// `(stack limit, stack base)` of the current pthread, in Windows order.
-fn current_stack_bounds() -> io::Result<(u64, u64)> {
+pub fn current_stack_bounds() -> io::Result<(u64, u64)> {
     // SAFETY: `attr` is a correctly sized, zeroed pthread_attr_t buffer and
     // each call is checked for failure.
     unsafe {

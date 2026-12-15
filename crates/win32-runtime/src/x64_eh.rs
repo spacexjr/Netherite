@@ -45,6 +45,7 @@ pub const EXCEPTION_EXECUTE_FIRST: i32 = 2;
 pub const UNW_FLAG_NHANDLER: u32 = 0;
 pub const UNW_FLAG_EHANDLER: u32 = 1;
 pub const UNW_FLAG_UHANDLER: u32 = 2;
+pub const UNW_FLAG_CHAININFO: u32 = 4;
 
 pub const EH_EXCEPTION_NUMBER: u32 = 0xe000_0000 | 0x006d_7363; // 'msc'
 pub const EH_EXCEPTION_PARAMETERS: u32 = 4;
@@ -256,6 +257,7 @@ impl Default for DispatcherContext {
 // Offsets used by the assembly stubs. Each constant is named from the ABI
 // field it addresses; the tests below pin them to the documented values.
 pub(crate) const OFF_FLAGS: u32 = 0x30;
+pub(crate) const OFF_MXCSR: u32 = 0x34;
 pub(crate) const OFF_EFLAGS: u32 = 0x44;
 pub(crate) const OFF_DR0: u32 = 0x48;
 pub(crate) const OFF_RAX: u32 = 0x78;
@@ -414,50 +416,68 @@ pub extern "win64" fn raise_exception(
 
 /// Transfer control to the machine state in `ctx`.
 ///
-/// This is the Windows `RtlRestoreContext` equivalent used at the end of a
-/// successful dispatch: every nonvolatile register is restored, then `Rip` is
-/// reached through `push`/`ret` so the stack pointer has the exact value the
-/// target frame expects.
+/// This is the Win64 `RtlRestoreContext` transfer sequence: all 16 GPRs,
+/// XMM0-15, MXCSR, EFLAGS, RIP and RSP are restored. The entry for the
+/// Win64 calling convention is `rcx`. Like the Windows implementation, the
+/// last four words below the target `RSP` are used to stage the value of
+/// `RDX`, EFLAGS and RIP so that every register can be restored, then the
+/// staged frame is consumed with `pop rdx; popfq; ret 8`. The caller must
+/// ensure `target_rsp - 32` is writable (validated in `RtlRestoreContext`).
 #[unsafe(naked)]
 pub extern "win64" fn resume_context(ctx: *const Context) -> ! {
     core::arch::naked_asm!(
-        "mov r10, rcx",
-        "mov rax, [r10 + {rax}]",
-        "mov rdx, [r10 + {rdx}]",
-        "mov rbx, [r10 + {rbx}]",
-        "mov rbp, [r10 + {rbp}]",
-        "mov rsi, [r10 + {rsi}]",
-        "mov rdi, [r10 + {rdi}]",
-        "mov r8, [r10 + {r8}]",
-        "mov r9, [r10 + {r9}]",
-        "mov r12, [r10 + {r12}]",
-        "mov r13, [r10 + {r13}]",
-        "mov r14, [r10 + {r14}]",
-        "mov r15, [r10 + {r15}]",
-        "movdqu xmm0, [r10 + {xmm0}]",
-        "movdqu xmm1, [r10 + {xmm0} + 16]",
-        "movdqu xmm2, [r10 + {xmm0} + 32]",
-        "movdqu xmm3, [r10 + {xmm0} + 48]",
-        "movdqu xmm4, [r10 + {xmm0} + 64]",
-        "movdqu xmm5, [r10 + {xmm0} + 80]",
-        "movdqu xmm6, [r10 + {xmm0} + 96]",
-        "movdqu xmm7, [r10 + {xmm0} + 112]",
-        "movdqu xmm8, [r10 + {xmm0} + 128]",
-        "movdqu xmm9, [r10 + {xmm0} + 144]",
-        "movdqu xmm10, [r10 + {xmm0} + 160]",
-        "movdqu xmm11, [r10 + {xmm0} + 176]",
-        "movdqu xmm12, [r10 + {xmm0} + 192]",
-        "movdqu xmm13, [r10 + {xmm0} + 208]",
-        "movdqu xmm14, [r10 + {xmm0} + 224]",
-        "movdqu xmm15, [r10 + {xmm0} + 240]",
-        "mov rsp, [r10 + {rsp}]",
-        "push qword ptr [r10 + {rip}]",
-        "mov rcx, [r10 + {rcx}]",
-        "mov r11, [r10 + {r11}]",
-        "mov r10, [r10 + {r10}]",
-        "ret",
+        // Stage the target frame below the destination RSP.
+        "mov rdx, [rcx + {rsp}]",
+        "mov eax, [rcx + {eflags}]",
+        "mov r8, [rcx + {rip}]",
+        "mov r9, [rcx + {rdx}]",
+        "mov [rdx - 16], r8",
+        "mov [rdx - 24], rax",
+        "mov [rdx - 32], r9",
+
+        // Restore nonvolatile and volatile integer registers.
+        "mov rbx, [rcx + {rbx}]",
+        "mov rsi, [rcx + {rsi}]",
+        "mov rdi, [rcx + {rdi}]",
+        "mov rbp, [rcx + {rbp}]",
+        "mov r10, [rcx + {r10}]",
+        "mov r11, [rcx + {r11}]",
+        "mov r12, [rcx + {r12}]",
+        "mov r13, [rcx + {r13}]",
+        "mov r14, [rcx + {r14}]",
+        "mov r15, [rcx + {r15}]",
+        "mov r8, [rcx + {r8}]",
+        "mov r9, [rcx + {r9}]",
+
+        // Restore floating-point state (XMM0-15 and MXCSR).
+        "movdqu xmm0, [rcx + {xmm0}]",
+        "movdqu xmm1, [rcx + {xmm0} + 16]",
+        "movdqu xmm2, [rcx + {xmm0} + 32]",
+        "movdqu xmm3, [rcx + {xmm0} + 48]",
+        "movdqu xmm4, [rcx + {xmm0} + 64]",
+        "movdqu xmm5, [rcx + {xmm0} + 80]",
+        "movdqu xmm6, [rcx + {xmm0} + 96]",
+        "movdqu xmm7, [rcx + {xmm0} + 112]",
+        "movdqu xmm8, [rcx + {xmm0} + 128]",
+        "movdqu xmm9, [rcx + {xmm0} + 144]",
+        "movdqu xmm10, [rcx + {xmm0} + 160]",
+        "movdqu xmm11, [rcx + {xmm0} + 176]",
+        "movdqu xmm12, [rcx + {xmm0} + 192]",
+        "movdqu xmm13, [rcx + {xmm0} + 208]",
+        "movdqu xmm14, [rcx + {xmm0} + 224]",
+        "movdqu xmm15, [rcx + {xmm0} + 240]",
+        "ldmxcsr [rcx + {mxcsr}]",
+
+        // Restore RAX and RCX, then switch to the staged target frame.
+        "mov rax, [rcx + {rax}]",
+        "mov rcx, [rcx + {rcx}]",
+        "lea rsp, [rdx - 32]",
+        "pop rdx",
+        "popfq",
+        "ret 8",
         "ud2",
         rax = const OFF_RAX,
+        rcx = const OFF_RCX,
         rdx = const OFF_RDX,
         rbx = const OFF_RBX,
         rbp = const OFF_RBP,
@@ -473,9 +493,20 @@ pub extern "win64" fn resume_context(ctx: *const Context) -> ! {
         r15 = const OFF_R15,
         rsp = const OFF_RSP,
         rip = const OFF_RIP,
-        rcx = const OFF_RCX,
+        eflags = const OFF_EFLAGS,
+        mxcsr = const OFF_MXCSR,
         xmm0 = const OFF_XMM0,
     )
+}
+
+/// Restore `ctx` and enter it; `result` is delivered in `RAX` as required by
+/// `RtlUnwindEx`/`RtlRestoreContext` return-value semantics.
+pub fn resume_context_with_result(ctx: &Context, result: u64) -> ! {
+    let mut copy = *ctx;
+    copy.rax = result;
+    // SAFETY: `copy` is a local, fully initialized CONTEXT; the asm stub reads
+    // it and never returns.
+    resume_context(&copy)
 }
 
 // ---------------------------------------------------------------------------
@@ -620,6 +651,23 @@ pub const HT_ISBADALLOCCOMPAT: u32 = 0x0000_0080;
 
 pub const BBT_UNIQUE_FUNCINFO: u32 = 1;
 
+/// Win64 `KNONVOLATILE_CONTEXT_POINTERS` (x64): 16 XMM pointers followed by
+/// 16 integer pointers. `RtlVirtualUnwind` fills the slots whose saved values
+/// it restores.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct NonvolatileContextPointers {
+    pub floating: [*mut M128A; 16],
+    pub integer: [*mut u64; 16],
+}
+
+impl Default for NonvolatileContextPointers {
+    fn default() -> Self {
+        // SAFETY: null pointers are valid for every element.
+        unsafe { core::mem::zeroed() }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -669,6 +717,8 @@ mod tests {
         assert_eq!(size_of::<UnwindMapEntry3>(), 8);
         assert_eq!(size_of::<IpToStateMapEntry>(), 8);
         assert_eq!(size_of::<FuncInfo3>(), 40);
+        assert_eq!(size_of::<NonvolatileContextPointers>(), 256);
+        assert_eq!(offset_of!(NonvolatileContextPointers, integer), 128);
         assert_eq!(offset_of!(CatchableType, p_type), 4);
         assert_eq!(offset_of!(CatchableType, this_displacement), 8);
         assert_eq!(offset_of!(ThrowInfo, p_catchable_type_array), 12);

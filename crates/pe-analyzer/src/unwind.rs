@@ -385,6 +385,97 @@ where
     })
 }
 
+/// Decode one complete `UNWIND_INFO` record from a contiguous byte slice.
+///
+/// Used for dynamically added function tables whose unwind metadata lives in
+/// mapped memory rather than in a PE file. The slice must start at the
+/// `UNWIND_INFO` header and include the code array and the optional trailer.
+pub fn decode_unwind_info(raw: &[u8]) -> Result<UnwindInfo, String> {
+    if raw.len() < 4 {
+        return Err("truncated UNWIND_INFO header".into());
+    }
+    let header = raw[0];
+    let version = header & 0x07;
+    let flags = header >> 3;
+    if !matches!(version, 1 | 2) {
+        return Err(format!("unsupported UNWIND_INFO version {version}"));
+    }
+    if flags & !0x07 != 0 || flags & 0x03 == 0x03 || (flags & 0x04 != 0 && flags & 0x03 != 0) {
+        return Err(format!("invalid UNWIND_INFO flags {flags:#x}"));
+    }
+    let prolog_size = raw[1];
+    let code_count = raw[2];
+    let frame = raw[3];
+    let frame_register = frame & 0x0f;
+    let frame_offset = frame >> 4;
+    if frame_register == 0 && frame_offset != 0 {
+        return Err("UNWIND_INFO has frame offset without a frame register".into());
+    }
+    let code_bytes_len = usize::from(code_count) * 2;
+    let code_start = 4usize;
+    let code_end = code_start + code_bytes_len;
+    if raw.len() < code_end {
+        return Err("truncated UNWIND_INFO codes".into());
+    }
+    let codes: Vec<u16> = raw[code_start..code_end]
+        .chunks_exact(2)
+        .map(|b| u16::from_le_bytes([b[0], b[1]]))
+        .collect();
+    let operations = decode_unwind_codes(version, prolog_size, &codes)?;
+    if frame_register == 0
+        && operations
+            .iter()
+            .any(|code| code.operation == UnwindOperation::SetFramePointer)
+    {
+        return Err("UWOP_SET_FPREG requires a frame register".into());
+    }
+    if frame_register != 0 && !is_nonvolatile_gpr(frame_register) {
+        return Err(format!("UNWIND_INFO frame register {frame_register} is volatile"));
+    }
+    let aligned_count = (usize::from(code_count) + 1) & !1;
+    let trailer = 4 + aligned_count * 2;
+    let handler_rva = if flags & 0x03 != 0 {
+        if raw.len() < trailer + 4 {
+            return Err("truncated UNWIND_INFO handler trailer".into());
+        }
+        let handler = u32_at(raw, trailer, "UNWIND_INFO handler")?;
+        if handler == 0 {
+            return Err("zero UNWIND_INFO handler RVA".into());
+        }
+        Some(handler)
+    } else {
+        None
+    };
+    let chained_function = if flags & 0x04 != 0 {
+        if raw.len() < trailer + RUNTIME_FUNCTION_SIZE {
+            return Err("truncated chained RUNTIME_FUNCTION".into());
+        }
+        let chain = ChainedRuntimeFunction {
+            begin_address: u32_at(raw, trailer, "chained BeginAddress")?,
+            end_address: u32_at(raw, trailer + 4, "chained EndAddress")?,
+            unwind_info_rva: u32_at(raw, trailer + 8, "chained UnwindInfoAddress")?,
+        };
+        if chain.begin_address >= chain.end_address || chain.unwind_info_rva == 0 {
+            return Err("invalid chained RUNTIME_FUNCTION".into());
+        }
+        Some(chain)
+    } else {
+        None
+    };
+    Ok(UnwindInfo {
+        version,
+        flags,
+        prolog_size,
+        code_count,
+        frame_register,
+        frame_offset,
+        codes,
+        operations,
+        handler_rva,
+        chained_function,
+    })
+}
+
 /// Parse a PE32+ exception directory. RVAs must resolve to file-backed bytes.
 pub fn parse_exception_directory<F>(
     bytes: &[u8],
