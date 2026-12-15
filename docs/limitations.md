@@ -207,7 +207,7 @@ implementação ainda não existe).
   não cobre integralmente formatação, locale e scansets da UCRT.
 - `LoadLibrary`/`GetProcAddress` de DLLs aplicativas.
 - **C++ iostreams/locale ABI** (`MSVCP140`): 152 imports implementados, 22
-  parciais (11 de exceções/unwind, 6 de log PPL sem ETW, `_Getcoll`, `_Strcoll`/`_Strxfrm` em locale C, `_CallInContext` e
+  parciais (11 de exceções/unwind, 6 de log PPL sem ETW, `_Getcoll`, `_Strcoll`/`_Strxfrm` em locale C, `_CallInContext` (MTA direto; marshaling de contexto COM capturado ainda ausente) e
   `std::cout` como streambuf reconstruído), 0 no scaffold.
   `basic_filebuf` continua fora do escopo dos imports do alvo.
 - **Exceções C++**: `_X*` e `__ExceptionPtrRethrow` reportam e terminam o

@@ -836,17 +836,78 @@ pub extern "win64" fn continuation_context_ctor(this: *mut u8) {
     unsafe { std::ptr::write_unaligned(this as *mut usize, 0) };
 }
 
-/// `void _ContextCallback::_CallInContext(const std::function<void()>&, bool) const`.
+/// MSVC x64 `std::function<void()>` stores its _Func_base pointer in
+/// the last pointer slot of its 56-byte _Storage (offset 56).
+const MSVC_FUNCTION_IMPL_OFFSET: usize = 56;
+const MSVC_FUNC_BASE_DO_CALL_SLOT: usize = 2;
+
+/// Resolve the MSVC STL _Func_base implementation from a by-value
+/// `std::function<void()>` argument. The first two virtual methods are
+/// _Copy and _Move; _Do_call is the third slot.
+unsafe fn std_function_void_invoker(function: *const u8) -> Option<(*mut std::ffi::c_void, usize)> {
+    if function.is_null() {
+        return None;
+    }
+    // SAFETY: the MSVC x64 ABI passes this non-trivial by-value object through
+    // an indirect pointer; its _Storage occupies 56 bytes and _Getimpl reads
+    // the pointer in the final slot.
+    let implementation = unsafe {
+        std::ptr::read_unaligned(
+            function.add(MSVC_FUNCTION_IMPL_OFFSET) as *const usize,
+        )
+    };
+    if implementation == 0 {
+        return None;
+    }
+    // SAFETY: a non-empty std::function points at a _Func_base-derived object.
+    let vtable = unsafe {
+        std::ptr::read_unaligned(implementation as *const *const usize)
+    };
+    if vtable.is_null() {
+        return None;
+    }
+    // SAFETY: _Func_base virtual order is _Copy, _Move, _Do_call, ...
+    let invoker = unsafe {
+        std::ptr::read_unaligned(vtable.add(MSVC_FUNC_BASE_DO_CALL_SLOT))
+    };
+    (invoker != 0).then_some((implementation as *mut std::ffi::c_void, invoker))
+}
+
+/// `void _ContextCallback::_CallInContext(std::function<void()>, bool) const`.
 ///
-/// Running the callback needs the `std::function` machinery (its virtual
-/// invoker lives in `MSVCP140.dll`) and an execution context the runtime does
-/// not model. Neither exists, so the call is an explicit failure instead of a
-/// silently skipped continuation.
-pub extern "win64" fn call_in_context(_callback: *const usize, _function: *const u8, _inline: u8) {
-    eprintln!(
-        "[netherite] MSVCP140: _ContextCallback::_CallInContext is not implemented (no execution context or std::function); aborting"
-    );
-    crate::crt_runtime::terminate()
+/// The non-WinRT MSVC PPL implementation invokes `_Func()` directly when no
+/// COM context was captured. Netherite runs this path in its MTA model, so it
+/// invokes the real MSVC `_Func_base::_Do_call` virtual slot. A captured
+/// `IContextCallback` still requires COM apartment marshaling and fails
+/// explicitly; `ignore_disconnect` only applies to that unsupported path.
+pub extern "win64" fn call_in_context(
+    callback: *const usize,
+    function: *const u8,
+    _ignore_disconnect: u8,
+) {
+    if callback.is_null() {
+        eprintln!("[netherite] MSVCP140: _CallInContext received a null context object");
+        crate::crt_runtime::terminate();
+    }
+    // SAFETY: _ContextCallback is one pointer wide and the caller supplies a
+    // live object. A null context means no apartment was captured (MTA path).
+    let context = unsafe { std::ptr::read_unaligned(callback) };
+    if context != 0 {
+        eprintln!(
+            "[netherite] MSVCP140: _CallInContext cannot marshal a captured COM context on Linux"
+        );
+        crate::crt_runtime::terminate();
+    }
+    let Some((implementation, invoker)) = (unsafe { std_function_void_invoker(function) }) else {
+        // Calling an empty std::function throws std::bad_function_call on MSVC.
+        // C++ unwinding is not available, so preserve the runtime's explicit
+        // terminate behaviour rather than silently skipping the callback.
+        throw_bad_function_call();
+    };
+    // SAFETY: _Do_call is a Win64 virtual member taking only its this pointer.
+    let invoke: unsafe extern "win64" fn(*mut std::ffi::c_void) =
+        unsafe { std::mem::transmute(invoker) };
+    unsafe { invoke(implementation) };
 }
 
 // ---------------------------------------------------------------------------
@@ -1076,6 +1137,59 @@ mod tests {
         assert_eq!(cnd_unregister_at_thread_exit(condition), ());
         crate::cpp::mtx_destroy_in_situ(mutex);
         crate::cpp::cnd_destroy_in_situ(condition);
+    }
+
+    #[test]
+    fn call_in_context_invokes_msvc_std_function_in_mta() {
+        use std::ffi::c_void;
+        use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
+
+        static CALLS: AtomicUsize = AtomicUsize::new(0);
+
+        #[repr(C)]
+        struct FakeCallable {
+            vtable: *const usize,
+        }
+
+        unsafe extern "win64" fn copy(_this: *mut c_void, _where_: *mut c_void) -> *mut c_void {
+            std::ptr::null_mut()
+        }
+        unsafe extern "win64" fn move_(_this: *mut c_void, _where_: *mut c_void) -> *mut c_void {
+            std::ptr::null_mut()
+        }
+        unsafe extern "win64" fn do_call(this: *mut c_void) {
+            assert!(!this.is_null());
+            CALLS.fetch_add(1, AtomicOrdering::SeqCst);
+        }
+
+        // _Func_base vtable starts with _Copy, _Move, _Do_call.
+        let vtable = [
+            copy as *const () as usize,
+            move_ as *const () as usize,
+            do_call as *const () as usize,
+        ];
+        let callable = FakeCallable {
+            vtable: vtable.as_ptr(),
+        };
+        // MSVC x64 std::function::_Storage has seven pointer-sized storage
+        // slots and stores _Getimpl() in the final slot (offset 56).
+        let mut function = [0usize; 8];
+        function[7] = &callable as *const FakeCallable as usize;
+        let mut context = 0usize;
+        CALLS.store(0, AtomicOrdering::SeqCst);
+
+        call_in_context(
+            std::ptr::addr_of!(context),
+            function.as_ptr().cast(),
+            0,
+        );
+        assert_eq!(CALLS.load(AtomicOrdering::SeqCst), 1);
+    }
+
+    #[test]
+    fn empty_msvc_std_function_is_detected() {
+        let function = [0usize; 8];
+        assert!(unsafe { std_function_void_invoker(function.as_ptr().cast()) }.is_none());
     }
 
     #[test]

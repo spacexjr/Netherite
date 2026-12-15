@@ -56,7 +56,7 @@ Total imports: **174**
 | `?GetCurrentThreadId@platform@details@Concurrency@@YAJXZ` | Implemented |  |
 | `?ReportUnhandledError@_ExceptionHolder@details@Concurrency@@AEAAXXZ` | Implemented |  |
 | `?_Assign@_ContextCallback@details@Concurrency@@AEAAXPEAX@Z` | Implemented |  |
-| `?_CallInContext@_ContextCallback@details@Concurrency@@QEBAXV?$function@$$A6AXXZ@std@@_N@Z` | Partial | reports and terminates: no execution context and no std::function invoker |
+| `?_CallInContext@_ContextCallback@details@Concurrency@@QEBAXV?$function@$A6AXXZ@std@@_N@Z` | Partial | invokes MSVC std::function::_Do_call in MTA; captured COM-context marshaling is unsupported |
 | `?_Capture@_ContextCallback@details@Concurrency@@AEAAXXZ` | Implemented |  |
 | `?_Decref@facet@locale@std@@UEAAPEAV_Facet_base@3@XZ` | Implemented |  |
 | `?_Getcat@?$codecvt@_WDU_Mbstatet@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z` | Implemented |  |

@@ -52,7 +52,7 @@ mas depois · **RISCO** = precisa de investigação antes de estimar.
   locale/grouping/arredondamento, `_Yarn`, locale/facets reais incluindo
   `codecvt` UTF-8/CP1252 e `time_get`/`time_put` com nomes e semanas, e
   `std::cout` via `stdout` C). Os outros 22 funcionam com desvio documentado
-  (11 de unwind/exceções C++, 6 de log PPL sem ETW, `_CallInContext`,
+  (11 de unwind/exceções C++, 6 de log PPL sem ETW, `_CallInContext` (marshaling COM capturado; MTA direto implementado),
   `_Getcoll` e `cout` como streambuf reconstruído).
   Status por símbolo em `analysis/reports/msvcp140-coverage.md`.
 - **Winsock por ordinal**: `WS2_32!#8/#9/#14/#15` (`htonl/htons/ntohl/ntohs`).
