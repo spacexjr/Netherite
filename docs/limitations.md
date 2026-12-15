@@ -214,15 +214,17 @@ implementação ainda não existe).
   e `UNWIND_INFO`, incluindo os opcodes x64 comuns (`PUSH_NONVOL`,
   `ALLOC_LARGE/SMALL`, `SAVE_NONVOL/FAR`, `SAVE_XMM128/FAR`,
   `SET_FPREG`, `PUSH_MACHFRAME`) e identifica descritores de epílogo v2,
-  handlers e encadeamento. O `win32-runtime` já define (`x64_eh.rs`) os
-  layouts ABI de `CONTEXT`, `EXCEPTION_RECORD`, `DISPATCHER_CONTEXT` e dos
-  metadados C++ do MSVC (`ThrowInfo`, `FuncInfo3`, `HandlerType3`, RTTI),
-  com asserções de tamanho/offset, e um stub `RaiseException` que captura um
-  `CONTEXT` real. Isso ainda não executa unwind nem dispatch: as operações não
-  são aplicadas ao contexto/stack, function tables não são registradas no
-  unwinder do processo e `RaiseException`/`__CxxFrameHandler*` não têm dispatcher;
-  `catch` continua indisponível.
-  Os helpers `_X*` e `__ExceptionPtrRethrow` ainda terminam o processo.
+  handlers e encadeamento. O `win32-runtime` executa o unwind em
+  `unwind.rs`: registro validado de function tables, `RtlLookupFunctionEntry`
+  com `UNWIND_HISTORY_TABLE`, `RtlAddFunctionTable`/`RtlDeleteFunctionTable`,
+  `RtlVirtualUnwind` transacional, epilogues v1/v2 (`ret`, `ret imm16`,
+  `rep ret`, `add rsp`, `lea rsp`, pops, `jmp` relativo), `PUSH_MACHFRAME`
+  com e sem error code, chained unwind, `RtlRestoreContext` completo
+  (GPR, XMM0-15, MXCSR, EFLAGS, RIP, RSP) e `RtlUnwindEx` com caminhada de
+  frames e chamada de language handlers. Ainda faltam o dispatcher SEH/C++
+  (`RaiseException` → `__CxxFrameHandler*`), `STATUS_LONGJUMP` e a semântica
+  de `catch`; por isso os helpers `_X*` e `__ExceptionPtrRethrow` continuam
+  terminando o processo.
 
 ---
 

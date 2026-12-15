@@ -198,6 +198,10 @@ A base ABI para unwind existe em `crates/win32-runtime/src/x64_eh.rs`:
 `CONTEXT`, `EXCEPTION_RECORD`, `DISPATCHER_CONTEXT`, `RUNTIME_FUNCTION` e os
 metadados C++ do MSVC x64 (`ThrowInfo`, `CatchableType`, `FuncInfo3`, RTTI),
 com tamanhos/offsets fixados por testes. O stub `RaiseException` captura um
-`CONTEXT` de CPU real. A execução dos opcodes, o registro de `.pdata` e o
-dispatch de handlers ainda não estão implementados; por isso os 11 símbolos
-parciais de exceção permanecem `Partial` nesta rodada.
+`CONTEXT` de CPU real. `crates/win32-runtime/src/unwind.rs` executa o unwind:
+function tables validadas, histórico, tabelas dinâmicas, `RtlVirtualUnwind`
+transacional, epilogues v1/v2, `PUSH_MACHFRAME`, chained unwind,
+`RtlRestoreContext` completo e `RtlUnwindEx` com language handlers. O que
+ainda falta é o dispatcher SEH/C++ (`RaiseException` → `__CxxFrameHandler*`)
+e `STATUS_LONGJUMP`; por isso os 11 símbolos parciais de exceção permanecem
+`Partial` nesta rodada.

@@ -13,23 +13,45 @@ pub struct RuntimeFunction {
     pub unwind_info: UnwindInfo,
 }
 
-
 /// One decoded Windows x64 unwind operation. Stack effects are represented
 /// in bytes; register numbers use the architectural x64 encoding.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UnwindOperation {
-    PushNonVol { register: u8 },
-    AllocateLarge { size: u32 },
-    AllocateSmall { size: u32 },
+    PushNonVol {
+        register: u8,
+    },
+    AllocateLarge {
+        size: u32,
+    },
+    AllocateSmall {
+        size: u32,
+    },
     SetFramePointer,
-    SaveNonVol { register: u8, stack_offset: u32 },
-    SaveNonVolFar { register: u8, stack_offset: u32 },
-    SaveXmm128 { register: u8, stack_offset: u32 },
-    SaveXmm128Far { register: u8, stack_offset: u32 },
-    PushMachineFrame { has_error_code: bool },
+    SaveNonVol {
+        register: u8,
+        stack_offset: u32,
+    },
+    SaveNonVolFar {
+        register: u8,
+        stack_offset: u32,
+    },
+    SaveXmm128 {
+        register: u8,
+        stack_offset: u32,
+    },
+    SaveXmm128Far {
+        register: u8,
+        stack_offset: u32,
+    },
+    PushMachineFrame {
+        has_error_code: bool,
+    },
     /// Version-2 epilog descriptor. The encoded fields are retained because
     /// their interpretation depends on the epilog layout in the function.
-    Version2Epilog { code_offset: u8, op_info: u8 },
+    Version2Epilog {
+        code_offset: u8,
+        op_info: u8,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,9 +65,10 @@ fn is_nonvolatile_gpr(register: u8) -> bool {
 }
 
 fn unwind_operand(slots: &[u16], index: usize, n: usize, op: u8) -> Result<u16, String> {
-    slots.get(index + n).copied().ok_or_else(|| {
-        format!("truncated operand slots for unwind opcode {op} at slot {index}")
-    })
+    slots
+        .get(index + n)
+        .copied()
+        .ok_or_else(|| format!("truncated operand slots for unwind opcode {op} at slot {index}"))
 }
 
 fn decode_unwind_codes(
@@ -77,14 +100,19 @@ fn decode_unwind_codes(
             0 => {
                 let register = op_info;
                 if !is_nonvolatile_gpr(register) {
-                    return Err(format!("UWOP_PUSH_NONVOL uses volatile register {register}"));
+                    return Err(format!(
+                        "UWOP_PUSH_NONVOL uses volatile register {register}"
+                    ));
                 }
                 UnwindOperation::PushNonVol { register }
             }
             1 => {
                 let size = match op_info {
                     0 => u32::from(unwind_operand(slots, index, 1, op)?) * 8,
-                    1 => u32::from(unwind_operand(slots, index, 1, op)?) | (u32::from(unwind_operand(slots, index, 2, op)?) << 16),
+                    1 => {
+                        u32::from(unwind_operand(slots, index, 1, op)?)
+                            | (u32::from(unwind_operand(slots, index, 2, op)?) << 16)
+                    }
                     _ => return Err(format!("invalid UWOP_ALLOC_LARGE OpInfo {op_info}")),
                 };
                 if size == 0 || size % 8 != 0 {
@@ -105,61 +133,87 @@ fn decode_unwind_codes(
             4 | 5 => {
                 let register = op_info;
                 if !is_nonvolatile_gpr(register) {
-                    return Err(format!("UWOP_SAVE_NONVOL uses volatile register {register}"));
+                    return Err(format!(
+                        "UWOP_SAVE_NONVOL uses volatile register {register}"
+                    ));
                 }
                 let raw = if op == 4 {
                     let value = u32::from(unwind_operand(slots, index, 1, op)?) * 8;
                     index += 1;
                     value
                 } else {
-                    let value = u32::from(unwind_operand(slots, index, 1, op)?) | (u32::from(unwind_operand(slots, index, 2, op)?) << 16);
+                    let value = u32::from(unwind_operand(slots, index, 1, op)?)
+                        | (u32::from(unwind_operand(slots, index, 2, op)?) << 16);
                     index += 2;
                     value
                 };
                 if op == 4 {
-                    UnwindOperation::SaveNonVol { register, stack_offset: raw }
+                    UnwindOperation::SaveNonVol {
+                        register,
+                        stack_offset: raw,
+                    }
                 } else {
-                    UnwindOperation::SaveNonVolFar { register, stack_offset: raw }
+                    UnwindOperation::SaveNonVolFar {
+                        register,
+                        stack_offset: raw,
+                    }
                 }
             }
             6 if version == 2 => {
                 if op_info > 1 {
                     return Err(format!("invalid version-2 UWOP_EPILOG OpInfo {op_info}"));
                 }
-                UnwindOperation::Version2Epilog { code_offset, op_info }
+                UnwindOperation::Version2Epilog {
+                    code_offset,
+                    op_info,
+                }
             }
             6 => return Err("UWOP_EPILOG requires UNWIND_INFO version 2".into()),
             7 => return Err("reserved UWOP_SPARE_CODE encountered".into()),
             8 | 9 => {
                 let register = op_info;
                 if !(6..=15).contains(&register) {
-                    return Err(format!("UWOP_SAVE_XMM128 uses volatile XMM register {register}"));
+                    return Err(format!(
+                        "UWOP_SAVE_XMM128 uses volatile XMM register {register}"
+                    ));
                 }
                 let raw = if op == 8 {
                     let value = u32::from(unwind_operand(slots, index, 1, op)?) * 16;
                     index += 1;
                     value
                 } else {
-                    let value = u32::from(unwind_operand(slots, index, 1, op)?) | (u32::from(unwind_operand(slots, index, 2, op)?) << 16);
+                    let value = u32::from(unwind_operand(slots, index, 1, op)?)
+                        | (u32::from(unwind_operand(slots, index, 2, op)?) << 16);
                     index += 2;
                     value
                 };
                 if op == 8 {
-                    UnwindOperation::SaveXmm128 { register, stack_offset: raw }
+                    UnwindOperation::SaveXmm128 {
+                        register,
+                        stack_offset: raw,
+                    }
                 } else {
-                    UnwindOperation::SaveXmm128Far { register, stack_offset: raw }
+                    UnwindOperation::SaveXmm128Far {
+                        register,
+                        stack_offset: raw,
+                    }
                 }
             }
             10 => {
                 if op_info > 1 {
                     return Err(format!("invalid UWOP_PUSH_MACHFRAME OpInfo {op_info}"));
                 }
-                UnwindOperation::PushMachineFrame { has_error_code: op_info == 1 }
+                UnwindOperation::PushMachineFrame {
+                    has_error_code: op_info == 1,
+                }
             }
             _ => return Err(format!("unknown Windows x64 unwind opcode {op}")),
         };
 
-        decoded.push(DecodedUnwindCode { code_offset, operation });
+        decoded.push(DecodedUnwindCode {
+            code_offset,
+            operation,
+        });
         index += 1;
     }
 
@@ -207,9 +261,7 @@ fn u32_at(bytes: &[u8], offset: usize, what: &str) -> Result<u32, String> {
     let b = bytes
         .get(offset..end)
         .ok_or_else(|| format!("{what}: truncated at {offset:#x}"))?;
-    Ok(u32::from_le_bytes(
-        b.try_into().expect("four-byte slice"),
-    ))
+    Ok(u32::from_le_bytes(b.try_into().expect("four-byte slice")))
 }
 
 fn offset_for<F>(rva: u32, map: &F, what: &str) -> Result<usize, String>
@@ -242,8 +294,8 @@ where
     if file_end > bytes.len() {
         return Err(format!("{what}: range extends past end of file"));
     }
-    let last_delta = u32::try_from(len - 1)
-        .map_err(|_| format!("{what}: RVA range is too large"))?;
+    let last_delta =
+        u32::try_from(len - 1).map_err(|_| format!("{what}: RVA range is too large"))?;
     let last_rva = rva
         .checked_add(last_delta)
         .ok_or_else(|| format!("{what}: RVA range overflow"))?;
@@ -274,9 +326,7 @@ where
     // EHANDLER and UHANDLER are mutually exclusive. CHAININFO cannot coexist
     // with either handler flag, and no other flag bits are defined.
     if flags & !0x07 != 0 || flags & 0x03 == 0x03 || (flags & 0x04 != 0 && flags & 0x03 != 0) {
-        return Err(format!(
-            "invalid UNWIND_INFO flags {flags:#x} at {rva:#x}"
-        ));
+        return Err(format!("invalid UNWIND_INFO flags {flags:#x} at {rva:#x}"));
     }
 
     let prolog_size = bytes[off + 1];
@@ -309,12 +359,16 @@ where
 
     let operations = decode_unwind_codes(version, prolog_size, &codes)?;
     if frame_register == 0
-        && operations.iter().any(|code| code.operation == UnwindOperation::SetFramePointer)
+        && operations
+            .iter()
+            .any(|code| code.operation == UnwindOperation::SetFramePointer)
     {
         return Err("UWOP_SET_FPREG requires a frame register".into());
     }
     if frame_register != 0 && !is_nonvolatile_gpr(frame_register) {
-        return Err(format!("UNWIND_INFO frame register {frame_register} is volatile"));
+        return Err(format!(
+            "UNWIND_INFO frame register {frame_register} is volatile"
+        ));
     }
 
     let aligned_count = (usize::from(code_count) + 1) & !1;
@@ -430,7 +484,9 @@ pub fn decode_unwind_info(raw: &[u8]) -> Result<UnwindInfo, String> {
         return Err("UWOP_SET_FPREG requires a frame register".into());
     }
     if frame_register != 0 && !is_nonvolatile_gpr(frame_register) {
-        return Err(format!("UNWIND_INFO frame register {frame_register} is volatile"));
+        return Err(format!(
+            "UNWIND_INFO frame register {frame_register} is volatile"
+        ));
     }
     let aligned_count = (usize::from(code_count) + 1) & !1;
     let trailer = 4 + aligned_count * 2;
@@ -516,9 +572,7 @@ where
             ));
         }
         if i != 0 && begin_address < last_begin {
-            return Err(format!(
-                "RUNTIME_FUNCTION table is not sorted at entry {i}"
-            ));
+            return Err(format!("RUNTIME_FUNCTION table is not sorted at entry {i}"));
         }
         last_begin = begin_address;
         let unwind_info = parse_unwind_info(bytes, unwind_info_rva, rva_to_offset)?;
@@ -558,11 +612,20 @@ mod tests {
         ];
         let decoded = decode_unwind_codes(1, 8, &slots).unwrap();
         assert_eq!(decoded.len(), 4);
-        assert_eq!(decoded[0].operation, UnwindOperation::PushNonVol { register: 3 });
-        assert_eq!(decoded[1].operation, UnwindOperation::AllocateSmall { size: 24 });
+        assert_eq!(
+            decoded[0].operation,
+            UnwindOperation::PushNonVol { register: 3 }
+        );
+        assert_eq!(
+            decoded[1].operation,
+            UnwindOperation::AllocateSmall { size: 24 }
+        );
         assert_eq!(
             decoded[2].operation,
-            UnwindOperation::SaveNonVol { register: 12, stack_offset: 0x80 }
+            UnwindOperation::SaveNonVol {
+                register: 12,
+                stack_offset: 0x80
+            }
         );
         assert_eq!(
             decoded[3].operation,
@@ -573,17 +636,23 @@ mod tests {
     #[test]
     fn rejects_invalid_unwind_opcode_operands_and_order() {
         assert!(decode_unwind_codes(1, 4, &[0x3001, 0x3002])
-            .unwrap_err().contains("not sorted"));
+            .unwrap_err()
+            .contains("not sorted"));
         assert!(decode_unwind_codes(1, 4, &[0x0000])
-            .unwrap_err().contains("volatile register"));
+            .unwrap_err()
+            .contains("volatile register"));
         assert!(decode_unwind_codes(1, 4, &[0x0101])
-            .unwrap_err().contains("truncated operand"));
+            .unwrap_err()
+            .contains("truncated operand"));
         assert!(decode_unwind_codes(1, 4, &[0x2101])
-            .unwrap_err().contains("OpInfo"));
+            .unwrap_err()
+            .contains("OpInfo"));
         assert!(decode_unwind_codes(1, 4, &[0x0701])
-            .unwrap_err().contains("reserved"));
+            .unwrap_err()
+            .contains("reserved"));
         assert!(decode_unwind_codes(1, 4, &[0x0601])
-            .unwrap_err().contains("version 2"));
+            .unwrap_err()
+            .contains("version 2"));
     }
 
     #[test]
@@ -591,7 +660,10 @@ mod tests {
         let decoded = decode_unwind_codes(2, 8, &[0x1604]).unwrap();
         assert_eq!(
             decoded[0].operation,
-            UnwindOperation::Version2Epilog { code_offset: 4, op_info: 1 }
+            UnwindOperation::Version2Epilog {
+                code_offset: 4,
+                op_info: 1
+            }
         );
     }
 
