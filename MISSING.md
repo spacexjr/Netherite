@@ -33,7 +33,7 @@ mas depois · **RISCO** = precisa de investigação antes de estimar.
 - **475 imports com implementação direta** (`win32-runtime`), incluindo
   Win32/api-sets, CRT C, heap, sincronização, threads C11, FLS, ambiente,
   loader inicial, COM e Winsock.
-- **Os 174 imports do `MSVCP140` têm handler próprio**: 154 implementados e 20
+- **Os 174 imports do `MSVCP140` têm handler próprio**: 152 implementados e 22
   com desvio documentado; o scaffold genérico foi removido.
 - **537 imports de outras DLLs permanecem em stubs de falha explícita**.
 - No CRT C (`api-ms-win-crt-*`), **199 de 199 imports** têm implementação;
@@ -44,14 +44,14 @@ mas depois · **RISCO** = precisa de investigação antes de estimar.
 - **TLS estática**: bloco de 11.600 bytes copiado da `.tls`, ponteiro em
   `TEB+0x58`, `_tls_index` gravado e os 2 callbacks executados com
   `DLL_PROCESS_ATTACH`.
-- **MSVCP140 completo em resolução**: os 174 imports têm handler. 154 são
+- **MSVCP140 completo em resolução**: os 174 imports têm handler. 152 são
   implementações (C11 threads, `_Locimp`/`classic`/`ctype<char>`, `locale::id`,
   `exception_ptr`, `_Syserror_map`/`_Winerror_map`, spin lock do `shared_ptr`,
   `_Lockit` por categoria, PPL com pool real/trace, `basic_streambuf<char>`,
   `ios_base`/`basic_ios`, `basic_ostream`/`basic_istream` completos com
   locale/grouping/arredondamento, `_Yarn`, locale/facets reais incluindo
   `codecvt` UTF-8/CP1252 e `time_get`/`time_put` com nomes e semanas, e
-  `std::cout` via `stdout` C). Os outros 20 funcionam com desvio documentado
+  `std::cout` via `stdout` C). Os outros 22 funcionam com desvio documentado
   (11 de unwind/exceções C++, 6 de log PPL sem ETW, `_CallInContext`,
   `_Getcoll` e `cout` como streambuf reconstruído).
   Status por símbolo em `analysis/reports/msvcp140-coverage.md`.
@@ -76,7 +76,7 @@ mas depois · **RISCO** = precisa de investigação antes de estimar.
 - A formatação/leitura usa o locale do stream (`numpunct`/`grouping` e
   arredondamento half-away-from-zero); `_Strcoll` ainda compara bytes e os
   dados de locale são os embutidos (C/en/de/fr/es/pt). Os desvios restantes
-  estão listados símbolo a símbolo no relatório (20 parciais).
+  estão listados símbolo a símbolo no relatório (22 parciais).
 - Sem unwind C++ (`_X*` reportam e encerram); o PPL executa chores num pool
   real de threads com trace em ring buffer (sem ETW) e `_CallInContext`
   reporta e encerra.

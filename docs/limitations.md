@@ -99,8 +99,8 @@ implementação ainda não existe).
   (medido com `netherite-run --enter --release`).
 - UCRT (`api-ms-win-crt-*`): **199/199** imports com handlers; `_beginthreadex`
   cria threads nativas com TEB/GS individual e handle aguardável. Os 18 imports de `MallocRedirect.dll` estão implementados.
-- `MSVCP140` (174 imports, ver `analysis/reports/msvcp140-coverage.md`): **154
-  implementados**, **20 parciais** (documentados), **0 no scaffold** e **0 sem
+- `MSVCP140` (174 imports, ver `analysis/reports/msvcp140-coverage.md`): **152
+  implementados**, **22 parciais** (documentados), **0 no scaffold** e **0 sem
   handler**.
   `VCRUNTIME140*`: 9 handlers compartilhados de memória/string e 16 imports
   sem implementação.
@@ -206,9 +206,9 @@ implementação ainda não existe).
 - A família `__stdio_common_*` tem implementação inicial e testes, mas ainda
   não cobre integralmente formatação, locale e scansets da UCRT.
 - `LoadLibrary`/`GetProcAddress` de DLLs aplicativas.
-- **C++ iostreams/locale ABI** (`MSVCP140`): 154 imports implementados, 20
+- **C++ iostreams/locale ABI** (`MSVCP140`): 152 imports implementados, 22
   parciais (11 de exceções/unwind, 6 de log PPL sem ETW, `_Getcoll`,
-  `_CallInContext` e `std::cout` como streambuf reconstruído), 0 no scaffold.
+  `_Strcoll`, `_Strxfrm`, `_CallInContext` e `std::cout` como streambuf reconstruído), 0 no scaffold.
   `basic_filebuf` continua fora do escopo dos imports do alvo.
 - **Exceções C++**: `_X*` e `__ExceptionPtrRethrow` reportam e terminam o
   processo; não existe `RaiseException`/unwind, então `catch` não funciona.
@@ -290,7 +290,7 @@ O `MSVCP140.dll`/`VCRUNTIME140.dll` **não são distribuídos** com o jogo (faze
 parte do VCLibs do sistema), então não podem ser executados nativamente pelo
 loader: precisam ser reconstruídos. Estado atual:
 
-- **Símbolos**: dos 174 imports de `MSVCP140`, 154 estão implementados e 20
+- **Símbolos**: dos 174 imports de `MSVCP140`, 152 estão implementados e 22
   têm handler com desvio documentado; nenhum import fica sem handler. Fonte:
   `analysis/reports/msvcp140-coverage.md` (gerado por
   `scripts/msvcp140-coverage.py`).
@@ -301,7 +301,7 @@ loader: precisam ser reconstruídos. Estado atual:
   `numpunct`, `time_get` e `time_put` têm vtables reais e são criadas por
   `_Getcat`/`_Makeloc`; `_Decref`/destrutores liberam facets registradas.
   `codecvt` converte UTF-8 e CP1252 de verdade (UTF-8 inválido retorna erro).
-  Limitação: `_Strcoll` ainda compara bytes (sem tabelas NLS do Windows), e
+  Limitação: `_Strcoll`/`_Strxfrm` usam apenas o caminho C; locales nomeados retornam erro explícito (sem tabelas NLS do Windows), e
   `numpunct`/`collate` não cobrem todos os locales do Windows.
 - **`_Locinfo`**: o locale de processo não é alterado por `_Locinfo`; os
   dados vêm da tabela interna acima. `_Getcoll` devolve página/nome; a

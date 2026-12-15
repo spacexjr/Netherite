@@ -9,8 +9,8 @@ Total imports: **174**
 
 | Status | Imports |
 |---|---:|
-| Implemented | 154 |
-| Partial | 20 |
+| Implemented | 152 |
+| Partial | 22 |
 | Explicitly unsupported | 0 |
 
 ## Per import
@@ -182,8 +182,8 @@ Total imports: **174**
 | `_Mtx_unlock` | Implemented |  |
 | `_Query_perf_counter` | Implemented |  |
 | `_Query_perf_frequency` | Implemented |  |
-| `_Strcoll` | Implemented |  |
-| `_Strxfrm` | Implemented |  |
+| `_Strcoll` | Partial | C-locale byte comparison only; named Windows NLS collation returns _NLSCMPERROR |
+| `_Strxfrm` | Partial | C-locale identity transform only; named Windows NLS sort keys return SIZE_MAX |
 | `_Thrd_detach` | Implemented |  |
 | `_Thrd_hardware_concurrency` | Implemented |  |
 | `_Thrd_id` | Implemented |  |

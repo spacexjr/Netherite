@@ -499,49 +499,205 @@ pub extern "win64" fn query_perf_frequency() -> i64 {
     value
 }
 
-/// `int _Strcoll(const char *a, const char *b)` — C-locale collation is a
-/// bytewise comparison.
-#[allow(clippy::not_unsafe_ptr_arg_deref)]
-pub extern "win64" fn strcoll(left: *const i8, right: *const i8) -> i32 {
-    use std::ffi::CStr;
-    if left.is_null() || right.is_null() {
-        // A null argument is undefined in C; report ordering without crashing.
-        return i32::from(left.is_null() as i8) - i32::from(right.is_null() as i8);
+/// Build a checked byte slice from an MSVC [first, last) pointer range.
+///
+/// The caller owns the readable range. Null and reversed ranges are rejected;
+/// an empty range is represented without constructing a slice from a null ptr.
+fn byte_range<'a>(first: *const i8, last: *const i8) -> Option<&'a [u8]> {
+    if first.is_null() || last.is_null() {
+        return (first.is_null() && last.is_null()).then_some(&[]);
     }
-    // SAFETY: the caller passes NUL-terminated ANSI strings.
-    let left = unsafe { CStr::from_ptr(left) }.to_bytes();
-    // SAFETY: same contract for the second argument.
-    let right = unsafe { CStr::from_ptr(right) }.to_bytes();
-    left.cmp(right) as i32
+    let start = first as usize;
+    let end = last as usize;
+    if end < start {
+        return None;
+    }
+    let length = end - start;
+    if length == 0 {
+        return Some(&[]);
+    }
+    // SAFETY: the MSVC ABI contract guarantees [first, last) is readable.
+    Some(unsafe { std::slice::from_raw_parts(first.cast::<u8>(), length) })
 }
 
-/// `size_t _Strxfrm(char *dest, const char *src, size_t count)` — C-locale
-/// transform is the identity; copies at most `count` bytes and returns the
-/// source length.
-#[allow(clippy::not_unsafe_ptr_arg_deref)]
-pub extern "win64" fn strxfrm(dest: *mut i8, source: *const i8, count: usize) -> usize {
-    use std::ffi::CStr;
-    if source.is_null() {
-        return 0;
-    }
-    // SAFETY: the caller passes a NUL-terminated ANSI string.
-    let bytes = unsafe { CStr::from_ptr(source) }.to_bytes_with_nul();
-    if !dest.is_null() && count > 0 {
-        let copied = count.min(bytes.len());
-        // SAFETY: `dest` is writable for `count` bytes and `copied <= count`.
-        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr().cast::<i8>(), dest, copied) };
-        if copied < bytes.len() {
-            // Ensure the destination stays NUL-terminated.
-            // SAFETY: `copied < count`, so this index is valid.
-            unsafe { *dest.add(copied - 1) = 0 };
+/// `int _Strcoll(const char*, const char*, const char*, const char*,
+/// const _Collvec*)`.
+///
+/// This is the actual MSVC five-argument range ABI. The C locale is exactly
+/// memcmp over the common prefix followed by a length comparison. Named
+/// Windows locales require NLS sort tables, which are not available yet;
+/// return Microsoft's `_NLSCMPERROR` instead of silently using byte order.
+pub extern "win64" fn strcoll(
+    first1: *const i8,
+    last1: *const i8,
+    first2: *const i8,
+    last2: *const i8,
+    collate: *const crate::msvcpp_locale::Collvec,
+) -> i32 {
+    const NLSCMPERROR: i32 = i32::MAX;
+    let Some(left) = byte_range(first1, last1) else {
+        return NLSCMPERROR;
+    };
+    let Some(right) = byte_range(first2, last2) else {
+        return NLSCMPERROR;
+    };
+    if !collate.is_null() {
+        // SAFETY: caller supplies a valid _Collvec for the duration of call.
+        if unsafe { !(*collate).locale_name.is_null() } {
+            return NLSCMPERROR;
         }
     }
-    bytes.len() - 1
+    let common = left.len().min(right.len());
+    for index in 0..common {
+        let difference = i32::from(left[index]) - i32::from(right[index]);
+        if difference != 0 {
+            return difference;
+        }
+    }
+    match left.len().cmp(&right.len()) {
+        std::cmp::Ordering::Less => -1,
+        std::cmp::Ordering::Equal => 0,
+        std::cmp::Ordering::Greater => 1,
+    }
+}
+
+/// `size_t _Strxfrm(char*, char*, const char*, const char*, const _Collvec*)`.
+///
+/// In the C locale the MSVC implementation copies the complete source range
+/// only when the destination range can hold it, and returns the required
+/// length. A named locale needs Windows `LCMAP_SORTKEY`; report its documented
+/// failure value (`SIZE_MAX`) until an equivalent NLS backend is available.
+pub extern "win64" fn strxfrm(
+    destination: *mut i8,
+    destination_end: *mut i8,
+    source: *const i8,
+    source_end: *const i8,
+    collate: *const crate::msvcpp_locale::Collvec,
+) -> usize {
+    let Some(source_bytes) = byte_range(source, source_end) else {
+        return usize::MAX;
+    };
+    let destination_length = if destination.is_null() || destination_end.is_null() {
+        if destination.is_null() && destination_end.is_null() {
+            0
+        } else {
+            return usize::MAX;
+        }
+    } else {
+        let start = destination as usize;
+        let end = destination_end as usize;
+        if end < start {
+            return usize::MAX;
+        }
+        end - start
+    };
+    if !collate.is_null() {
+        // SAFETY: caller supplies a valid _Collvec for the duration of call.
+        let locale_name = unsafe { (*collate).locale_name };
+        let page = unsafe { (*collate).page };
+        if !locale_name.is_null() || page != 0 {
+            return usize::MAX;
+        }
+    }
+    if source_bytes.len() <= destination_length && !source_bytes.is_empty() {
+        // SAFETY: caller guarantees both ranges are writable/readable and
+        // source length is no greater than destination capacity.
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                source_bytes.as_ptr(),
+                destination.cast::<u8>(),
+                source_bytes.len(),
+            );
+        }
+    }
+    source_bytes.len()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn strcoll_uses_the_five_argument_msvc_range_abi_in_c_locale() {
+        let collate = std::mem::MaybeUninit::<crate::msvcpp_locale::Collvec>::zeroed();
+        // SAFETY: all-zero _Collvec represents the classic C locale.
+        let collate = unsafe { collate.assume_init() };
+        let left = b"alpha";
+        let right = b"alphabet";
+        assert_eq!(
+            strcoll(
+                left.as_ptr().cast(),
+                left.as_ptr().add(left.len()).cast(),
+                right.as_ptr().cast(),
+                right.as_ptr().add(right.len()).cast(),
+                &collate,
+            ),
+            -1
+        );
+        assert_eq!(
+            strcoll(
+                right.as_ptr().cast(),
+                right.as_ptr().add(right.len()).cast(),
+                left.as_ptr().cast(),
+                left.as_ptr().add(left.len()).cast(),
+                &collate,
+            ),
+            1
+        );
+        assert_eq!(
+            strcoll(
+                left.as_ptr().cast(),
+                left.as_ptr().add(left.len()).cast(),
+                left.as_ptr().cast(),
+                left.as_ptr().add(left.len()).cast(),
+                &collate,
+            ),
+            0
+        );
+    }
+
+    #[test]
+    fn strxfrm_uses_bounded_msvc_ranges_and_never_partially_copies() {
+        let collate = std::mem::MaybeUninit::<crate::msvcpp_locale::Collvec>::zeroed();
+        // SAFETY: all-zero _Collvec represents the classic C locale.
+        let collate = unsafe { collate.assume_init() };
+        let source = *b"abcd";
+        let mut destination = [0xCCu8; 4];
+        assert_eq!(
+            strxfrm(
+                destination.as_mut_ptr().cast(),
+                destination.as_mut_ptr().add(destination.len()).cast(),
+                source.as_ptr().cast(),
+                source.as_ptr().add(source.len()).cast(),
+                &collate,
+            ),
+            4
+        );
+        assert_eq!(destination, source);
+
+        let mut short = [0xCCu8; 3];
+        assert_eq!(
+            strxfrm(
+                short.as_mut_ptr().cast(),
+                short.as_mut_ptr().add(short.len()).cast(),
+                source.as_ptr().cast(),
+                source.as_ptr().add(source.len()).cast(),
+                &collate,
+            ),
+            4
+        );
+        assert_eq!(short, [0xCC; 3], "MSVC leaves undersized output untouched");
+        assert_eq!(
+            strxfrm(
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                source.as_ptr().cast(),
+                source.as_ptr().add(source.len()).cast(),
+                &collate,
+            ),
+            4
+        );
+    }
 
     #[repr(C)]
     struct InSitu {
