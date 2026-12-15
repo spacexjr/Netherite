@@ -627,9 +627,9 @@ mod tests {
         assert_eq!(
             strcoll(
                 left.as_ptr().cast(),
-                left.as_ptr().add(left.len()).cast(),
+                left.as_ptr().wrapping_add(left.len()).cast(),
                 right.as_ptr().cast(),
-                right.as_ptr().add(right.len()).cast(),
+                right.as_ptr().wrapping_add(right.len()).cast(),
                 &collate,
             ),
             -1
@@ -637,9 +637,9 @@ mod tests {
         assert_eq!(
             strcoll(
                 right.as_ptr().cast(),
-                right.as_ptr().add(right.len()).cast(),
+                right.as_ptr().wrapping_add(right.len()).cast(),
                 left.as_ptr().cast(),
-                left.as_ptr().add(left.len()).cast(),
+                left.as_ptr().wrapping_add(left.len()).cast(),
                 &collate,
             ),
             1
@@ -647,9 +647,9 @@ mod tests {
         assert_eq!(
             strcoll(
                 left.as_ptr().cast(),
-                left.as_ptr().add(left.len()).cast(),
+                left.as_ptr().wrapping_add(left.len()).cast(),
                 left.as_ptr().cast(),
-                left.as_ptr().add(left.len()).cast(),
+                left.as_ptr().wrapping_add(left.len()).cast(),
                 &collate,
             ),
             0
@@ -666,9 +666,9 @@ mod tests {
         assert_eq!(
             strxfrm(
                 destination.as_mut_ptr().cast(),
-                destination.as_mut_ptr().add(destination.len()).cast(),
+                destination.as_mut_ptr().wrapping_add(destination.len()).cast(),
                 source.as_ptr().cast(),
-                source.as_ptr().add(source.len()).cast(),
+                source.as_ptr().wrapping_add(source.len()).cast(),
                 &collate,
             ),
             4
@@ -679,9 +679,9 @@ mod tests {
         assert_eq!(
             strxfrm(
                 short.as_mut_ptr().cast(),
-                short.as_mut_ptr().add(short.len()).cast(),
+                short.as_mut_ptr().wrapping_add(short.len()).cast(),
                 source.as_ptr().cast(),
-                source.as_ptr().add(source.len()).cast(),
+                source.as_ptr().wrapping_add(source.len()).cast(),
                 &collate,
             ),
             4
@@ -692,7 +692,7 @@ mod tests {
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),
                 source.as_ptr().cast(),
-                source.as_ptr().add(source.len()).cast(),
+                source.as_ptr().wrapping_add(source.len()).cast(),
                 &collate,
             ),
             4
