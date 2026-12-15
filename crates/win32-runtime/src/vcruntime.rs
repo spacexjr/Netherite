@@ -14,7 +14,7 @@
 //! (`TypeDescriptor`), `crates/win32-runtime/src/exception.rs`.
 
 use crate::x64_eh::TypeDescriptor;
-use std::ffi::c_void;
+use std::ffi::{c_void, CStr};
 
 /// `void __std_terminate()` — invoke the installed terminate handler or abort.
 pub extern "win64" fn std_terminate() -> ! {
@@ -89,11 +89,15 @@ pub extern "win64" fn std_exception_copy(dest: *mut u8, src: *const u8) {
         let new_what = if src_what.is_null() {
             std::ptr::null()
         } else {
-            let len = strlen(src_what);
-            let buf = malloc(len + 1);
-            if !buf.is_null() {
-                std::ptr::copy_nonoverlapping(src_what as *const u8, buf, len + 1);
+            // Use the same allocator family as the rest of the Windows heap
+            // surface so the matching destroy routine can release this copy.
+            let bytes = CStr::from_ptr(src_what).to_bytes_with_nul();
+            let buf = crate::heap::malloc(bytes.len());
+            if buf.is_null() {
+                // The ABI has no error return; do not publish a partial copy.
+                crate::crt_runtime::terminate();
             }
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), buf, bytes.len());
             buf as *const i8
         };
         *(dest as *mut usize) = *(src as *const usize); // vptr
@@ -113,7 +117,7 @@ pub extern "win64" fn std_exception_destroy(p: *mut u8) {
         if do_free != 0 {
             let what = *(p.add(8) as *const *mut u8);
             if !what.is_null() {
-                free(what as *mut u8);
+                crate::heap::free(what as *mut u8);
             }
             *(p.add(8) as *mut *const i8) = std::ptr::null();
             *(p.add(16) as *mut u8) = 0;
@@ -131,11 +135,14 @@ pub extern "win64" fn current_exception_context() -> *mut c_void {
     crate::exception::current_context() as *mut c_void
 }
 
-/// `int __intrinsic_setjmp(jmp_buf, int)` — not implemented; returns 0 so the
-/// normal path runs. The jump buffer is never populated.
+/// `int __intrinsic_setjmp(jmp_buf, int)`.
+///
+/// The MSVC jump-buffer layout and saved-register contract have not been
+/// established for this target. Returning zero without saving execution state
+/// is observably incorrect, so fail explicitly until the ABI is evidenced.
 pub extern "win64" fn intrinsic_setjmp(_env: *mut u8, _target: i32) -> i32 {
-    eprintln!("[netherite] VCRUNTIME140: __intrinsic_setjmp not implemented; returning 0");
-    0
+    eprintln!("[netherite] VCRUNTIME140: __intrinsic_setjmp unsupported (jmp_buf ABI not established)");
+    crate::crt_runtime::terminate()
 }
 
 /// `void longjmp(jmp_buf, int)` — cannot restore without the MSVC jmp_buf
@@ -164,19 +171,72 @@ unsafe fn strcmp(a: *const i8, b: *const i8) -> i32 {
     }
 }
 
-unsafe fn malloc(size: usize) -> *mut u8 {
-    use std::alloc::{alloc, Layout};
-    if size == 0 {
-        return std::ptr::null_mut();
-    }
-    let layout = Layout::from_size_align(size, 1).unwrap();
-    unsafe { alloc(layout) }
-}
 
-unsafe fn free(ptr: *mut u8) {
-    if ptr.is_null() {
-        return;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exception_copy_and_destroy_use_the_runtime_heap() {
+        let mut source = [0u64; 3];
+        let mut destination = [0u64; 3];
+        let source_bytes = source.as_mut_ptr().cast::<u8>();
+        let destination_bytes = destination.as_mut_ptr().cast::<u8>();
+        let message = b"runtime error\\0";
+        let source_message = crate::heap::malloc(message.len());
+        assert!(!source_message.is_null());
+        unsafe {
+            std::ptr::copy_nonoverlapping(message.as_ptr(), source_message, message.len());
+            *(source_bytes.add(8) as *mut *const i8) = source_message.cast();
+            *source_bytes.add(16) = 1;
+        }
+
+        std_exception_copy(destination_bytes, source_bytes);
+        let copied = unsafe { *(destination_bytes.add(8) as *const *const i8) };
+        assert!(!copied.is_null());
+        assert_ne!(copied, source_message.cast());
+        assert_eq!(unsafe { CStr::from_ptr(copied).to_bytes() }, b"runtime error");
+        assert_eq!(unsafe { *destination_bytes.add(16) }, 1);
+
+        std_exception_destroy(destination_bytes);
+        assert!(unsafe { *(destination_bytes.add(8) as *const *const i8) }.is_null());
+        assert_eq!(unsafe { *destination_bytes.add(16) }, 0);
+        crate::heap::free(source_message);
     }
-    // Size unknown; leak to stay sound.
-    let _ = ptr;
+
+    #[test]
+    fn exception_destroy_preserves_non_owned_message() {
+        let mut object = [0u64; 3];
+        let object_bytes = object.as_mut_ptr().cast::<u8>();
+        let static_message = b"static\\0";
+        unsafe {
+            *(object_bytes.add(8) as *mut *const i8) = static_message.as_ptr().cast();
+            *object_bytes.add(16) = 0;
+        }
+        std_exception_destroy(object_bytes);
+        assert_eq!(unsafe { *object_bytes.add(16) }, 0);
+        assert_eq!(
+            unsafe { *(object_bytes.add(8) as *const *const i8) },
+            static_message.as_ptr().cast()
+        );
+    }
+
+    #[test]
+    fn type_info_helpers_handle_equal_and_different_names() {
+        let mut a_storage = [0u64; 4];
+        let mut b_storage = [0u64; 4];
+        let a_bytes = a_storage.as_mut_ptr().cast::<u8>();
+        let b_bytes = b_storage.as_mut_ptr().cast::<u8>();
+        unsafe {
+            std::ptr::copy_nonoverlapping(b".?AVX@@\\0".as_ptr(), a_bytes.add(16), 7);
+            std::ptr::copy_nonoverlapping(b".?AVX@@\\0".as_ptr(), b_bytes.add(16), 7);
+        }
+        let a = a_bytes.cast::<TypeDescriptor>();
+        let b = b_bytes.cast::<TypeDescriptor>();
+        assert_eq!(std_type_info_compare(a, b), 0);
+        assert_eq!(std_type_info_hash(a), std_type_info_hash(b));
+        unsafe { *b_bytes.add(19) = b'Y' };
+        assert_ne!(std_type_info_compare(a, b), 0);
+    }
 }

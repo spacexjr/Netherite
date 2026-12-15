@@ -33,7 +33,7 @@ mas depois · **RISCO** = precisa de investigação antes de estimar.
 - **475 imports com implementação direta** (`win32-runtime`), incluindo
   Win32/api-sets, CRT C, heap, sincronização, threads C11, FLS, ambiente,
   loader inicial, COM e Winsock.
-- **Os 174 imports do `MSVCP140` têm handler próprio**: 152 implementados e 22
+- **Os 174 imports do `MSVCP140` têm handler próprio**: 162 implementados e 12
   com desvio documentado; o scaffold genérico foi removido.
 - **537 imports de outras DLLs permanecem em stubs de falha explícita**.
 - No CRT C (`api-ms-win-crt-*`), **199 de 199 imports** têm implementação;
@@ -51,7 +51,7 @@ mas depois · **RISCO** = precisa de investigação antes de estimar.
   `ios_base`/`basic_ios`, `basic_ostream`/`basic_istream` completos com
   locale/grouping/arredondamento, `_Yarn`, locale/facets reais incluindo
   `codecvt` UTF-8/CP1252 e `time_get`/`time_put` com nomes e semanas, e
-  `std::cout` via `stdout` C). Os outros 22 funcionam com desvio documentado
+  `std::cout` via `stdout` C). Os outros 12 funcionam com desvio documentado
   (1 de unwind/exceção C++ remanescente — `__ExceptionPtrCopyException`; 6 de log PPL sem ETW, `_CallInContext` (marshaling COM capturado; MTA direto implementado),
   `_Getcoll` e `cout` como streambuf reconstruído).
   Status por símbolo em `analysis/reports/msvcp140-coverage.md`.
@@ -75,10 +75,9 @@ mas depois · **RISCO** = precisa de investigação antes de estimar.
   mas o streambuf é o reconstruído (não o `filebuf` da Microsoft).
 - A formatação/leitura usa o locale do stream (`numpunct`/`grouping` e
   arredondamento half-away-from-zero); `_Strcoll`/`_Strxfrm` usam ICU/CLDR para locales nomeados, com CP1252/UTF-8; isso não é idêntico às regras NLS do Windows e falha explicitamente sem ICU ou locale suportado. Os desvios restantes
-  estão listados símbolo a símbolo no relatório (22 parciais).
+  estão listados símbolo a símbolo no relatório (12 parciais).
 - Unwind C++ parcial: `_X*`/`_Throw_Cpp_error` agora lançam via dispatcher; FH3 reconstruído executa destructors no unwind pass mas não faz type matching no search pass; o PPL executa chores num pool
-  real de threads com trace em ring buffer (sem ETW) e `_CallInContext`
-  reporta e encerra.
+  real de threads com trace em ring buffer (sem ETW) e `_CallInContext` executa no MTA, sem marshaling COM capturado.
 - Dos 1012 imports: **475 têm implementação direta** (antes do MSVCP140 final
   eram menos; os 174 do MSVCP140 agora contam) e 537 continuam em stub de falha
   explícita.
@@ -101,7 +100,7 @@ loader de DLLs de app (`GetProcAddress`) → inicialização GDK → boot**.
 | 2 | **TLS do PE** | `.tls` tem 2 callbacks (`base+0xe94b890`, `base+0xe943700`) e slots que `FlsAlloc`/`FlsSetValue` usam. | **Feito**: 11.600 bytes de template copiados, `TEB+0x58` aponta para o slot 0, `_tls_index` gravado e os 2 callbacks rodam com `DLL_PROCESS_ATTACH`. |
 | 3 | **Camada de imports** | São 1012 símbolos em 88 DLLs. Sem resolução, a primeira chamada indireta cai em endereço inválido. | **Parcial**: 475 imports com implementação direta (os 174 do MSVCP140 entre eles) e 537 em stubs de falha explícita. Resolução por ordinal (Winsock) implementada. |
 | 4 | **Win32 núcleo** | Memória, arquivos, threads, sincronização, heaps, erros, bibliotecas e registro são pré-requisito de qualquer boot. | **Iniciado**: tempo, processo/thread, ambiente, FLS, `SYSTEM_INFO`, heap, sincronização, threads C11, `GetStartupInfoW`, `GetModuleFileName*`, `LoadLibraryEx*`/`GetModuleHandle*`. Faltam arquivos, registro e carregamento real de DLLs de app. |
-| 5 | **CRT / C++ runtime** | 416 imports: `MSVCP140` (174, C++ ABI), `VCRUNTIME140*` (25), `api-ms-win-crt-*` (199), `MallocRedirect` (18). Não dá para linkar `libstdc++` direto. | **CRT C**: 199/199 imports UCRT implementados, incluindo `_beginthreadex`. `MSVCP140`: 162 implementados, 12 parciais e 0 sem handler. `VCRUNTIME140*`: 9 handlers compartilhados de memória/string e 16 ausentes. |
+| 5 | **CRT / C++ runtime** | 416 imports: `MSVCP140` (174, C++ ABI), `VCRUNTIME140*` (25), `api-ms-win-crt-*` (199), `MallocRedirect` (18). Não dá para linkar `libstdc++` direto. | **CRT C**: 199/199 imports UCRT implementados, incluindo `_beginthreadex`. `MSVCP140`: 162 implementados, 12 parciais e 0 sem handler. `VCRUNTIME140*`: cobertura VCRUNTIME ainda não consolidada por símbolo; `__intrinsic_setjmp` e `longjmp` falham explicitamente até evidenciar o layout MSVC de `jmp_buf`. |
 | 6 | **Exceções/unwind** | O alvo usa `.pdata`, `__C_specific_handler`, `__CxxFrameHandler3`/`4` e `RaiseException`; sem unwind, qualquer exceção C++ aborta. | **Execução pronta**: parser valida `.pdata`/`UNWIND_INFO`; `win32-runtime::unwind` registra function tables validadas, mantém `UNWIND_HISTORY_TABLE`, aceita tabelas dinâmicas, executa `RtlVirtualUnwind` transacional (opcodes, epilogues v1/v2, `PUSH_MACHFRAME`, chained), restaura o contexto completo e caminha frames em `RtlUnwindEx` chamando language handlers. Dispatcher SEH/C++ implementado em `win32-runtime::exception` (`RtlDispatchException`-style search pass, `__C_specific_handler`/`__CxxFrameHandler3/4`, cleanup pass via `RtlUnwindEx`); `_CxxThrowException` e os helpers `_X*`/`_Throw_Cpp_error` lançam via dispatcher. Falta `STATUS_LONGJUMP` e type matching de `catch` no FH3. |
 | 7 | **Shim GDK** | `QueryApiImpl` existe, mas faltam 5 dos 6 exports e todas as vtables. `XGameRuntimeInitialize` é chamado no sign-in. | Ver §4. |
 | 8 | **Loader de DLLs** | `LoadLibraryA/W` e `LoadLibraryExW/A` já respondem, mas carregam só bibliotecas de sistema; as 88 DLLs do jogo precisam ser mapeadas, relocadas e resolvidas em ordem. | **Parcial**: `LoadLibraryExW(xgameruntime.dll)` retorna falha explícita; `GetProcAddress` ainda devolve `null`. Próximo bloqueio após a STL. |
