@@ -1201,7 +1201,6 @@ const SYMBOLS: &[&str] = &[
     "__current_exception_context",
     "__intrinsic_setjmp",
     "longjmp",
-    "wcsrchr",
     "wcsstr",
     "OutputDebugStringA",
     "OutputDebugStringW",
