@@ -210,11 +210,14 @@ implementação ainda não existe).
   parciais (11 de exceções/unwind, 6 de log PPL sem ETW, `_Getcoll`, `_Strcoll`/`_Strxfrm` em locale C, `_CallInContext` (MTA direto; marshaling de contexto COM capturado ainda ausente) e
   `std::cout` como streambuf reconstruído), 0 no scaffold.
   `basic_filebuf` continua fora do escopo dos imports do alvo.
-- **Exceções C++**: o `pe-analyzer` agora decodifica `.pdata`,
-  `RUNTIME_FUNCTION` e os cabeçalhos/slots de `UNWIND_INFO` (incluindo
-  trailers de handler e encadeamento). Ainda não executa os opcodes de unwind,
-  não registra function tables no unwinder do processo e não implementa
-  `RaiseException`/`__CxxFrameHandler*`; `catch` continua indisponível.
+- **Exceções C++**: o `pe-analyzer` decodifica `.pdata`, `RUNTIME_FUNCTION`
+  e `UNWIND_INFO`, incluindo os opcodes x64 comuns (`PUSH_NONVOL`,
+  `ALLOC_LARGE/SMALL`, `SAVE_NONVOL/FAR`, `SAVE_XMM128/FAR`,
+  `SET_FPREG`, `PUSH_MACHFRAME`) e identifica descritores de epílogo v2,
+  handlers e encadeamento. Isso ainda é análise de metadados: as operações não
+  são aplicadas a um contexto/stack, function tables não são registradas no
+  unwinder do processo e `RaiseException`/`__CxxFrameHandler*` não existem;
+  `catch` continua indisponível.
   Os helpers `_X*` e `__ExceptionPtrRethrow` ainda terminam o processo.
 
 ---
