@@ -303,8 +303,8 @@ loader: precisam ser reconstruídos. Estado atual:
   `codecvt` converte UTF-8 e CP1252 de verdade (UTF-8 inválido retorna erro).
   Limitação: `_Strcoll`/`_Strxfrm` usam ICU/CLDR para locales nomeados e CP1252/UTF-8; ICU não reproduz exatamente Windows NLS, e locales/code pages indisponíveis retornam erro explícito. `numpunct`/`collate` continuam sem cobertura de todos os locales do Windows.
 - **`_Locinfo`**: o locale de processo não é alterado por `_Locinfo`; os
-  dados vêm da tabela interna acima. `_Getcoll` devolve página/nome; `_Strcoll`/`_Strxfrm` seguem a semântica
-  C quando o locale é clássico e retornam erro explícito para locale nomeado.
+  dados vêm da tabela interna acima. `_Getcoll` devolve página/nome; `_Strcoll`/`_Strxfrm` usam ICU/CLDR
+  para locale nomeado, com desvio documentado em relação ao Windows NLS e falha explícita sem backend.
 - **`ios_base`/`basic_ios<char>`** (`msvcpp_ios.rs`): estado, flags, precisão,
   largura e locale são reais; `clear` força `badbit` sem streambuf e segue a
   máscara `_Statmask`. Desvios: exceções de `clear` não podem ser lançadas

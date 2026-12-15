@@ -2366,8 +2366,8 @@ fn wide_locale_name(name: &str) -> *mut u16 {
 ///
 /// `_Collvec` is 16 bytes and returns through the hidden buffer in `RCX`
 /// (`this` in `RDX`). The code page and wide locale name are resolved from the
-/// `_Locinfo` locale name; `_Strcoll` currently implements bytewise ordering
-/// (see `docs/limitations.md`).
+/// `_Locinfo` locale name and consumed by the ICU/CLDR backend in `nls.rs`.
+/// ICU collation is not claimed to be identical to Windows NLS.
 pub extern "win64" fn locinfo_getcoll(result: *mut u8, this: *const u8) -> *mut u8 {
     if result.is_null() {
         return result;

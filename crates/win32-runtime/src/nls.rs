@@ -9,6 +9,7 @@ type Open=unsafe extern "C" fn(*const c_char,*mut i32)->*mut Collator;
 type Close=unsafe extern "C" fn(*mut Collator);
 type Compare=unsafe extern "C" fn(*const Collator,*const c_char,i32,*const c_char,i32,*mut i32)->i32;
 type SortKey=unsafe extern "C" fn(*const Collator,*const u16,i32,*mut u8,i32)->i32;
+#[link(name = "dl")]
 extern "C" { fn dlopen(name:*const c_char,flags:c_int)->*mut c_void; fn dlsym(handle:*mut c_void,name:*const c_char)->*mut c_void; fn dlclose(handle:*mut c_void)->c_int; }
 #[derive(Clone,Copy)]
 struct Api{open:Open,close:Close,compare:Compare,sort:SortKey}
