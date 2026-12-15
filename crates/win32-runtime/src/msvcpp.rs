@@ -844,7 +844,9 @@ const MSVC_FUNC_BASE_DO_CALL_SLOT: usize = 2;
 /// Resolve the MSVC STL _Func_base implementation from a by-value
 /// `std::function<void()>` argument. The first two virtual methods are
 /// _Copy and _Move; _Do_call is the third slot.
-unsafe fn std_function_void_invoker(function: *const u8) -> Option<(*mut std::ffi::c_void, usize)> {
+unsafe fn std_function_void_invoker(
+    function: *const u8,
+) -> Option<(*mut std::ffi::c_void, usize)> {
     if function.is_null() {
         return None;
     }

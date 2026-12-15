@@ -54,7 +54,7 @@ PARTIAL = {
     "?_LogTaskExecutionCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ": "recorded in in-process trace ring buffer; no ETW provider",
     "?_LogWorkItemCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ": "recorded in in-process trace ring buffer; no ETW provider",
     "?_LogWorkItemStarted@_TaskEventLogger@details@Concurrency@@QEAAXXZ": "recorded in in-process trace ring buffer; no ETW provider",
-    "?_CallInContext@_ContextCallback@details@Concurrency@@QEBAXV?$function@$A6AXXZ@std@@_N@Z": "invokes MSVC std::function::_Do_call in MTA; captured COM-context marshaling is unsupported",
+    "?_CallInContext@_ContextCallback@details@Concurrency@@QEBAXV?$function@$$A6AXXZ@std@@_N@Z": "invokes MSVC std::function::_Do_call in MTA; captured COM-context marshaling is unsupported",
     # C locale preserves the MSVC byte-range path; named locales use ICU/CLDR.
     "_Strcoll": "C-locale byte comparison; named locales use ICU/CLDR, not Windows-NLS-identical",
     "_Strxfrm": "C-locale identity transform; named locales use ICU/CLDR sort keys, not Windows-NLS-identical",
