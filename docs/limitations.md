@@ -207,8 +207,8 @@ implementação ainda não existe).
   não cobre integralmente formatação, locale e scansets da UCRT.
 - `LoadLibrary`/`GetProcAddress` de DLLs aplicativas.
 - **C++ iostreams/locale ABI** (`MSVCP140`): 152 imports implementados, 22
-  parciais (11 de exceções/unwind, 6 de log PPL sem ETW, `_Getcoll`,
-  `_Strcoll`, `_Strxfrm`, `_CallInContext` e `std::cout` como streambuf reconstruído), 0 no scaffold.
+  parciais (11 de exceções/unwind, 6 de log PPL sem ETW, `_Getcoll`, `_Strcoll`/`_Strxfrm` em locale C, `_CallInContext` e
+  `std::cout` como streambuf reconstruído), 0 no scaffold.
   `basic_filebuf` continua fora do escopo dos imports do alvo.
 - **Exceções C++**: `_X*` e `__ExceptionPtrRethrow` reportam e terminam o
   processo; não existe `RaiseException`/unwind, então `catch` não funciona.
@@ -304,8 +304,8 @@ loader: precisam ser reconstruídos. Estado atual:
   Limitação: `_Strcoll`/`_Strxfrm` usam apenas o caminho C; locales nomeados retornam erro explícito (sem tabelas NLS do Windows), e
   `numpunct`/`collate` não cobrem todos os locales do Windows.
 - **`_Locinfo`**: o locale de processo não é alterado por `_Locinfo`; os
-  dados vêm da tabela interna acima. `_Getcoll` devolve página/nome; a
-  comparação em si continua byte a byte.
+  dados vêm da tabela interna acima. `_Getcoll` devolve página/nome; `_Strcoll`/`_Strxfrm` seguem a semântica
+  C quando o locale é clássico e retornam erro explícito para locale nomeado.
 - **`ios_base`/`basic_ios<char>`** (`msvcpp_ios.rs`): estado, flags, precisão,
   largura e locale são reais; `clear` força `badbit` sem streambuf e segue a
   máscara `_Statmask`. Desvios: exceções de `clear` não podem ser lançadas

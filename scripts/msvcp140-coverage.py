@@ -58,7 +58,7 @@ PARTIAL = {
     # The range ABI is implemented; Windows NLS sort keys are not.
     "_Strcoll": "C-locale byte comparison only; named Windows NLS collation returns _NLSCMPERROR",
     "_Strxfrm": "C-locale identity transform only; named Windows NLS sort keys return SIZE_MAX",
-    # _Locinfo collation data is resolved, but _Strcoll still compares bytes.
+    # _Locinfo collation data is resolved; the NLS comparison backend is still absent.
     "?_Getcoll@_Locinfo@std@@QEBA?AU_Collvec@@XZ": "returns code page/name; _Strcoll still compares bytes (no NLS tables)",
     # `std::cout` writes through the C stdout FILE* and flushes at exit, but
     # its streambuf is the reconstructed one, not Microsoft's filebuf.
