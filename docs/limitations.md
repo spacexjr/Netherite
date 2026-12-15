@@ -214,9 +214,13 @@ implementação ainda não existe).
   e `UNWIND_INFO`, incluindo os opcodes x64 comuns (`PUSH_NONVOL`,
   `ALLOC_LARGE/SMALL`, `SAVE_NONVOL/FAR`, `SAVE_XMM128/FAR`,
   `SET_FPREG`, `PUSH_MACHFRAME`) e identifica descritores de epílogo v2,
-  handlers e encadeamento. Isso ainda é análise de metadados: as operações não
-  são aplicadas a um contexto/stack, function tables não são registradas no
-  unwinder do processo e `RaiseException`/`__CxxFrameHandler*` não existem;
+  handlers e encadeamento. O `win32-runtime` já define (`x64_eh.rs`) os
+  layouts ABI de `CONTEXT`, `EXCEPTION_RECORD`, `DISPATCHER_CONTEXT` e dos
+  metadados C++ do MSVC (`ThrowInfo`, `FuncInfo3`, `HandlerType3`, RTTI),
+  com asserções de tamanho/offset, e um stub `RaiseException` que captura um
+  `CONTEXT` real. Isso ainda não executa unwind nem dispatch: as operações não
+  são aplicadas ao contexto/stack, function tables não são registradas no
+  unwinder do processo e `RaiseException`/`__CxxFrameHandler*` não têm dispatcher;
   `catch` continua indisponível.
   Os helpers `_X*` e `__ExceptionPtrRethrow` ainda terminam o processo.
 

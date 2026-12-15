@@ -302,7 +302,7 @@ where
     let raw = bytes
         .get(code_start..code_end)
         .ok_or_else(|| format!("truncated UNWIND_INFO codes at {rva:#x}"))?;
-    let codes = raw
+    let codes: Vec<u16> = raw
         .chunks_exact(2)
         .map(|b| u16::from_le_bytes([b[0], b[1]]))
         .collect();

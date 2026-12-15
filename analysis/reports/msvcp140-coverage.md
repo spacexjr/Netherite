@@ -182,8 +182,8 @@ Total imports: **174**
 | `_Mtx_unlock` | Implemented |  |
 | `_Query_perf_counter` | Implemented |  |
 | `_Query_perf_frequency` | Implemented |  |
-| `_Strcoll` | Partial | C locale byte comparison; named locales use ICU/CLDR (not Windows-NLS-identical), explicit failure if unavailable |
-| `_Strxfrm` | Partial | C locale identity transform; named locales use ICU/CLDR sort keys (not Windows-NLS-identical) |
+| `_Strcoll` | Partial | C-locale byte comparison; named locales use ICU/CLDR, not Windows-NLS-identical |
+| `_Strxfrm` | Partial | C-locale identity transform; named locales use ICU/CLDR sort keys, not Windows-NLS-identical |
 | `_Thrd_detach` | Implemented |  |
 | `_Thrd_hardware_concurrency` | Implemented |  |
 | `_Thrd_id` | Implemented |  |
@@ -191,3 +191,13 @@ Total imports: **174**
 | `_Thrd_yield` | Implemented |  |
 | `_Unlock_shared_ptr_spin_lock` | Implemented |  |
 | `_Xtime_get_ticks` | Implemented |  |
+
+## Exceções/unwind
+
+A base ABI para unwind existe em `crates/win32-runtime/src/x64_eh.rs`:
+`CONTEXT`, `EXCEPTION_RECORD`, `DISPATCHER_CONTEXT`, `RUNTIME_FUNCTION` e os
+metadados C++ do MSVC x64 (`ThrowInfo`, `CatchableType`, `FuncInfo3`, RTTI),
+com tamanhos/offsets fixados por testes. O stub `RaiseException` captura um
+`CONTEXT` de CPU real. A execução dos opcodes, o registro de `.pdata` e o
+dispatch de handlers ainda não estão implementados; por isso os 11 símbolos
+parciais de exceção permanecem `Partial` nesta rodada.

@@ -57,6 +57,7 @@ pub mod tls;
 pub mod win32_process;
 pub mod win32_time;
 pub mod winappruntime;
+pub mod x64_eh;
 pub mod winsock;
 
 /// Win32 `FILETIME`: 100-nanosecond intervals since 1601-01-01 UTC.
