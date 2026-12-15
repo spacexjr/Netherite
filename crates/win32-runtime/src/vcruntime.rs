@@ -183,7 +183,7 @@ mod tests {
         let mut destination = [0u64; 3];
         let source_bytes = source.as_mut_ptr().cast::<u8>();
         let destination_bytes = destination.as_mut_ptr().cast::<u8>();
-        let message = b"runtime error\\0";
+        let message = b"runtime error\0";
         let source_message = crate::heap::malloc(message.len());
         assert!(!source_message.is_null());
         unsafe {
@@ -209,7 +209,7 @@ mod tests {
     fn exception_destroy_preserves_non_owned_message() {
         let mut object = [0u64; 3];
         let object_bytes = object.as_mut_ptr().cast::<u8>();
-        let static_message = b"static\\0";
+        let static_message = b"static\0";
         unsafe {
             *(object_bytes.add(8) as *mut *const i8) = static_message.as_ptr().cast();
             *object_bytes.add(16) = 0;
@@ -229,8 +229,8 @@ mod tests {
         let a_bytes = a_storage.as_mut_ptr().cast::<u8>();
         let b_bytes = b_storage.as_mut_ptr().cast::<u8>();
         unsafe {
-            std::ptr::copy_nonoverlapping(b".?AVX@@\\0".as_ptr(), a_bytes.add(16), 7);
-            std::ptr::copy_nonoverlapping(b".?AVX@@\\0".as_ptr(), b_bytes.add(16), 7);
+            std::ptr::copy_nonoverlapping(b".?AVX@@\0".as_ptr(), a_bytes.add(16), 7);
+            std::ptr::copy_nonoverlapping(b".?AVX@@\0".as_ptr(), b_bytes.add(16), 7);
         }
         let a = a_bytes.cast::<TypeDescriptor>();
         let b = b_bytes.cast::<TypeDescriptor>();
