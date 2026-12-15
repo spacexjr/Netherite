@@ -63,7 +63,7 @@ Total imports: **174**
 | `?_Getcat@?$ctype@D@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z` | Implemented |  |
 | `?_Getcat@?$time_get@DV?$istreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z` | Implemented |  |
 | `?_Getcat@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z` | Implemented |  |
-| `?_Getcoll@_Locinfo@std@@QEBA?AU_Collvec@@XZ` | Partial | returns code page/name; _Strcoll still compares bytes (no NLS tables) |
+| `?_Getcoll@_Locinfo@std@@QEBA?AU_Collvec@@XZ` | Partial | returns code page/name consumed by ICU/CLDR collation backend (not Windows NLS-identical) |
 | `?_Getcvt@_Locinfo@std@@QEBA?AU_Cvtvec@@XZ` | Implemented |  |
 | `?_Getfalse@_Locinfo@std@@QEBAPEBDXZ` | Implemented |  |
 | `?_Getgloballocale@locale@std@@CAPEAV_Locimp@12@XZ` | Implemented |  |
@@ -182,8 +182,8 @@ Total imports: **174**
 | `_Mtx_unlock` | Implemented |  |
 | `_Query_perf_counter` | Implemented |  |
 | `_Query_perf_frequency` | Implemented |  |
-| `_Strcoll` | Partial | C-locale byte comparison only; named Windows NLS collation returns _NLSCMPERROR |
-| `_Strxfrm` | Partial | C-locale identity transform only; named Windows NLS sort keys return SIZE_MAX |
+| `_Strcoll` | Partial | C locale byte comparison; named locales use ICU/CLDR (not Windows-NLS-identical), explicit failure if unavailable |
+| `_Strxfrm` | Partial | C locale identity transform; named locales use ICU/CLDR sort keys (not Windows-NLS-identical) |
 | `_Thrd_detach` | Implemented |  |
 | `_Thrd_hardware_concurrency` | Implemented |  |
 | `_Thrd_id` | Implemented |  |

@@ -301,8 +301,7 @@ loader: precisam ser reconstruídos. Estado atual:
   `numpunct`, `time_get` e `time_put` têm vtables reais e são criadas por
   `_Getcat`/`_Makeloc`; `_Decref`/destrutores liberam facets registradas.
   `codecvt` converte UTF-8 e CP1252 de verdade (UTF-8 inválido retorna erro).
-  Limitação: `_Strcoll`/`_Strxfrm` usam apenas o caminho C; locales nomeados retornam erro explícito (sem tabelas NLS do Windows), e
-  `numpunct`/`collate` não cobrem todos os locales do Windows.
+  Limitação: `_Strcoll`/`_Strxfrm` usam ICU/CLDR para locales nomeados e CP1252/UTF-8; ICU não reproduz exatamente Windows NLS, e locales/code pages indisponíveis retornam erro explícito. `numpunct`/`collate` continuam sem cobertura de todos os locales do Windows.
 - **`_Locinfo`**: o locale de processo não é alterado por `_Locinfo`; os
   dados vêm da tabela interna acima. `_Getcoll` devolve página/nome; `_Strcoll`/`_Strxfrm` seguem a semântica
   C quando o locale é clássico e retornam erro explícito para locale nomeado.

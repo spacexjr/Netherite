@@ -74,8 +74,7 @@ mas depois · **RISCO** = precisa de investigação antes de estimar.
   verificada no executável) e escreve/sincroniza no `FILE*` do `stdout` C,
   mas o streambuf é o reconstruído (não o `filebuf` da Microsoft).
 - A formatação/leitura usa o locale do stream (`numpunct`/`grouping` e
-  arredondamento half-away-from-zero); `_Strcoll` ainda compara bytes e os
-  dados de locale são os embutidos (C/en/de/fr/es/pt). Os desvios restantes
+  arredondamento half-away-from-zero); `_Strcoll`/`_Strxfrm` usam ICU/CLDR para locales nomeados, com CP1252/UTF-8; isso não é idêntico às regras NLS do Windows e falha explicitamente sem ICU ou locale suportado. Os desvios restantes
   estão listados símbolo a símbolo no relatório (22 parciais).
 - Sem unwind C++ (`_X*` reportam e encerram); o PPL executa chores num pool
   real de threads com trace em ring buffer (sem ETW) e `_CallInContext`

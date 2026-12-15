@@ -520,30 +520,39 @@ fn byte_range<'a>(first: *const i8, last: *const i8) -> Option<&'a [u8]> {
     Some(unsafe { std::slice::from_raw_parts(first.cast::<u8>(), length) })
 }
 
-/// \`int _Strcoll(const char*, const char*, const char*, const char*, const _Collvec*)\`.
+/// `int _Strcoll(const char*, const char*, const char*, const char*,
+/// const _Collvec*)`.
 ///
-/// The C locale uses exact byte-range ordering. Named locales use ICU/CLDR
-/// with the code page recorded in _Collvec. ICU is a native locale backend,
-/// but its rules are not claimed to be identical to Windows NLS.
+/// This is the actual MSVC five-argument range ABI. The C locale is exactly
+/// memcmp over the common prefix followed by a length comparison. Named
+/// Windows locales require NLS sort tables, which are not available yet;
+/// return Microsoft's `_NLSCMPERROR` instead of silently using byte order.
 pub extern "win64" fn strcoll(
-    first1: *const i8, last1: *const i8, first2: *const i8, last2: *const i8,
+    first1: *const i8,
+    last1: *const i8,
+    first2: *const i8,
+    last2: *const i8,
     collate: *const crate::msvcpp_locale::Collvec,
 ) -> i32 {
     const NLSCMPERROR: i32 = i32::MAX;
-    let Some(left) = byte_range(first1, last1) else { return NLSCMPERROR; };
-    let Some(right) = byte_range(first2, last2) else { return NLSCMPERROR; };
+    let Some(left) = byte_range(first1, last1) else {
+        return NLSCMPERROR;
+    };
+    let Some(right) = byte_range(first2, last2) else {
+        return NLSCMPERROR;
+    };
     if !collate.is_null() {
-        // SAFETY: caller supplies a valid _Collvec for this call.
-        let (page, name) = unsafe { ((*collate).page, (*collate).locale_name) };
-        if !name.is_null() {
-            return crate::nls::compare(page, name, left, right).unwrap_or(NLSCMPERROR);
+        // SAFETY: caller supplies a valid _Collvec for the duration of call.
+        if unsafe { !(*collate).locale_name.is_null() } {
+            return NLSCMPERROR;
         }
-        if page != 0 { return NLSCMPERROR; }
     }
     let common = left.len().min(right.len());
-    for i in 0..common {
-        let difference = i32::from(left[i]) - i32::from(right[i]);
-        if difference != 0 { return difference; }
+    for index in 0..common {
+        let difference = i32::from(left[index]) - i32::from(right[index]);
+        if difference != 0 {
+            return difference;
+        }
     }
     match left.len().cmp(&right.len()) {
         std::cmp::Ordering::Less => -1,
@@ -552,38 +561,56 @@ pub extern "win64" fn strcoll(
     }
 }
 
-/// \`size_t _Strxfrm(char*, char*, const char*, const char*, const _Collvec*)\`.
+/// `size_t _Strxfrm(char*, char*, const char*, const char*, const _Collvec*)`.
 ///
-/// Named locales produce ICU sort keys without the internal NUL terminator.
-/// The C locale retains MSVC's range-copy behavior. Errors return SIZE_MAX.
+/// In the C locale the MSVC implementation copies the complete source range
+/// only when the destination range can hold it, and returns the required
+/// length. A named locale needs Windows `LCMAP_SORTKEY`; report its documented
+/// failure value (`SIZE_MAX`) until an equivalent NLS backend is available.
 pub extern "win64" fn strxfrm(
-    destination: *mut i8, destination_end: *mut i8,
-    source: *const i8, source_end: *const i8,
+    destination: *mut i8,
+    destination_end: *mut i8,
+    source: *const i8,
+    source_end: *const i8,
     collate: *const crate::msvcpp_locale::Collvec,
 ) -> usize {
-    let Some(source_bytes) = byte_range(source, source_end) else { return usize::MAX; };
-    let capacity = if destination.is_null() || destination_end.is_null() {
-        if destination.is_null() && destination_end.is_null() { 0 } else { return usize::MAX; }
+    let Some(source_bytes) = byte_range(source, source_end) else {
+        return usize::MAX;
+    };
+    let destination_length = if destination.is_null() || destination_end.is_null() {
+        if destination.is_null() && destination_end.is_null() {
+            0
+        } else {
+            return usize::MAX;
+        }
     } else {
         let start = destination as usize;
         let end = destination_end as usize;
-        if end < start { return usize::MAX; }
+        if end < start {
+            return usize::MAX;
+        }
         end - start
     };
-    let transformed = if !collate.is_null() {
-        // SAFETY: caller supplies a valid _Collvec for this call.
-        let (page, name) = unsafe { ((*collate).page, (*collate).locale_name) };
-        if !name.is_null() {
-            let Some(key) = crate::nls::sort_key(page, name, source_bytes) else { return usize::MAX; };
-            Some(key)
-        } else if page != 0 { return usize::MAX; } else { None }
-    } else { None };
-    let output = transformed.as_deref().unwrap_or(source_bytes);
-    if output.len() <= capacity && !output.is_empty() {
-        // SAFETY: caller owns a writable destination range of checked capacity.
-        unsafe { std::ptr::copy_nonoverlapping(output.as_ptr(), destination.cast(), output.len()); }
+    if !collate.is_null() {
+        // SAFETY: caller supplies a valid _Collvec for the duration of call.
+        let locale_name = unsafe { (*collate).locale_name };
+        let page = unsafe { (*collate).page };
+        if !locale_name.is_null() || page != 0 {
+            return usize::MAX;
+        }
     }
-    output.len()
+    if source_bytes.len() <= destination_length && !source_bytes.is_empty() {
+        // SAFETY: caller guarantees both ranges are writable/readable and
+        // source length is no greater than destination capacity.
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                source_bytes.as_ptr(),
+                destination.cast::<u8>(),
+                source_bytes.len(),
+            );
+        }
+    }
+    source_bytes.len()
 }
 
 #[cfg(test)]
@@ -600,9 +627,9 @@ mod tests {
         assert_eq!(
             strcoll(
                 left.as_ptr().cast(),
-                left.as_ptr().wrapping_add(left.len()).cast(),
+                left.as_ptr().add(left.len()).cast(),
                 right.as_ptr().cast(),
-                right.as_ptr().wrapping_add(right.len()).cast(),
+                right.as_ptr().add(right.len()).cast(),
                 &collate,
             ),
             -1
@@ -610,9 +637,9 @@ mod tests {
         assert_eq!(
             strcoll(
                 right.as_ptr().cast(),
-                right.as_ptr().wrapping_add(right.len()).cast(),
+                right.as_ptr().add(right.len()).cast(),
                 left.as_ptr().cast(),
-                left.as_ptr().wrapping_add(left.len()).cast(),
+                left.as_ptr().add(left.len()).cast(),
                 &collate,
             ),
             1
@@ -620,9 +647,9 @@ mod tests {
         assert_eq!(
             strcoll(
                 left.as_ptr().cast(),
-                left.as_ptr().wrapping_add(left.len()).cast(),
+                left.as_ptr().add(left.len()).cast(),
                 left.as_ptr().cast(),
-                left.as_ptr().wrapping_add(left.len()).cast(),
+                left.as_ptr().add(left.len()).cast(),
                 &collate,
             ),
             0
@@ -639,9 +666,9 @@ mod tests {
         assert_eq!(
             strxfrm(
                 destination.as_mut_ptr().cast(),
-                destination.as_mut_ptr().wrapping_add(destination.len()).cast(),
+                destination.as_mut_ptr().add(destination.len()).cast(),
                 source.as_ptr().cast(),
-                source.as_ptr().wrapping_add(source.len()).cast(),
+                source.as_ptr().add(source.len()).cast(),
                 &collate,
             ),
             4
@@ -652,9 +679,9 @@ mod tests {
         assert_eq!(
             strxfrm(
                 short.as_mut_ptr().cast(),
-                short.as_mut_ptr().wrapping_add(short.len()).cast(),
+                short.as_mut_ptr().add(short.len()).cast(),
                 source.as_ptr().cast(),
-                source.as_ptr().wrapping_add(source.len()).cast(),
+                source.as_ptr().add(source.len()).cast(),
                 &collate,
             ),
             4
@@ -665,7 +692,7 @@ mod tests {
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),
                 source.as_ptr().cast(),
-                source.as_ptr().wrapping_add(source.len()).cast(),
+                source.as_ptr().add(source.len()).cast(),
                 &collate,
             ),
             4

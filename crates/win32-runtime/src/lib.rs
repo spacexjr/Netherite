@@ -48,7 +48,6 @@ pub mod msvcpp;
 pub mod msvcpp_ios;
 pub mod msvcpp_iostream;
 pub mod msvcpp_locale;
-pub mod nls;
 pub mod msvcpp_streambuf;
 pub mod msvcpp_time;
 pub mod sync;

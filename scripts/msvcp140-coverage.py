@@ -55,11 +55,11 @@ PARTIAL = {
     "?_LogWorkItemCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ": "recorded in in-process trace ring buffer; no ETW provider",
     "?_LogWorkItemStarted@_TaskEventLogger@details@Concurrency@@QEAAXXZ": "recorded in in-process trace ring buffer; no ETW provider",
     "?_CallInContext@_ContextCallback@details@Concurrency@@QEBAXV?$function@$$A6AXXZ@std@@_N@Z": "reports and terminates: no execution context and no std::function invoker",
-    # The range ABI is implemented; Windows NLS sort keys are not.
-    "_Strcoll": "C-locale byte comparison only; named Windows NLS collation returns _NLSCMPERROR",
-    "_Strxfrm": "C-locale identity transform only; named Windows NLS sort keys return SIZE_MAX",
-    # _Locinfo collation data is resolved; the NLS comparison backend is still absent.
-    "?_Getcoll@_Locinfo@std@@QEBA?AU_Collvec@@XZ": "returns code page/name; _Strcoll still compares bytes (no NLS tables)",
+    # C locale preserves the MSVC byte-range path; named locales use ICU/CLDR.
+    "_Strcoll": "C-locale byte comparison; named locales use ICU/CLDR, not Windows-NLS-identical",
+    "_Strxfrm": "C-locale identity transform; named locales use ICU/CLDR sort keys, not Windows-NLS-identical",
+    # _Locinfo collation data feeds the ICU/CLDR backend; Windows NLS parity remains partial.
+    "?_Getcoll@_Locinfo@std@@QEBA?AU_Collvec@@XZ": "returns code page/name consumed by ICU/CLDR collation backend (not Windows NLS-identical)",
     # `std::cout` writes through the C stdout FILE* and flushes at exit, but
     # its streambuf is the reconstructed one, not Microsoft's filebuf.
     "?cout@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A": "reconstructed streambuf writing through C stdout, not MSVC's filebuf",
