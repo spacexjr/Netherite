@@ -524,26 +524,41 @@ fn byte_range<'a>(first: *const i8, last: *const i8) -> Option<&'a [u8]> {
 ///
 /// The C locale uses exact byte-range ordering. Named locales use ICU/CLDR
 /// with the code page recorded in _Collvec. ICU is a native locale backend,
+/// MSVC's five-argument _Strcoll range ABI.
+///
+/// The C locale uses exact byte-range ordering. Named locales use ICU/CLDR
+/// with the code page recorded in _Collvec. ICU is a native locale backend,
 /// but its rules are not claimed to be identical to Windows NLS.
 pub extern "win64" fn strcoll(
-    first1: *const i8, last1: *const i8, first2: *const i8, last2: *const i8,
+    first1: *const i8,
+    last1: *const i8,
+    first2: *const i8,
+    last2: *const i8,
     collate: *const crate::msvcpp_locale::Collvec,
 ) -> i32 {
     const NLSCMPERROR: i32 = i32::MAX;
-    let Some(left) = byte_range(first1, last1) else { return NLSCMPERROR; };
-    let Some(right) = byte_range(first2, last2) else { return NLSCMPERROR; };
+    let Some(left) = byte_range(first1, last1) else {
+        return NLSCMPERROR;
+    };
+    let Some(right) = byte_range(first2, last2) else {
+        return NLSCMPERROR;
+    };
     if !collate.is_null() {
         // SAFETY: caller supplies a valid _Collvec for this call.
         let (page, name) = unsafe { ((*collate).page, (*collate).locale_name) };
         if !name.is_null() {
             return crate::nls::compare(page, name, left, right).unwrap_or(NLSCMPERROR);
         }
-        if page != 0 { return NLSCMPERROR; }
+        if page != 0 {
+            return NLSCMPERROR;
+        }
     }
     let common = left.len().min(right.len());
-    for i in 0..common {
-        let difference = i32::from(left[i]) - i32::from(right[i]);
-        if difference != 0 { return difference; }
+    for index in 0..common {
+        let difference = i32::from(left[index]) - i32::from(right[index]);
+        if difference != 0 {
+            return difference;
+        }
     }
     match left.len().cmp(&right.len()) {
         std::cmp::Ordering::Less => -1,
@@ -552,36 +567,56 @@ pub extern "win64" fn strcoll(
     }
 }
 
-/// \`size_t _Strxfrm(char*, char*, const char*, const char*, const _Collvec*)\`.
+/// MSVC's five-argument _Strxfrm range ABI.
 ///
 /// Named locales produce ICU sort keys without the internal NUL terminator.
 /// The C locale retains MSVC's range-copy behavior. Errors return SIZE_MAX.
 pub extern "win64" fn strxfrm(
-    destination: *mut i8, destination_end: *mut i8,
-    source: *const i8, source_end: *const i8,
+    destination: *mut i8,
+    destination_end: *mut i8,
+    source: *const i8,
+    source_end: *const i8,
     collate: *const crate::msvcpp_locale::Collvec,
 ) -> usize {
-    let Some(source_bytes) = byte_range(source, source_end) else { return usize::MAX; };
+    let Some(source_bytes) = byte_range(source, source_end) else {
+        return usize::MAX;
+    };
     let capacity = if destination.is_null() || destination_end.is_null() {
-        if destination.is_null() && destination_end.is_null() { 0 } else { return usize::MAX; }
+        if destination.is_null() && destination_end.is_null() {
+            0
+        } else {
+            return usize::MAX;
+        }
     } else {
         let start = destination as usize;
         let end = destination_end as usize;
-        if end < start { return usize::MAX; }
+        if end < start {
+            return usize::MAX;
+        }
         end - start
     };
     let transformed = if !collate.is_null() {
         // SAFETY: caller supplies a valid _Collvec for this call.
         let (page, name) = unsafe { ((*collate).page, (*collate).locale_name) };
         if !name.is_null() {
-            let Some(key) = crate::nls::sort_key(page, name, source_bytes) else { return usize::MAX; };
+            let Some(key) = crate::nls::sort_key(page, name, source_bytes) else {
+                return usize::MAX;
+            };
             Some(key)
-        } else if page != 0 { return usize::MAX; } else { None }
-    } else { None };
+        } else if page != 0 {
+            return usize::MAX;
+        } else {
+            None
+        }
+    } else {
+        None
+    };
     let output = transformed.as_deref().unwrap_or(source_bytes);
     if output.len() <= capacity && !output.is_empty() {
         // SAFETY: caller owns a writable destination range of checked capacity.
-        unsafe { std::ptr::copy_nonoverlapping(output.as_ptr(), destination.cast(), output.len()); }
+        unsafe {
+            std::ptr::copy_nonoverlapping(output.as_ptr(), destination.cast(), output.len());
+        }
     }
     output.len()
 }
