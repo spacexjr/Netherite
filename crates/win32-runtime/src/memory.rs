@@ -389,3 +389,74 @@ mod tests {
         assert_eq!(&buffer[..4], b"abc\0");
     }
 }
+
+/// `int WideCharToMultiByte(...)`
+pub extern "win64" fn wide_char_to_multi_byte(
+    _code_page: u32,
+    _flags: u32,
+    wide_str: *const u16,
+    cch_wide: i32,
+    multi_str: *mut u8,
+    cb_multi: i32,
+    _default_char: *const u8,
+    _used_default: *mut i32,
+) -> i32 {
+    if wide_str.is_null() {
+        return 0;
+    }
+    let n = if cch_wide < 0 {
+        // null-terminated
+        let mut l = 0usize;
+        unsafe {
+            while *wide_str.add(l) != 0 {
+                l += 1;
+            }
+        }
+        l
+    } else {
+        cch_wide as usize
+    };
+    let slice = unsafe { std::slice::from_raw_parts(wide_str, n) };
+    let s = String::from_utf16_lossy(slice);
+    let bytes = s.as_bytes();
+    if multi_str.is_null() || cb_multi == 0 {
+        return bytes.len() as i32;
+    }
+    let cap = cb_multi as usize;
+    let copy = bytes.len().min(cap);
+    unsafe {
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), multi_str, copy);
+    }
+    copy as i32
+}
+
+/// `int MultiByteToWideChar(...)`
+pub extern "win64" fn multi_byte_to_wide_char(
+    _code_page: u32,
+    _flags: u32,
+    multi_str: *const u8,
+    cb_multi: i32,
+    wide_str: *mut u16,
+    cch_wide: i32,
+) -> i32 {
+    if multi_str.is_null() {
+        return 0;
+    }
+    let n = if cb_multi < 0 {
+        unsafe { std::ffi::CStr::from_ptr(multi_str as *const i8).to_bytes().len() }
+    } else {
+        cb_multi as usize
+    };
+    let slice = unsafe { std::slice::from_raw_parts(multi_str, n) };
+    let s = String::from_utf8_lossy(slice);
+    let wide: Vec<u16> = s.encode_utf16().collect();
+    if wide_str.is_null() || cch_wide == 0 {
+        return wide.len() as i32;
+    }
+    let cap = cch_wide as usize;
+    let copy = wide.len().min(cap);
+    unsafe {
+        std::ptr::copy_nonoverlapping(wide.as_ptr(), wide_str, copy);
+    }
+    copy as i32
+}

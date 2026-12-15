@@ -341,3 +341,16 @@ mod tests {
         assert_ne!(info.std_output, 0);
     }
 }
+
+/// `LONG GetCurrentPackageFamilyName(UINT32*, PWSTR)`
+pub extern "win64" fn get_current_package_family_name(
+    length: *mut u32,
+    name: *mut u16,
+) -> i32 {
+    const APPMODEL_ERROR_NO_PACKAGE: i32 = 15700;
+    if !length.is_null() {
+        unsafe { *length = 0; }
+    }
+    let _ = name;
+    APPMODEL_ERROR_NO_PACKAGE
+}

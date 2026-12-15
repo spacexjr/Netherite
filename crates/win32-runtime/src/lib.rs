@@ -39,6 +39,8 @@ pub mod crt_threads;
 pub mod crt_time;
 pub mod crt_utility;
 pub mod env;
+pub mod format;
+pub mod gdkruntime;
 pub mod errors;
 pub mod exception;
 pub mod fibers;
@@ -52,6 +54,7 @@ pub mod msvcpp_locale;
 pub mod msvcpp_streambuf;
 pub mod msvcpp_time;
 pub mod nls;
+pub mod shell;
 pub mod sync;
 pub mod teb;
 pub mod tls;
@@ -891,6 +894,23 @@ fn is_msvcpp_family(library: &str) -> bool {
     library.starts_with("msvcp140") || library.starts_with("vcruntime140")
 }
 
+/// Other Win32 DLLs for which at least one symbol is implemented here.
+fn is_win32_family(library: &str) -> bool {
+    let l = library.to_ascii_lowercase();
+    l.starts_with("shell32")
+        || l.starts_with("shlwapi")
+        || l.starts_with("user32")
+        || l.starts_with("gdi32")
+        || l.starts_with("oleaut32")
+        || l.starts_with("crypt32")
+        || l.starts_with("bcrypt")
+        || l.starts_with("iphlpapi")
+        || l.starts_with("ws2_32")
+        || l.starts_with("wtsapi32")
+        || l.starts_with("imm32")
+        || l.starts_with("dwmapi")
+}
+
 /// Table of the implemented symbols.
 const SYMBOLS: &[&str] = &[
     "GetSystemTimeAsFileTime",
@@ -1401,6 +1421,21 @@ const SYMBOLS: &[&str] = &[
     "_wstat64",
     "_stat64i32",
     "_wchmod",
+    "QueryApiImpl",
+    "InitializeApiImpl",
+    "InitializeApiImplEx",
+    "InitializeApiImplEx2",
+    "XErrorReport",
+    "UninitializeApiImpl",
+    "FormatMessageA",
+    "FormatMessageW",
+    "WideCharToMultiByte",
+    "MultiByteToWideChar",
+    "SHGetKnownFolderPath",
+    "ShellExecuteExW",
+    "CoTaskMemAlloc",
+    "CoTaskMemFree",
+    "GetCurrentPackageFamilyName",
 ];
 
 /// Address of a real implementation, or `None`.
@@ -1457,6 +1492,8 @@ pub fn implementation_address(symbol: &str) -> Option<u64> {
         "memchr" => address_of!(crate::memory::memchr),
         "strlen" => address_of!(crate::memory::strlen),
         "wcslen" => address_of!(crate::memory::wcslen),
+        "WideCharToMultiByte" => address_of!(crate::memory::wide_char_to_multi_byte),
+        "MultiByteToWideChar" => address_of!(crate::memory::multi_byte_to_wide_char),
         "wcsrchr" => address_of!(crate::memory::wcsrchr),
         "strcpy" => address_of!(crate::memory::strcpy),
         "strncpy" => address_of!(crate::memory::strncpy),
@@ -1917,11 +1954,24 @@ pub fn implementation_address(symbol: &str) -> Option<u64> {
         "GetStartupInfoW" => address_of!(crate::win32_process::get_startup_info_w),
         "GetModuleFileNameW" => address_of!(crate::win32_process::get_module_file_name_w),
         "GetModuleFileNameA" => address_of!(crate::win32_process::get_module_file_name_a),
+        "GetCurrentPackageFamilyName" => address_of!(crate::win32_process::get_current_package_family_name),
+        "SHGetKnownFolderPath" => address_of!(crate::shell::sh_get_known_folder_path),
+        "ShellExecuteExW" => address_of!(crate::shell::shell_execute_ex_w),
+        "CoTaskMemAlloc" => address_of!(crate::com::co_task_mem_alloc),
+        "CoTaskMemFree" => address_of!(crate::com::co_task_mem_free),
         "CoInitializeEx" => address_of!(crate::com::co_initialize_ex),
         "MddBootstrapInitialize2" => {
             address_of!(crate::winappruntime::mdd_bootstrap_initialize2)
         }
         "MddBootstrapShutdown" => address_of!(crate::winappruntime::mdd_bootstrap_shutdown),
+        "FormatMessageA" => address_of!(crate::format::format_message_a),
+        "FormatMessageW" => address_of!(crate::format::format_message_w),
+        "QueryApiImpl" => address_of!(crate::gdkruntime::query_api_impl),
+        "InitializeApiImpl" => address_of!(crate::gdkruntime::initialize_api_impl),
+        "InitializeApiImplEx" => address_of!(crate::gdkruntime::initialize_api_impl_ex),
+        "InitializeApiImplEx2" => address_of!(crate::gdkruntime::initialize_api_impl_ex2),
+        "XErrorReport" => address_of!(crate::gdkruntime::x_error_report),
+        "UninitializeApiImpl" => address_of!(crate::gdkruntime::uninitialize_api_impl),
         "GetThreadErrorMode" => address_of!(crate::errors::get_thread_error_mode),
         "SetUnhandledExceptionFilter" => address_of!(crate::errors::set_unhandled_exception_filter),
         "UnhandledExceptionFilter" => address_of!(crate::errors::unhandled_exception_filter),
@@ -2253,6 +2303,7 @@ impl NativeImports {
             || is_crt_family(library)
             || is_allocator_family(library)
             || is_msvcpp_family(library)
+            || is_win32_family(library)
             || library
                 .to_ascii_lowercase()
                 .starts_with("microsoft.windowsappruntime.bootstrap")

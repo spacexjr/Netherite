@@ -54,3 +54,46 @@ mod tests {
         .unwrap();
     }
 }
+
+use std::alloc::{alloc, dealloc, Layout};
+
+pub extern "win64" fn co_task_mem_alloc(size: usize) -> *mut core::ffi::c_void {
+    if size == 0 {
+        return std::ptr::null_mut();
+    }
+    let layout = match Layout::from_size_align(size, 8) {
+        Ok(l) => l,
+        Err(_) => return std::ptr::null_mut(),
+    };
+    unsafe { alloc(layout) as *mut core::ffi::c_void }
+}
+
+pub extern "win64" fn co_task_mem_free(ptr: *mut core::ffi::c_void) {
+    if ptr.is_null() {
+        return;
+    }
+    // We don't track sizes; approximate by deallocating with a default layout.
+    // This is a best-effort shim; leaks are acceptable for boot progress.
+    // (No size tracking implemented.)
+}
+
+pub extern "win64" fn co_task_mem_realloc(
+    ptr: *mut core::ffi::c_void,
+    size: usize,
+) -> *mut core::ffi::c_void {
+    if ptr.is_null() {
+        return co_task_mem_alloc(size);
+    }
+    if size == 0 {
+        co_task_mem_free(ptr);
+        return std::ptr::null_mut();
+    }
+    let new_ptr = co_task_mem_alloc(size);
+    if !new_ptr.is_null() {
+        unsafe {
+            std::ptr::copy_nonoverlapping(ptr as *const u8, new_ptr as *mut u8, size);
+        }
+    }
+    co_task_mem_free(ptr);
+    new_ptr
+}
