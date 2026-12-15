@@ -44,14 +44,14 @@ mas depois · **RISCO** = precisa de investigação antes de estimar.
 - **TLS estática**: bloco de 11.600 bytes copiado da `.tls`, ponteiro em
   `TEB+0x58`, `_tls_index` gravado e os 2 callbacks executados com
   `DLL_PROCESS_ATTACH`.
-- **MSVCP140 completo em resolução**: os 174 imports têm handler. 152 são
+- **MSVCP140 completo em resolução**: os 174 imports têm handler. 162 são
   implementações (C11 threads, `_Locimp`/`classic`/`ctype<char>`, `locale::id`,
   `exception_ptr`, `_Syserror_map`/`_Winerror_map`, spin lock do `shared_ptr`,
   `_Lockit` por categoria, PPL com pool real/trace, `basic_streambuf<char>`,
   `ios_base`/`basic_ios`, `basic_ostream`/`basic_istream` completos com
   locale/grouping/arredondamento, `_Yarn`, locale/facets reais incluindo
   `codecvt` UTF-8/CP1252 e `time_get`/`time_put` com nomes e semanas, e
-  `std::cout` via `stdout` C). Os outros 12 funcionam com desvio documentado
+  `std::cout` via `stdout` C). Os outros 12 têm desvios documentados
   (1 de unwind/exceção C++ remanescente — `__ExceptionPtrCopyException`; 6 de log PPL sem ETW, `_CallInContext` (marshaling COM capturado; MTA direto implementado),
   `_Getcoll` e `cout` como streambuf reconstruído).
   Status por símbolo em `analysis/reports/msvcp140-coverage.md`.
@@ -154,13 +154,12 @@ Tabela completa das 88 bibliotecas no [Apêndice A](#apêndice-a--imports-por-dl
 | `InitializeApiImplEx2` | `(…, flags\|2, options)` | não existe |
 | `XErrorReport` | `(HRESULT, const char*, …)` | não existe |
 | `UninitializeApiImpl` | — | não existe |
-| `QueryApiImpl` | `(GUID*, GUID*, void**)` | existe, sem vtable |
+| `QueryApiImpl` | `(GUID*, GUID*, void**)` | entrega vtables para `01ACD177…` e `CEF4FAC0…`; IIDs desconhecidos retornam `REGDB_E_CLASSNOTREG` |
 
 **Interfaces**
 
 - 14 IIDs, 82 thunks, 17 slots do API set XUser mapeados.
-- **0 vtables** entregues. `QueryApiImpl` responde `REGDB_E_CLASSNOTREG` para
-  todas — falha que o jogo já trata via `XErrorReport(0x89240107, …)`.
+- **2 vtables** entregues (`01ACD177…` e `CEF4FAC0…`). Slots sem ABI confirmada retornam `E_NOTIMPL`; IIDs ainda não registrados retornam `REGDB_E_CLASSNOTREG`. Não confundir essas duas interfaces com as 14 IIDs identificadas no total.
 - API set XUser (`01ACD177…`): 16 slots; só 3 métodos confirmados
   (`XUserAddAsync` `0x38`, `XUserAddResult` `0x40`, `XUserCloseHandle`
   `0x20`), 6 candidatos inferidos e 7 slots sem nome.
@@ -210,8 +209,8 @@ Tabela completa das 88 bibliotecas no [Apêndice A](#apêndice-a--imports-por-dl
 - `jump_to_entry` sem TEB/PEB/stack Windows.
 
 ### `gdk-runtime`
-- 5 exports do shim; 14 vtables; slots ambíguos do XUser.
-- Nenhum teste ABI de vtable (só tabelas de slots/aridade).
+- 5 exports do shim ainda pendentes; 2 vtables registradas; slots ambíguos do XUser retornam `E_NOTIMPL`.
+- Adicionar/expandir testes ABI das vtables (layout, offsets, aridade e retorno dos slots confirmados).
 
 ### `task-queue`
 - Dispatch ports, `XTaskQueueDispatch`, cancelamento, terminado de I/O.
@@ -271,7 +270,7 @@ Tabela completa das 88 bibliotecas no [Apêndice A](#apêndice-a--imports-por-dl
 | Risco | Impacto | Ação necessária |
 |---|---|---|
 | CRT C++ MSVC (416 imports) | Pode inviabilizar bibliotecas C++ (`MSVCP140`, `cohtml`, `fmod`) sem uma ABI compatível | CRT C e núcleo de `locale`/`iostream` reconstruídos; `MSVCP140` com 162/174 implementados e 12 parciais documentados (concentrados em ETW, NLS, COM e `cout`) |
-| GDK estático no EXE | Não basta trocar DLL; interfaces são resolvidas por IID | Implementar shim + vtables (ADR 0002/0003) |
+| GDK estático no EXE | Não basta trocar DLL; interfaces são resolvidas por IID | Duas vtables registradas; completar exports restantes, slots e interfaces adicionais (ADR 0002/0003) |
 | Exceções C++ | Boot pode abortar na primeira exceção | Unwind + handlers |
 | `.xbld` | Sem semântica documentada | Análise da seção/inicialização |
 | Delay-load | Patch direto do IAT é incorreto | Implementar thunks de delay-load |

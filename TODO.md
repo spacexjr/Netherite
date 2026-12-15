@@ -13,7 +13,7 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 - [x] Fase 1 — Reconhecimento
 - [x] Fase 2 — Engenharia reversa concluída
 - [x] Fase 3 — Primeiro protótipo (workspace + parser + CLI funcionando)
-- [ ] Fase 4 — Portabilidade de APIs (**parcial**: IIDs + `QueryApiImpl` ABI; nenhuma vtable)
+- [ ] Fase 4 — Portabilidade de APIs (**parcial**: 13 IIDs/82 thunks, `QueryApiImpl` e duas vtables XUser registradas; exports e interfaces restantes pendentes)
 - [ ] Fase 5 — Xbox Live / autenticação (**backend Rust integrado ao CLI; validação com Client ID próprio pendente após HTTP 403 em Minecraft Services**)
 - [ ] Fase 6 — ELF nativo (**em andamento**: PE mapeado/relocado/protegido e `netherite-run` para no entry point)
 - [ ] Fase 7 — Validação final
@@ -136,7 +136,7 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 - [x] Definir estratégia: interposição de símbolos no loader PE (`pe-loader`) com bibliotecas `libnetherite_*.so` resolvidas por `$ORIGIN`
 - [x] `crates/task-queue` — fila real com thread de trabalho, ordem preservada, `close` com join e falha explícita após fechamento — 6 testes comportamentais
 - [x] `crates/gdk-runtime` — tabela de 13 IIDs (`Guid` com layout Windows), 82 thunks e slots de vtable + `find_iid`/`total_thunks` — 8 testes
-- [x] `crates/gdk-runtime` — export `QueryApiImpl` com a ABI recuperada (3 argumentos, `extern "system"`) validando ponteiros e retornando `REGDB_E_CLASSNOTREG` enquanto não houver vtable
+- [x] `crates/gdk-runtime` — `QueryApiImpl` com ABI recuperada (3 argumentos, `extern "system"`), validação de ponteiros e entrega de vtables para as interfaces `01ACD177…` e `CEF4FAC0…`; IIDs desconhecidos retornam `REGDB_E_CLASSNOTREG`
 - [x] `crates/api-database` — catálogo com evidência obrigatória, parser estrito e `bundled_catalog()` integrado ao `netherite report` — 8 testes
 - [x] Integração mínima: `netherite report` imprime as 13 interfaces e o catálogo de APIs (crates deixaram de ser órfãos)
 
@@ -144,19 +144,28 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 
 - [x] Localizar o call site real de `XUserAddAsync` e o IID/slot correspondente — **feito**: thunk `0x14e936794`, IID `01ACD177-91F9-4763-A38E-CCBB55CE32E0`, slot `0x38`, call site `0x14007a882` com `options=1` e `XAsyncBlock`; evidência em `analysis/reports/xuser-addasync.md`
 - [x] Mapear os 17 thunks do API set XUser e a ABI de cada slot — **feito**: 16 slots de `01ACD177…` + 1 de `CEF4FAC0-7676-4A94-A119-4C43F9EB5B74` (segundo GUID do thunk `0x14e936af0`, slot `0x18` com 5 args); tabela `SLOT_ABI`, confirmados `0x20`/`0x38`/`0x40`, candidatos `0x18`/`0x58`/`0x108`/`0xb8`/`0xc8`/`0x110`; evidência em `analysis/reports/xuser-iid-01acd177.md`
-- [ ] Decidir as assinaturas dos slots ambíguos (`0x28`, `0x48`, `0x60`, `0x68`, `0x98`, `0xa0`, `0xc0`) antes de registrar a vtable inteira
-- [ ] Registrar a primeira vtable por IID (nenhuma interface implementada ainda; `QueryApiImpl` responde `REGDB_E_CLASSNOTREG`)
+- [ ] Recuperar/confirmar as assinaturas dos slots ainda ambíguos (`0x28`, `0x48`, `0x60`, `0x68`, `0x98`, `0xa0`, `0xc0`); slots sem ABI confirmada permanecem em `E_NOTIMPL`
+- [x] Registrar as duas primeiras vtables recuperadas (`01ACD177…` e `CEF4FAC0…`); métodos sem ABI confirmada retornam `E_NOTIMPL`
 - [ ] Implementar os 5 exports restantes do shim: `InitializeApiImpl`, `InitializeApiImplEx`, `InitializeApiImplEx2`, `XErrorReport`, `UninitializeApiImpl`
 - [ ] `task-queue`: dispatch ports, cancelamento e `XTaskQueueDispatch`
 - [ ] Ligar `gdk-runtime`/`task-queue` ao loader (`pe-loader`) para resolver símbolos em tempo de carga
 
-> Estratégia: O GDK é **estático** no EXE (loader shim com 6 exports: `QueryApiImpl`, `InitializeApiImpl`, `InitializeApiImplEx`, `InitializeApiImplEx2`, `XErrorReport`, `UninitializeApiImpl`). O plano é mapear o PE em memória e interpor os símbolos via `libnetherite_*.so` resolvidas por `$ORIGIN` — o loader executável ainda não existe (ver Fase 6). Nenhum stub silencioso: hoje só `QueryApiImpl` tem ABI implementada e ele retorna `REGDB_E_CLASSNOTREG` para qualquer IID; o restante falha explicitamente (`NotImplemented`/`Falha`/`E_POINTER`).
+> Estratégia: O GDK é **estático** no EXE (loader shim com 6 exports: `QueryApiImpl`, `InitializeApiImpl`, `InitializeApiImplEx`, `InitializeApiImplEx2`, `XErrorReport`, `UninitializeApiImpl`). Duas interfaces recuperadas já possuem vtables entregues por `QueryApiImpl`; slots sem ABI confirmada falham com `E_NOTIMPL` e IIDs desconhecidos com `REGDB_E_CLASSNOTREG`. Permanecem os 5 exports restantes e a integração do `gdk-runtime`/`task-queue` ao loader PE. Nenhum stub silencioso.
 
 > `crates/task-queue` fornece as funções básicas `XTaskQueueCreate`, `XTaskQueueSubmitWork`, `XTaskQueueSetGlobalQueue`, `XTaskQueueCloseHandle` que o EXE pode chamar através do loader. Implementação completa com pthreads virá nas próximas iterações.
 
 > `crates/api-database` fornece o catálogo de APIs e as estruturas `IIDStats` para traduzir IID → interface + offsets de vtable.
 
 > Referência: `analysis/reports/exe-xbl-thunks.tsv` (82 thunks → 13 IIDs), `analysis/reports/exe-gdk-decompilation.md` §9 (modelo GDK estático), `AGENTS.md` (regra READ-ONLY com exceções).
+
+
+### 4.3 CRT / C++ runtime
+
+- [x] CRT C (UCRT): 199/199 imports do manifesto com implementação.
+- [x] MSVCP140: **162/174 imports implementados, 12 parciais, 0 explicitamente não suportados**. A cobertura é medida por `scripts/msvcp140-coverage.py` e publicada em `analysis/reports/msvcp140-coverage.md`; os 12 desvios não devem ser marcados como compatíveis.
+- [ ] Fechar os 12 desvios do MSVCP140 conforme o relatório (PPL/ETW, marshaling COM, NLS/colação e streambuf de `std::cout`).
+- [ ] VCRUNTIME140/VCRUNTIME140_1: etapa iniciada; inventário de 25 imports. Completar e testar cada helper conforme ABI MSVC, incluindo gerenciamento de memória, RTTI, exceções e `setjmp`/`longjmp`.
+- [ ] Validar VCRUNTIME com fixtures compiladas em MSVC e testes ABI; não contar um símbolo apenas registrado no resolver como implementação funcional.
 
 ---
 
@@ -244,9 +253,9 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 | `crates/pe-loader` — image builder em memória + `exec::MappedImage` (mmap/relocação/IAT/proteções) | ✅ Concluído (9 testes, 3 ignored) |
 | `netherite-run` — mapeia o PE e para no entry point, relata imports | ✅ Concluído (1012 stubs; `--enter`) |
 | `pe-loader::stubs` — falha explícita por import (log + abort) | ✅ Concluído (teste de abort em filho) |
-| `win32-runtime` — TEB/PEB + `gs` base + TLS estática + 323 imports diretos | ✅ 110 testes passando |
+| `win32-runtime` — TEB/PEB + `gs` base + TLS estática + runtime Win32/CRT (475 imports diretos no total do runtime) | Implementação em evolução; validar testes no estado atual |
 | Entry point + TLS callbacks executam até `LoadLibraryA` | ✅ Concluído (`analysis/reports/entry-execution.md`) |
-| `crates/gdk-runtime` — IIDs + `QueryApiImpl` com ABI recuperada + `SLOT_ABI`/`KNOWN_METHODS`/`CANDIDATE_METHODS` do API set XUser | ✅ Concluído (12 testes; nenhuma vtable) |
+| `crates/gdk-runtime` — 14 IIDs, 82 thunks, `SLOT_ABI`/`KNOWN_METHODS`/`CANDIDATE_METHODS` e duas vtables XUser | Implementado; slots não confirmados retornam `E_NOTIMPL` |
 | `crates/netherite` — CLI completa | ⚠️ comandos de auth ampliados; sem validação de build nesta execução |
 | `docs/adr/0002-0006` | ✅ Todas publicadas |
 | `saves.json` em `GAME_DIR/` com `--init`/`--create` | ✅ Concluído |
@@ -261,4 +270,5 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 | Estratégia de portabilidade GDK estático → .so interposta | ✅ Definida |
 | Validação de hashes do alvo | ✅ Implementada (`scripts/hash-target.sh`) |
 
-- MSVCP140 (2026-12-15): 154/174 implementados, 20 parciais documentados; restantes: unwind/exceções C++ (11), logs PPL sem ETW (6), `_Getcoll` (collation byte a byte), `_CallInContext`, `std::cout` (streambuf reconstruído).
+- MSVCP140 (2026-12-15): **162/174 implementados, 12 parciais e 0 explicitamente não suportados**. A lista símbolo a símbolo e os desvios estão em `analysis/reports/msvcp140-coverage.md`.
+- VCRUNTIME140/VCRUNTIME140_1: etapa iniciada; 25 imports no manifesto. Resolver e handlers estão em desenvolvimento; `__intrinsic_setjmp`/`longjmp` ainda não devem ser considerados compatíveis até validar o ABI do `jmp_buf` MSVC.
