@@ -21,7 +21,7 @@
 
 use crate::x64_eh::{
     self, Context, DispatcherContext, ExceptionRecord, FuncInfo3, IpToStateMapEntry,
-    UnwindMapEntry3,     EH_EXCEPTION_NUMBER, EH_MAGIC_NUMBER1, EXCEPTION_CONTINUE_SEARCH,
+    UnwindMapEntry3, EH_EXCEPTION_NUMBER, EH_MAGIC_NUMBER1, EXCEPTION_CONTINUE_SEARCH,
     EXCEPTION_UNWINDING,
 };
 use std::cell::Cell;
@@ -30,11 +30,18 @@ use std::ffi::c_void;
 thread_local! {
     /// The exception currently being dispatched on this thread, or null.
     static CURRENT_EXCEPTION: Cell<*mut ExceptionRecord> = const { Cell::new(std::ptr::null_mut()) };
+    /// The CONTEXT captured for the in-flight exception on this thread, or null.
+    static CURRENT_CONTEXT: Cell<*mut Context> = const { Cell::new(std::ptr::null_mut()) };
 }
 
 /// Return the exception record currently in flight on this thread, if any.
 pub fn current_exception() -> *mut ExceptionRecord {
     CURRENT_EXCEPTION.with(Cell::get)
+}
+
+/// Return the CONTEXT captured for the in-flight exception on this thread.
+pub fn current_context() -> *mut Context {
+    CURRENT_CONTEXT.with(Cell::get)
 }
 
 fn set_current_exception(record: *mut ExceptionRecord) {
@@ -86,9 +93,11 @@ pub extern "win64" fn dispatch_raise_entry(
     };
 
     set_current_exception(&mut record);
+    CURRENT_CONTEXT.with(|slot| slot.set(context));
 
     let handled = crate::unwind::dispatch_exception(&mut record, context);
 
+    CURRENT_CONTEXT.with(|slot| slot.set(std::ptr::null_mut()));
     set_current_exception(std::ptr::null_mut());
 
     if !handled {

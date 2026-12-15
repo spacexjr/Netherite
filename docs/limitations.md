@@ -328,9 +328,12 @@ loader: precisam ser reconstruídos. Estado atual:
   `register_callback` não é importado, `widen` é a identidade
   (`ctype<char>`), e `init(..., true)` registra o stream para flush no exit
   via `atexit`.
-- **VCRUNTIME**: `_CxxThrowException`, `__C_specific_handler`, `__CxxFrameHandler3/4`
-  têm implementação real (dispatcher SEH/C++). Demais imports de memória/string
-  usam handlers compartilhados.
+- **VCRUNTIME**: `_CxxThrowException`, `__C_specific_handler`, `__CxxFrameHandler3/4`,
+  `__std_terminate`, `_purecall`, `__std_exception_copy/destroy`,
+  `__std_type_info_compare/hash/name`, `__current_exception[_context]`,
+  `wcsstr` têm implementação real. `__intrinsic_setjmp`/`longjmp` não
+  implementados (sem layout do jmp_buf). `__std_exception_*` assumem layout
+  MSVC x64 (vptr@0, _What@8, _DoFree@16).
 - **`basic_ostream`/`basic_istream` e `std::cout`** (`msvcpp_iostream.rs`):
   o layout foi medido no executável original
   (`analysis/reports/exe-ostream-refs.txt`, gerado por

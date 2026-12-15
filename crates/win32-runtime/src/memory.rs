@@ -89,6 +89,42 @@ pub extern "win64" fn wcsrchr(text: *const u16, ch: u16) -> *const u16 {
     }
 }
 
+/// `const wchar_t* wcsstr(const wchar_t *haystack, const wchar_t *needle)`
+pub extern "win64" fn wcsstr(haystack: *const u16, needle: *const u16) -> *const u16 {
+    if haystack.is_null() || needle.is_null() {
+        return std::ptr::null();
+    }
+    // Empty needle matches at haystack.
+    unsafe {
+        if *needle == 0 {
+            return haystack;
+        }
+        let mut i = 0usize;
+        loop {
+            if *haystack.add(i) == 0 {
+                return std::ptr::null();
+            }
+            // try match at i
+            let mut j = 0usize;
+            let mut ok = true;
+            while *needle.add(j) != 0 {
+                if *haystack.add(i + j) != *needle.add(j) {
+                    ok = false;
+                    break;
+                }
+                if *haystack.add(i + j) == 0 {
+                    ok = false;
+                    break;
+                }
+                j += 1;
+            }
+            if ok {
+                return haystack.add(i);
+            }
+            i += 1;
+        }
+    }
+}
 /// `size_t wcslen(const wchar_t *text)`
 pub extern "win64" fn wcslen(text: *const u16) -> usize {
     let mut length = 0;

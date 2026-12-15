@@ -56,6 +56,7 @@ pub mod sync;
 pub mod teb;
 pub mod tls;
 pub mod unwind;
+pub mod vcruntime;
 pub mod win32_process;
 pub mod win32_time;
 pub mod winappruntime;
@@ -1168,6 +1169,19 @@ const SYMBOLS: &[&str] = &[
     "__C_specific_handler",
     "__CxxFrameHandler3",
     "__CxxFrameHandler4",
+    // VCRUNTIME140.dll — runtime helpers
+    "__std_terminate",
+    "_purecall",
+    "__std_exception_copy",
+    "__std_exception_destroy",
+    "__std_type_info_compare",
+    "__std_type_info_hash",
+    "__std_type_info_name",
+    "__current_exception",
+    "__current_exception_context",
+    "__intrinsic_setjmp",
+    "longjmp",
+    "wcsstr",
     "OutputDebugStringA",
     "OutputDebugStringW",
     // synch
@@ -1916,6 +1930,18 @@ pub fn implementation_address(symbol: &str) -> Option<u64> {
         "__C_specific_handler" => address_of!(crate::exception::c_specific_handler),
         "__CxxFrameHandler3" => address_of!(crate::exception::cxx_frame_handler3),
         "__CxxFrameHandler4" => address_of!(crate::exception::cxx_frame_handler4),
+        "__std_terminate" => address_of!(crate::vcruntime::std_terminate),
+        "_purecall" => address_of!(crate::vcruntime::purecall),
+        "__std_exception_copy" => address_of!(crate::vcruntime::std_exception_copy),
+        "__std_exception_destroy" => address_of!(crate::vcruntime::std_exception_destroy),
+        "__std_type_info_compare" => address_of!(crate::vcruntime::std_type_info_compare),
+        "__std_type_info_hash" => address_of!(crate::vcruntime::std_type_info_hash),
+        "__std_type_info_name" => address_of!(crate::vcruntime::std_type_info_name),
+        "__current_exception" => address_of!(crate::vcruntime::current_exception),
+        "__current_exception_context" => address_of!(crate::vcruntime::current_exception_context),
+        "__intrinsic_setjmp" => address_of!(crate::vcruntime::intrinsic_setjmp),
+        "longjmp" => address_of!(crate::vcruntime::longjmp),
+        "wcsstr" => address_of!(crate::memory::wcsstr),
         "OutputDebugStringA" => address_of!(crate::errors::output_debug_string_a),
         "OutputDebugStringW" => address_of!(crate::errors::output_debug_string_w),
         // api-ms-win-core-synch* (sync.rs)
