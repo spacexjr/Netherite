@@ -16,6 +16,8 @@ fn is_native_library(name: &str) -> bool {
         || n.starts_with("ucrtbase")
         || n.starts_with("msvcrt")
         || n.starts_with("mallocredirect")
+        || n.starts_with("xgameruntime")
+        || n.starts_with("microsoft.windowsappruntime")
         || n.starts_with("msvcp140")
         || n.starts_with("vcruntime140")
 }
@@ -171,8 +173,14 @@ fn lookup_module(name: &str) -> usize {
 
 pub extern "win64" fn get_proc_address(module: usize, name: *const std::ffi::c_char) -> usize {
     let symbol = read_ansi(name).unwrap_or_else(|| "<null>".to_string());
-    // Dynamic export lookup for mapped app DLLs is not implemented yet; the
-    // explicit-failure behaviour is preserved (return null, no fake address).
+    // Prefer a real implementation when we have one, regardless of module.
+    if let Some(addr) = crate::NativeImports::new().resolve("", &symbol) {
+        return addr as usize;
+    }
+    // Native modules registered by LoadLibrary: resolve via implementation_address.
+    if let Some(addr) = crate::implementation_address(&symbol) {
+        return addr as usize;
+    }
     eprintln!("[netherite] GetProcAddress(0x{module:x}, {symbol}): not implemented for app DLLs");
     0
 }
