@@ -2017,9 +2017,11 @@ pub fn implementation_address(symbol: &str) -> Option<u64> {
         "?_Getcat@?$codecvt@_WDU_Mbstatet@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z" => {
             address_of!(crate::msvcpp_locale::getcat_codecvt)
         }
-        "?_Getcat@?$time_get@DV?$istreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z"
-        | "?_Getcat@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z" => {
-            address_of!(crate::msvcpp_locale::getcat_time)
+        "?_Getcat@?$time_get@DV?$istreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z" => {
+            address_of!(crate::msvcpp_locale::getcat_time_get)
+        }
+        "?_Getcat@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z" => {
+            address_of!(crate::msvcpp_locale::getcat_time_put)
         }
         // MSVCP140 basic_ostream/basic_istream (msvcpp_iostream.rs).
         "??0?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@_N@Z" => {

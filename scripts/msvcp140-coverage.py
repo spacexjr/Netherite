@@ -46,58 +46,20 @@ PARTIAL = {
     "?__ExceptionPtrRethrow@@YAXPEBX@Z": "reports and terminates; no C++ unwind",
     "?__ExceptionPtrCopyException@@YAXPEAXPEBX1@Z": "stores object/type_info pointers, does not copy the object",
     "?__ExceptionPtrCurrentException@@YAXPEAX@Z": "always empty: nothing can be thrown yet",
-    # PPL: ETW tracing, the execution context and the thread pool are absent.
-    "?_LogCancelTask@_TaskEventLogger@details@Concurrency@@QEAAXXZ": "no ETW provider",
-    "?_LogScheduleTask@_TaskEventLogger@details@Concurrency@@QEAAX_N@Z": "no ETW provider",
-    "?_LogTaskCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ": "no ETW provider",
-    "?_LogTaskExecutionCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ": "no ETW provider",
-    "?_LogWorkItemCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ": "no ETW provider",
-    "?_LogWorkItemStarted@_TaskEventLogger@details@Concurrency@@QEAAXXZ": "no ETW provider",
-    "?_ReportUnobservedException@details@Concurrency@@YAXXZ": "reports but does not terminate",
-    "?_Assign@_ContextCallback@details@Concurrency@@AEAAXPEAX@Z": "single-pointer model, no STA context",
-    "?_Capture@_ContextCallback@details@Concurrency@@AEAAXXZ": "single-pointer model, no STA context",
-    "?_Reset@_ContextCallback@details@Concurrency@@AEAAXXZ": "single-pointer model, no STA context",
+    # PPL logging: events are recorded in the in-process trace ring buffer
+    # (`TaskTraceEvent`), not sent to an ETW provider (unavailable on Linux).
+    "?_LogCancelTask@_TaskEventLogger@details@Concurrency@@QEAAXXZ": "recorded in in-process trace ring buffer; no ETW provider",
+    "?_LogScheduleTask@_TaskEventLogger@details@Concurrency@@QEAAX_N@Z": "recorded in in-process trace ring buffer; no ETW provider",
+    "?_LogTaskCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ": "recorded in in-process trace ring buffer; no ETW provider",
+    "?_LogTaskExecutionCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ": "recorded in in-process trace ring buffer; no ETW provider",
+    "?_LogWorkItemCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ": "recorded in in-process trace ring buffer; no ETW provider",
+    "?_LogWorkItemStarted@_TaskEventLogger@details@Concurrency@@QEAAXXZ": "recorded in in-process trace ring buffer; no ETW provider",
     "?_CallInContext@_ContextCallback@details@Concurrency@@QEBAXV?$function@$$A6AXXZ@std@@_N@Z": "reports and terminates: no execution context and no std::function invoker",
-    "?_Schedule_chore@details@Concurrency@@YAHPEAU_Threadpool_chore@12@@Z": "refuses the chore with ERROR_CALL_NOT_IMPLEMENTED: no thread pool",
-    "?_Release_chore@details@Concurrency@@YAXPEAU_Threadpool_chore@12@@Z": "no-op: no chore was ever accepted",
-    # _Locinfo: the name is recorded, but there are no Windows locale tables,
-    # so the C-locale data is reported.
-    "?_Getcoll@_Locinfo@std@@QEBA?AU_Collvec@@XZ": "C-locale data only: no Windows collation tables",
-    "?_Getcvt@_Locinfo@std@@QEBA?AU_Cvtvec@@XZ": "C-locale data only: code page 0, MB_CUR_MAX 1",
-    # Facets whose locale data is not modelled.
-    "?_Getcat@?$codecvt@_WDU_Mbstatet@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z": "placeholder facet, no code page data",
-    "?_Getcat@?$time_get@DV?$istreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z": "placeholder facet, no time names",
-    "?_Getcat@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z": "placeholder facet, no time names",
-    "??0?$codecvt@_WDU_Mbstatet@@@std@@QEAA@_K@Z": "reference count and zeroed _Cvtvec only: no code page",
-    "??1?$codecvt@_WDU_Mbstatet@@@std@@MEAA@XZ": "no-op: facets are process-lifetime objects",
-    # Facet reference counting never frees: leaking is safe, dangling is not.
-    "?_Decref@facet@locale@std@@UEAAPEAV_Facet_base@3@XZ": "never frees the facet",
-    "??1facet@locale@std@@MEAA@XZ": "no-op; facets are process-lifetime objects",
-    # iostream formatting uses the C locale only.
-    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@F@Z": "C-locale formatting: no numpunct grouping",
-    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@G@Z": "C-locale formatting: no numpunct grouping",
-    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@H@Z": "C-locale formatting: no numpunct grouping",
-    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@I@Z": "C-locale formatting: no numpunct grouping",
-    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@K@Z": "C-locale formatting: no numpunct grouping",
-    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_J@Z": "C-locale formatting: no numpunct grouping",
-    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_K@Z": "C-locale formatting: no numpunct grouping",
-    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@M@Z": "C-locale %g/%f/%e formatting; rounding is Rust's, not the CRT's",
-    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@N@Z": "C-locale %g/%f/%e formatting; rounding is Rust's, not the CRT's",
-    "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_N@Z": "classic numpunct names only: \"true\"/\"false\"",
-    "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAH@Z": "C-locale parsing: no grouping, no thousands separators",
-    "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAI@Z": "C-locale parsing: no grouping, no thousands separators",
-    "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAM@Z": "C-locale parsing; range errors are not reported through errno",
-    "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEA_N@Z": "classic numpunct names only: \"true\"/\"false\"",
-    # `std::cout` owns a private buffer whose vtable follows the MSVC header
-    # declaration order; it is not the Microsoft `filebuf`.
-    "?cout@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A": "real object over a private stdout buffer, not MSVC's filebuf",
-    "??_8?$basic_ostream@DU?$char_traits@D@std@@@std@@7B@": "vbtable measured from the executable (entry 1 = 0x10)",
-    # Time facets: C locale only, and no prefix matching in time_get.
-    "?get@?$time_get@DV?$istreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@QEBA?AV?$istreambuf_iterator@DU?$char_traits@D@std@@@2@V32@0AEAVios_base@2@AEAHPEAUtm@@PEBD4@Z": "C-locale directives only; no week numbers, no name prefixes",
-    "?put@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@QEBA?AV?$ostreambuf_iterator@DU?$char_traits@D@std@@@2@V32@AEAVios_base@2@DPEBUtm@@PEBD3@Z": "C-locale formatting only",
-    "?put@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@QEBA?AV?$ostreambuf_iterator@DU?$char_traits@D@std@@@2@V32@AEAVios_base@2@DPEBUtm@@DD@Z": "C-locale formatting only",
-    # The single process-wide lock is coarser than MSVC's per-category locks.
-    "??0_Lockit@std@@QEAA@H@Z": "one process-wide re-entrant lock instead of per-category critical sections",
+    # _Locinfo collation data is resolved, but _Strcoll still compares bytes.
+    "?_Getcoll@_Locinfo@std@@QEBA?AU_Collvec@@XZ": "returns code page/name; _Strcoll still compares bytes (no NLS tables)",
+    # `std::cout` writes through the C stdout FILE* and flushes at exit, but
+    # its streambuf is the reconstructed one, not Microsoft's filebuf.
+    "?cout@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A": "reconstructed streambuf writing through C stdout, not MSVC's filebuf",
 }
 
 # Symbols that intentionally have no handler: the loader's explicit-failure

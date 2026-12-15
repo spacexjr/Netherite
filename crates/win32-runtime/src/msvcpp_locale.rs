@@ -29,7 +29,7 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
 use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
-use std::sync::{Condvar, Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock};
 
 // ---------------------------------------------------------------------------
 // locale::facet
@@ -55,9 +55,9 @@ use std::sync::{Condvar, Mutex, OnceLock};
 /// Leaking is safe; a dangling vtable pointer is not.
 #[repr(C)]
 pub struct FacetVtbl {
+    destroy: unsafe extern "win64" fn(*mut u8),
     incref: unsafe extern "win64" fn(*mut u8),
     decref: unsafe extern "win64" fn(*mut u8) -> *mut u8,
-    destroy: unsafe extern "win64" fn(*mut u8),
 }
 
 /// `locale::facet` subobject: vtable pointer plus the reference count.
@@ -102,12 +102,14 @@ unsafe extern "win64" fn facet_decref(this: *mut u8) -> *mut u8 {
     }
 }
 
-unsafe extern "win64" fn facet_destroy(_this: *mut u8) {}
+unsafe extern "win64" fn facet_destroy(this: *mut u8) {
+    owned_facet_destroy(this);
+}
 
 static FACET_VTBL: FacetVtbl = FacetVtbl {
+    destroy: facet_destroy,
     incref: facet_incref,
     decref: facet_decref,
-    destroy: facet_destroy,
 };
 
 /// `locale::facet::facet(size_t _Refs)` — set the reference count.
@@ -182,6 +184,1128 @@ pub static ID_TIME_GET: LocaleId = new_id();
 /// `locale::id time_put<char, ostreambuf_iterator<char>>::id`.
 pub static ID_TIME_PUT: LocaleId = new_id();
 
+fn id_index(id: &LocaleId) -> usize {
+    let current = id.id.load(Ordering::Acquire);
+    if current != 0 {
+        return current;
+    }
+    let next = ID_COUNT.fetch_add(1, Ordering::AcqRel) + 1;
+    let _ = id
+        .id
+        .compare_exchange(0, next as usize, Ordering::AcqRel, Ordering::Acquire);
+    id.id.load(Ordering::Acquire)
+}
+
+// ---------------------------------------------------------------------------
+// Locale data model
+// ---------------------------------------------------------------------------
+
+/// Resolved locale data used by the reconstructed facets and iostream code.
+///
+/// Evidence for the C locale values: `stl/inc/xlocinfo` and the classic
+/// `numpunct<char>`/`time_get`/`time_put` implementations. Named locales get
+/// the decimal point, thousands separator, grouping and day/month names from
+/// the CLDR/Windows NLS tables for English (en-US), German (de-DE), French
+/// (fr-FR), Spanish (es-ES) and Portuguese (pt-BR); a name with a UTF-8 or
+/// 65001 code page switches the conversion facet to code page 65001. Names
+/// outside this set fall back to the classic C data, which is documented in
+/// `docs/limitations.md`.
+#[derive(Clone)]
+pub struct LocaleData {
+    /// Locale name as it appeared in `_Locinfo` (e.g. `C`, `en-US`,
+    /// `pt_BR.UTF-8`).
+    pub name: String,
+    /// Windows code page (`0` for the C locale).
+    pub code_page: u32,
+    /// `MB_CUR_MAX`.
+    pub mb_cur_max: u32,
+    /// Non-zero for the C locale.
+    pub is_clocale: i32,
+    /// One bit per leading byte value.
+    pub leadbyte: [u8; 32],
+    /// `numpunct::decimal_point`.
+    pub decimal_point: u8,
+    /// `numpunct::thousands_sep`.
+    pub thousands_sep: u8,
+    /// `numpunct::grouping` (raw bytes, without the terminating NUL).
+    pub grouping: Vec<u8>,
+    /// `numpunct::truename`.
+    pub truename: Vec<u8>,
+    /// `numpunct::falsename`.
+    pub falsename: Vec<u8>,
+    /// Abbreviated weekday names, Sunday first.
+    pub short_days: [&'static [u8]; 7],
+    /// Full weekday names, Sunday first.
+    pub long_days: [&'static [u8]; 7],
+    /// Abbreviated month names, January first.
+    pub short_months: [&'static [u8]; 12],
+    /// Full month names, January first.
+    pub long_months: [&'static [u8]; 12],
+    /// `%p` morning/afternoon names.
+    pub am: &'static [u8],
+    pub pm: &'static [u8],
+    /// `time_get::date_order()` characters (`'m'`, `'d'`, `'y'`).
+    pub date_order: [u8; 3],
+}
+
+const EN_SHORT_DAYS: [&[u8]; 7] = [b"Sun", b"Mon", b"Tue", b"Wed", b"Thu", b"Fri", b"Sat"];
+const EN_LONG_DAYS: [&[u8]; 7] = [
+    b"Sunday",
+    b"Monday",
+    b"Tuesday",
+    b"Wednesday",
+    b"Thursday",
+    b"Friday",
+    b"Saturday",
+];
+const EN_SHORT_MONTHS: [&[u8]; 12] = [
+    b"Jan", b"Feb", b"Mar", b"Apr", b"May", b"Jun", b"Jul", b"Aug", b"Sep", b"Oct", b"Nov", b"Dec",
+];
+const EN_LONG_MONTHS: [&[u8]; 12] = [
+    b"January",
+    b"February",
+    b"March",
+    b"April",
+    b"May",
+    b"June",
+    b"July",
+    b"August",
+    b"September",
+    b"October",
+    b"November",
+    b"December",
+];
+const DE_SHORT_DAYS: [&[u8]; 7] = [b"So", b"Mo", b"Di", b"Mi", b"Do", b"Fr", b"Sa"];
+const DE_LONG_DAYS: [&[u8]; 7] = [
+    b"Sonntag",
+    b"Montag",
+    b"Dienstag",
+    b"Mittwoch",
+    b"Donnerstag",
+    b"Freitag",
+    b"Samstag",
+];
+const DE_SHORT_MONTHS: [&[u8]; 12] = [
+    b"Jan", b"Feb", b"M\xe4r", b"Apr", b"Mai", b"Jun", b"Jul", b"Aug", b"Sep", b"Okt", b"Nov",
+    b"Dez",
+];
+const DE_LONG_MONTHS: [&[u8]; 12] = [
+    b"Januar",
+    b"Februar",
+    b"M\xe4rz",
+    b"April",
+    b"Mai",
+    b"Juni",
+    b"Juli",
+    b"August",
+    b"September",
+    b"Oktober",
+    b"November",
+    b"Dezember",
+];
+const FR_SHORT_DAYS: [&[u8]; 7] = [
+    b"dim.", b"lun.", b"mar.", b"mer.", b"jeu.", b"ven.", b"sam.",
+];
+const FR_LONG_DAYS: [&[u8]; 7] = [
+    b"dimanche",
+    b"lundi",
+    b"mardi",
+    b"mercredi",
+    b"jeudi",
+    b"vendredi",
+    b"samedi",
+];
+const FR_SHORT_MONTHS: [&[u8]; 12] = [
+    b"janv.",
+    b"f\xe9vr.",
+    b"mars",
+    b"avr.",
+    b"mai",
+    b"juin",
+    b"juil.",
+    b"ao\xfbt",
+    b"sept.",
+    b"oct.",
+    b"nov.",
+    b"d\xe9c.",
+];
+const FR_LONG_MONTHS: [&[u8]; 12] = [
+    b"janvier",
+    b"f\xe9vrier",
+    b"mars",
+    b"avril",
+    b"mai",
+    b"juin",
+    b"juillet",
+    b"ao\xfbt",
+    b"septembre",
+    b"octobre",
+    b"novembre",
+    b"d\xe9cembre",
+];
+const ES_SHORT_DAYS: [&[u8]; 7] = [b"dom", b"lun", b"mar", b"mi\xe9", b"jue", b"vie", b"s\xe1b"];
+const ES_LONG_DAYS: [&[u8]; 7] = [
+    b"domingo",
+    b"lunes",
+    b"martes",
+    b"mi\xe9rcoles",
+    b"jueves",
+    b"viernes",
+    b"s\xe1bado",
+];
+const ES_SHORT_MONTHS: [&[u8]; 12] = [
+    b"ene", b"feb", b"mar", b"abr", b"may", b"jun", b"jul", b"ago", b"sep", b"oct", b"nov", b"dic",
+];
+const ES_LONG_MONTHS: [&[u8]; 12] = [
+    b"enero",
+    b"febrero",
+    b"marzo",
+    b"abril",
+    b"mayo",
+    b"junio",
+    b"julio",
+    b"agosto",
+    b"septiembre",
+    b"octubre",
+    b"noviembre",
+    b"diciembre",
+];
+const PT_SHORT_DAYS: [&[u8]; 7] = [b"dom", b"seg", b"ter", b"qua", b"qui", b"sex", b"s\xe1b"];
+const PT_LONG_DAYS: [&[u8]; 7] = [
+    b"domingo",
+    b"segunda-feira",
+    b"ter\xe7a-feira",
+    b"quarta-feira",
+    b"quinta-feira",
+    b"sexta-feira",
+    b"s\xe1bado",
+];
+const PT_SHORT_MONTHS: [&[u8]; 12] = [
+    b"jan", b"fev", b"mar", b"abr", b"mai", b"jun", b"jul", b"ago", b"set", b"out", b"nov", b"dez",
+];
+const PT_LONG_MONTHS: [&[u8]; 12] = [
+    b"janeiro",
+    b"fevereiro",
+    b"mar\xe7o",
+    b"abril",
+    b"maio",
+    b"junho",
+    b"julho",
+    b"agosto",
+    b"setembro",
+    b"outubro",
+    b"novembro",
+    b"dezembro",
+];
+
+/// Classic C-locale data.
+pub fn classic_locale_data() -> LocaleData {
+    LocaleData {
+        name: "C".to_owned(),
+        code_page: 0,
+        mb_cur_max: 1,
+        is_clocale: 1,
+        leadbyte: [0; 32],
+        decimal_point: b'.',
+        thousands_sep: b',',
+        grouping: Vec::new(),
+        truename: b"true".to_vec(),
+        falsename: b"false".to_vec(),
+        short_days: EN_SHORT_DAYS,
+        long_days: EN_LONG_DAYS,
+        short_months: EN_SHORT_MONTHS,
+        long_months: EN_LONG_MONTHS,
+        am: b"AM",
+        pm: b"PM",
+        date_order: *b"mdy",
+    }
+}
+
+/// Resolve a locale name into data. See [`LocaleData`] for the supported set.
+pub fn locale_data_for_name(name: &str) -> LocaleData {
+    let trimmed = name.trim();
+    if trimmed.is_empty()
+        || trimmed.eq_ignore_ascii_case("C")
+        || trimmed.eq_ignore_ascii_case("POSIX")
+    {
+        return classic_locale_data();
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let utf8 = lower.contains("utf-8")
+        || lower.contains("utf8")
+        || lower.contains(".65001")
+        || lower.contains("codepage 65001");
+    let language = lower
+        .split(['.', '@', '_', '-', ' '])
+        .next()
+        .unwrap_or("en");
+    let mut data = classic_locale_data();
+    data.name = trimmed.to_owned();
+    data.is_clocale = 0;
+    data.code_page = if utf8 { 65001 } else { 1252 };
+    data.mb_cur_max = if utf8 { 4 } else { 1 };
+    if utf8 {
+        for byte in 0xC2u8..=0xF4 {
+            data.leadbyte[(byte / 8) as usize] |= 1 << (byte % 8);
+        }
+    }
+    data.grouping = vec![3];
+    match language {
+        "de" => {
+            data.decimal_point = b',';
+            data.thousands_sep = b'.';
+            data.short_days = DE_SHORT_DAYS;
+            data.long_days = DE_LONG_DAYS;
+            data.short_months = DE_SHORT_MONTHS;
+            data.long_months = DE_LONG_MONTHS;
+            data.date_order = *b"dmy";
+        }
+        "fr" => {
+            data.decimal_point = b',';
+            data.thousands_sep = b' ';
+            data.short_days = FR_SHORT_DAYS;
+            data.long_days = FR_LONG_DAYS;
+            data.short_months = FR_SHORT_MONTHS;
+            data.long_months = FR_LONG_MONTHS;
+            data.date_order = *b"dmy";
+        }
+        "es" => {
+            data.decimal_point = b',';
+            data.thousands_sep = b'.';
+            data.short_days = ES_SHORT_DAYS;
+            data.long_days = ES_LONG_DAYS;
+            data.short_months = ES_SHORT_MONTHS;
+            data.long_months = ES_LONG_MONTHS;
+            data.date_order = *b"dmy";
+        }
+        "pt" => {
+            data.decimal_point = b',';
+            data.thousands_sep = b'.';
+            data.short_days = PT_SHORT_DAYS;
+            data.long_days = PT_LONG_DAYS;
+            data.short_months = PT_SHORT_MONTHS;
+            data.long_months = PT_LONG_MONTHS;
+            data.date_order = *b"dmy";
+        }
+        _ => {
+            // English and unknown Western locales use the English names and
+            // the US separators; unknown languages keep English names.
+            data.decimal_point = b'.';
+            data.thousands_sep = b',';
+            data.date_order = *b"mdy";
+        }
+    }
+    data
+}
+
+/// Resolve a `_Locinfo` pointer's locale name (null means classic).
+pub fn locale_data_of_locinfo(locinfo: *const u8) -> LocaleData {
+    if locinfo.is_null() {
+        return classic_locale_data();
+    }
+    let name = locinfo_getname(locinfo);
+    if name.is_null() {
+        return classic_locale_data();
+    }
+    // SAFETY: `_Getname()` returns a NUL-terminated string owned by the
+    // `_Locinfo` (or the embedded NUL).
+    let text = unsafe { std::ffi::CStr::from_ptr(name) }
+        .to_string_lossy()
+        .into_owned();
+    locale_data_for_name(&text)
+}
+
+// ---------------------------------------------------------------------------
+// Facet allocation and destruction
+// ---------------------------------------------------------------------------
+
+/// Sizes of heap-allocated facets we own, so the deleting destructor (vtable
+/// slot 0) can free exactly the block it was given. Static facets are absent
+/// from this table and their destructor is a no-op.
+static OWNED_FACETS: Mutex<Option<std::collections::HashMap<usize, (usize, usize)>>> =
+    Mutex::new(None);
+
+fn register_owned_facet(pointer: usize, size: usize, align: usize) {
+    let mut guard = OWNED_FACETS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    guard
+        .get_or_insert_with(std::collections::HashMap::new)
+        .insert(pointer, (size, align));
+}
+
+fn unregister_owned_facet(pointer: usize) -> Option<(usize, usize)> {
+    let mut guard = OWNED_FACETS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    guard.as_mut().and_then(|map| map.remove(&pointer))
+}
+
+/// Allocate an aligned facet block and move `value` into it.
+pub(crate) fn alloc_facet<T>(value: T) -> *mut T {
+    let layout = std::alloc::Layout::new::<T>();
+    // SAFETY: the layout has non-zero size (all facets are polymorphic).
+    let raw = unsafe { std::alloc::alloc(layout) };
+    if raw.is_null() {
+        std::alloc::handle_alloc_error(layout);
+    }
+    let pointer = raw.cast::<T>();
+    // SAFETY: `pointer` is aligned and uninitialised.
+    unsafe { pointer.write(value) };
+    register_owned_facet(pointer as usize, layout.size(), layout.align());
+    pointer
+}
+
+/// Free a facet created by [`alloc_facet`] after running its destructor.
+pub(crate) unsafe fn dealloc_facet<T>(pointer: *mut T) {
+    if pointer.is_null() {
+        return;
+    }
+    // SAFETY: the caller guarantees the pointer came from `alloc_facet` with
+    // the matching type and is still live.
+    unsafe {
+        if unregister_owned_facet(pointer as usize).is_some() {
+            std::ptr::drop_in_place(pointer);
+            std::alloc::dealloc(
+                pointer.cast::<u8>(),
+                std::alloc::Layout::from_size_align_unchecked(
+                    std::mem::size_of::<T>(),
+                    std::mem::align_of::<T>(),
+                ),
+            );
+        }
+    }
+}
+
+/// Generic deleting destructor: frees registered facet blocks, ignores static
+/// facets. Used by vtable slot 0 for facets without owned resources.
+unsafe extern "win64" fn owned_facet_destroy(this: *mut u8) {
+    if this.is_null() {
+        return;
+    }
+    if let Some((size, align)) = unregister_owned_facet(this as usize) {
+        // SAFETY: the block was allocated with this exact layout. Owned
+        // resources are released by the type-specific destructor before this
+        // function is used, or there are none.
+        unsafe {
+            std::alloc::dealloc(
+                this,
+                std::alloc::Layout::from_size_align_unchecked(size, align),
+            )
+        };
+    }
+}
+
+fn set_facet_refcount(pointer: *mut u8, refs: usize) {
+    if pointer.is_null() {
+        return;
+    }
+    // SAFETY: as above.
+    unsafe { *(pointer.add(8) as *mut usize) = refs }
+}
+
+/// Destructor for a facet with no own heap fields.
+unsafe extern "win64" fn simple_facet_destroy(this: *mut u8) {
+    owned_facet_destroy(this);
+}
+
+// ---------------------------------------------------------------------------
+// MSVC std::string return helper (numpunct virtuals)
+// ---------------------------------------------------------------------------
+
+/// Writes a MSVC `std::string` (32 bytes, SSO threshold 15) into `result`.
+///
+/// Layout (MSVC x64): `+0x00` union (`_Bx._Buf[16]` or `_Bx._Ptr`),
+/// `+0x10` size, `+0x18` capacity. Short strings live inline; longer ones use
+/// the runtime heap. Used only by the `numpunct` virtuals whose C++ signature
+/// returns `std::string` by value.
+fn write_msvc_string(result: *mut u8, text: &[u8]) {
+    if result.is_null() {
+        return;
+    }
+    // SAFETY: `result` points at the caller's 32-byte return buffer.
+    unsafe {
+        std::ptr::write_bytes(result, 0, 32);
+        if text.len() <= 15 {
+            std::ptr::copy_nonoverlapping(text.as_ptr(), result, text.len());
+            *result.add(text.len()) = 0;
+            std::ptr::write_unaligned(result.add(0x10) as *mut usize, text.len());
+            std::ptr::write_unaligned(result.add(0x18) as *mut usize, 15);
+        } else {
+            let memory = crate::heap::malloc(text.len() + 1);
+            if memory.is_null() {
+                // Allocation failure: return an empty SSO string.
+                std::ptr::write_unaligned(result.add(0x10) as *mut usize, 0);
+                std::ptr::write_unaligned(result.add(0x18) as *mut usize, 15);
+                return;
+            }
+            std::ptr::copy_nonoverlapping(text.as_ptr(), memory, text.len());
+            *memory.add(text.len()) = 0;
+            std::ptr::write_unaligned(result as *mut *mut u8, memory);
+            std::ptr::write_unaligned(result.add(0x10) as *mut usize, text.len());
+            std::ptr::write_unaligned(result.add(0x18) as *mut usize, text.len());
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// numpunct<char> facet
+// ---------------------------------------------------------------------------
+
+/// `numpunct<char>`: facet header followed by the resolved locale data.
+#[repr(C)]
+struct NumpunctFacet {
+    vtable: *const usize,
+    myrefs: usize,
+    data: LocaleData,
+}
+
+unsafe fn numpunct_data(this: *const u8) -> Option<&'static LocaleData> {
+    if this.is_null() {
+        return None;
+    }
+    // SAFETY: the pointer comes from a `NumpunctFacet` vtable call.
+    Some(unsafe { &(*(this as *const NumpunctFacet)).data })
+}
+
+unsafe extern "win64" fn numpunct_decimal_point(this: *mut u8) -> i8 {
+    numpunct_data(this)
+        .map(|data| data.decimal_point as i8)
+        .unwrap_or(b'.' as i8)
+}
+
+unsafe extern "win64" fn numpunct_thousands_sep(this: *mut u8) -> i8 {
+    numpunct_data(this)
+        .map(|data| data.thousands_sep as i8)
+        .unwrap_or(b',' as i8)
+}
+
+unsafe extern "win64" fn numpunct_grouping(result: *mut u8, this: *const u8) {
+    let text: &[u8] = numpunct_data(this)
+        .map(|data| data.grouping.as_slice())
+        .unwrap_or(&[]);
+    write_msvc_string(result, text);
+}
+
+unsafe extern "win64" fn numpunct_truename(result: *mut u8, this: *const u8) {
+    let text: &[u8] = numpunct_data(this)
+        .map(|data| data.truename.as_slice())
+        .unwrap_or(b"true");
+    write_msvc_string(result, text);
+}
+
+unsafe extern "win64" fn numpunct_falsename(result: *mut u8, this: *const u8) {
+    let text: &[u8] = numpunct_data(this)
+        .map(|data| data.falsename.as_slice())
+        .unwrap_or(b"false");
+    write_msvc_string(result, text);
+}
+
+unsafe extern "win64" fn numpunct_destroy(this: *mut u8) {
+    // Drops the owned `LocaleData` (Vecs) and frees the block.
+    // SAFETY: the pointer came from `alloc_facet<NumpunctFacet>`.
+    unsafe { dealloc_facet(this as *mut NumpunctFacet) }
+}
+
+fn numpunct_vtbl() -> *const usize {
+    static TABLE: OnceLock<[usize; 8]> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            [
+                numpunct_destroy as *const () as usize,
+                facet_incref as *const () as usize,
+                facet_decref as *const () as usize,
+                numpunct_decimal_point as *const () as usize,
+                numpunct_thousands_sep as *const () as usize,
+                numpunct_grouping as *const () as usize,
+                numpunct_truename as *const () as usize,
+                numpunct_falsename as *const () as usize,
+            ]
+        })
+        .as_ptr()
+}
+
+fn alloc_numpunct_facet(data: LocaleData) -> *mut u8 {
+    let facet = alloc_facet(NumpunctFacet {
+        vtable: numpunct_vtbl(),
+        myrefs: 1,
+        data,
+    });
+    facet as *mut u8
+}
+
+/// Returns the locale data for an `ios_base::_Ploc` slot: the numpunct facet
+/// data when present, otherwise the `_Locimp` data (classic fallback).
+pub fn numpunct_data_of_locale_slot(ploc: *const u8) -> LocaleData {
+    if ploc.is_null() {
+        return classic_locale_data();
+    }
+    let imp = locale_imp(ploc);
+    numpunct_data_of_locimp(imp)
+        .cloned()
+        .unwrap_or_else(|| locimp_data(imp))
+}
+
+/// Reads the numpunct data of the facet published at `locale`'s id.
+pub fn numpunct_data_of_locimp(locimp: *const u8) -> Option<&'static LocaleData> {
+    let facet = locimp_facet(locimp, id_index(&ID_NUMPUNCT));
+    if facet == 0 {
+        return None;
+    }
+    // SAFETY: the locale stores a `NumpunctFacet` under the numpunct id.
+    unsafe { numpunct_data(facet as *const u8) }
+}
+
+// ---------------------------------------------------------------------------
+// collate<char> facet
+// ---------------------------------------------------------------------------
+
+#[repr(C)]
+struct CollateFacet {
+    vtable: *const usize,
+    myrefs: usize,
+    data: LocaleData,
+}
+
+unsafe extern "win64" fn collate_compare(
+    this: *const u8,
+    first1: *const i8,
+    last1: *const i8,
+    first2: *const i8,
+    last2: *const i8,
+) -> i32 {
+    let _ = this;
+    if first1.is_null() || first2.is_null() {
+        return 0;
+    }
+    let len1 = if last1.is_null() {
+        0
+    } else {
+        (last1 as usize).saturating_sub(first1 as usize)
+    };
+    let len2 = if last2.is_null() {
+        0
+    } else {
+        (last2 as usize).saturating_sub(first2 as usize)
+    };
+    // SAFETY: the caller passes ranges `[first,last)` it owns.
+    let left = unsafe { std::slice::from_raw_parts(first1 as *const u8, len1) };
+    let right = unsafe { std::slice::from_raw_parts(first2 as *const u8, len2) };
+    match left.cmp(right) {
+        std::cmp::Ordering::Less => -1,
+        std::cmp::Ordering::Equal => 0,
+        std::cmp::Ordering::Greater => 1,
+    }
+}
+
+unsafe extern "win64" fn collate_transform(
+    result: *mut u8,
+    _this: *const u8,
+    first: *const i8,
+    last: *const i8,
+) {
+    let len = if first.is_null() || last.is_null() {
+        0
+    } else {
+        (last as usize).saturating_sub(first as usize)
+    };
+    // SAFETY: the caller passes a readable range.
+    let bytes = if len == 0 {
+        &[][..]
+    } else {
+        unsafe { std::slice::from_raw_parts(first as *const u8, len) }
+    };
+    write_msvc_string(result, bytes);
+}
+
+unsafe extern "win64" fn collate_hash(this: *const u8, first: *const i8, last: *const i8) -> u32 {
+    let _ = this;
+    if first.is_null() || last.is_null() {
+        return 0;
+    }
+    let len = (last as usize).saturating_sub(first as usize);
+    // SAFETY: the caller passes a readable range.
+    let bytes = unsafe { std::slice::from_raw_parts(first as *const u8, len) };
+    // FNV-1a, a stable hash over the transformed bytes.
+    let mut hash: u32 = 0x811c9dc5;
+    for &byte in bytes {
+        hash ^= u32::from(byte);
+        hash = hash.wrapping_mul(0x01000193);
+    }
+    hash
+}
+
+unsafe extern "win64" fn collate_destroy(this: *mut u8) {
+    // SAFETY: the pointer came from `alloc_facet<CollateFacet>`.
+    unsafe { dealloc_facet(this as *mut CollateFacet) }
+}
+
+fn collate_vtbl() -> *const usize {
+    static TABLE: OnceLock<[usize; 6]> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            [
+                collate_destroy as *const () as usize,
+                facet_incref as *const () as usize,
+                facet_decref as *const () as usize,
+                collate_compare as *const () as usize,
+                collate_transform as *const () as usize,
+                collate_hash as *const () as usize,
+            ]
+        })
+        .as_ptr()
+}
+
+fn alloc_collate_facet(data: LocaleData) -> *mut u8 {
+    alloc_facet(CollateFacet {
+        vtable: collate_vtbl(),
+        myrefs: 1,
+        data,
+    }) as *mut u8
+}
+
+/// Reads the collate facet behavior for tests.
+pub fn collate_compare_of(facet: *const u8, left: &[u8], right: &[u8]) -> i32 {
+    let table = unsafe { *(facet as *const *const usize) };
+    // SAFETY: slot 3 is `do_compare`.
+    let function: unsafe extern "win64" fn(
+        *const u8,
+        *const i8,
+        *const i8,
+        *const i8,
+        *const i8,
+    ) -> i32 = unsafe { std::mem::transmute(*table.add(3)) };
+    // SAFETY: the slices are valid ranges.
+    unsafe {
+        function(
+            facet,
+            left.as_ptr() as *const i8,
+            left.as_ptr().add(left.len()) as *const i8,
+            right.as_ptr() as *const i8,
+            right.as_ptr().add(right.len()) as *const i8,
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------
+// codecvt<wchar_t, char, mbstate_t> facet
+// ---------------------------------------------------------------------------
+
+// `codecvt_base::result` values (`stl/inc/xlocale`).
+const CVT_OK: i32 = 0;
+const CVT_PARTIAL: i32 = 1;
+const CVT_ERROR: i32 = 2;
+const CVT_NOCONV: i32 = 3;
+
+/// `codecvt<wchar_t, char, mbstate_t>`: facet header followed by `_Cvtvec` at
+/// `+0x10` (the exact MSVC layout; `sizeof == 0x3c`).
+#[repr(C)]
+struct CodecvtFacet {
+    vtable: *const usize,
+    myrefs: usize,
+    cvt: Cvtvec,
+}
+
+fn codecvt_page(this: *const u8) -> u32 {
+    if this.is_null() {
+        return 0;
+    }
+    // SAFETY: every codecvt facet has `_Cvt` at `+0x10`.
+    unsafe { *(this.add(16) as *const u32) }
+}
+
+fn cp1252_to_unicode(byte: u8) -> u16 {
+    const HIGH: [u16; 32] = [
+        0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160,
+        0x2039, 0x0152, 0x008D, 0x017D, 0x008F, 0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022,
+        0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178,
+    ];
+    if (0x80..=0x9F).contains(&byte) {
+        HIGH[(byte - 0x80) as usize]
+    } else {
+        u16::from(byte)
+    }
+}
+
+fn unicode_to_cp1252(code: u16) -> Option<u8> {
+    if code < 0x80 || (0xA0..=0xFF).contains(&code) {
+        return Some(code as u8);
+    }
+    const HIGH: [u16; 32] = [
+        0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160,
+        0x2039, 0x0152, 0x008D, 0x017D, 0x008F, 0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022,
+        0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178,
+    ];
+    HIGH.iter()
+        .position(|&value| value == code)
+        .map(|index| index as u8 + 0x80)
+}
+
+/// Decodes one UTF-8 sequence from `bytes`. Returns `(code point, length)`,
+/// `None` for an incomplete sequence at the end, or `Some((0, 0))` for an
+/// invalid sequence.
+fn decode_utf8(bytes: &[u8]) -> Option<(u32, usize)> {
+    let first = *bytes.first()?;
+    let (length, initial) = match first {
+        0x00..=0x7F => return Some((u32::from(first), 1)),
+        0xC2..=0xDF => (2, u32::from(first & 0x1F)),
+        0xE0..=0xEF => (3, u32::from(first & 0x0F)),
+        0xF0..=0xF4 => (4, u32::from(first & 0x07)),
+        _ => return Some((0, 0)),
+    };
+    if bytes.len() < length {
+        if bytes[1..].iter().all(|byte| (*byte & 0xC0) == 0x80) {
+            return None;
+        }
+        return Some((0, 0));
+    }
+    let mut code = initial;
+    for &byte in &bytes[1..length] {
+        if (byte & 0xC0) != 0x80 {
+            return Some((0, 0));
+        }
+        code = (code << 6) | u32::from(byte & 0x3F);
+    }
+    // Reject overlong encodings, surrogates and out-of-range values.
+    let minimum = match length {
+        2 => 0x80,
+        3 => 0x800,
+        _ => 0x10000,
+    };
+    if code < minimum || code > 0x10FFFF || (0xD800..=0xDFFF).contains(&code) {
+        return Some((0, 0));
+    }
+    Some((code, length))
+}
+
+fn encode_utf8(code: u32, out: &mut [u8; 4]) -> usize {
+    if code <= 0x7F {
+        out[0] = code as u8;
+        1
+    } else if code <= 0x7FF {
+        out[0] = 0xC0 | (code >> 6) as u8;
+        out[1] = 0x80 | (code & 0x3F) as u8;
+        2
+    } else if code <= 0xFFFF {
+        out[0] = 0xE0 | (code >> 12) as u8;
+        out[1] = 0x80 | ((code >> 6) & 0x3F) as u8;
+        out[2] = 0x80 | (code & 0x3F) as u8;
+        3
+    } else {
+        out[0] = 0xF0 | (code >> 18) as u8;
+        out[1] = 0x80 | ((code >> 12) & 0x3F) as u8;
+        out[2] = 0x80 | ((code >> 6) & 0x3F) as u8;
+        out[3] = 0x80 | (code & 0x3F) as u8;
+        4
+    }
+}
+
+/// Reads one `wchar_t` (UTF-16) from `units`; returns `(scalar, consumed)` or
+/// `None` when the next code point cannot be decoded (lone surrogate).
+fn next_wide(units: &[u16]) -> Option<(u32, usize)> {
+    let first = *units.first()?;
+    if (0xD800..=0xDBFF).contains(&first) {
+        let low = *units.get(1)?;
+        if (0xDC00..=0xDFFF).contains(&low) {
+            let code = 0x10000 + ((u32::from(first) - 0xD800) << 10) + (u32::from(low) - 0xDC00);
+            Some((code, 2))
+        } else {
+            None
+        }
+    } else if (0xDC00..=0xDFFF).contains(&first) {
+        None
+    } else {
+        Some((u32::from(first), 1))
+    }
+}
+
+unsafe extern "win64" fn codecvt_do_out(
+    this: *mut u8,
+    _state: *mut u8,
+    first1: *const u16,
+    last1: *const u16,
+    next1: *mut *const u16,
+    first2: *mut i8,
+    last2: *mut i8,
+    next2: *mut *mut i8,
+) -> i32 {
+    let page = codecvt_page(this);
+    let mut to = first2;
+    let end_to = last2 as usize;
+    let mut result = CVT_OK;
+    if first1.is_null() || last1.is_null() {
+        if !next1.is_null() {
+            unsafe { *next1 = first1 }
+        }
+        if !next2.is_null() {
+            unsafe { *next2 = to }
+        }
+        return CVT_NOCONV;
+    }
+    let total_units = (last1 as usize).saturating_sub(first1 as usize) / 2;
+    let units = unsafe { std::slice::from_raw_parts(first1, total_units) };
+    let mut index = 0usize;
+    while index < units.len() {
+        let Some((code, consumed)) = next_wide(&units[index..]) else {
+            result = CVT_ERROR;
+            break;
+        };
+        if page == 65001 {
+            let mut encoded = [0u8; 4];
+            let length = encode_utf8(code, &mut encoded);
+            if (to as usize) + length > end_to {
+                result = CVT_PARTIAL;
+                break;
+            }
+            for &byte in &encoded[..length] {
+                unsafe { *to = byte as i8 };
+                to = unsafe { to.add(1) };
+            }
+        } else if page == 1252 {
+            if to as usize >= end_to {
+                result = CVT_PARTIAL;
+                break;
+            }
+            match unicode_to_cp1252(code as u16) {
+                Some(byte) if code <= 0xFFFF => unsafe {
+                    *to = byte as i8;
+                    to = to.add(1);
+                },
+                _ => {
+                    result = CVT_ERROR;
+                    break;
+                }
+            }
+        } else {
+            // C locale: wchar_t values up to 0xFF map one to one.
+            if to as usize >= end_to {
+                result = CVT_PARTIAL;
+                break;
+            }
+            if code > 0xFF {
+                result = CVT_ERROR;
+                break;
+            }
+            unsafe {
+                *to = code as i8;
+                to = to.add(1);
+            }
+        }
+        index += consumed;
+    }
+    let from = unsafe { first1.add(index) };
+    if !next1.is_null() {
+        unsafe { *next1 = from }
+    }
+    if !next2.is_null() {
+        unsafe { *next2 = to }
+    }
+    result
+}
+
+unsafe extern "win64" fn codecvt_do_in(
+    this: *mut u8,
+    _state: *mut u8,
+    first1: *const i8,
+    last1: *const i8,
+    next1: *mut *const i8,
+    first2: *mut u16,
+    last2: *mut u16,
+    next2: *mut *mut u16,
+) -> i32 {
+    let page = codecvt_page(this);
+    if first1.is_null() || last1.is_null() {
+        if !next1.is_null() {
+            unsafe { *next1 = first1 }
+        }
+        if !next2.is_null() {
+            unsafe { *next2 = first2 }
+        }
+        return CVT_OK;
+    }
+    let total = (last1 as usize).saturating_sub(first1 as usize);
+    let bytes = unsafe { std::slice::from_raw_parts(first1 as *const u8, total) };
+    let mut index = 0usize;
+    let mut to = first2;
+    let end_to = last2 as usize;
+    let mut result = CVT_OK;
+    while index < bytes.len() {
+        if (to as usize) + 2 > end_to {
+            result = CVT_PARTIAL;
+            break;
+        }
+        if page == 65001 {
+            match decode_utf8(&bytes[index..]) {
+                None => {
+                    result = CVT_PARTIAL;
+                    break;
+                }
+                Some((0, 0)) => {
+                    result = CVT_ERROR;
+                    break;
+                }
+                Some((code, length)) => {
+                    if code > 0xFFFF {
+                        if (to as usize) + 4 > end_to {
+                            result = CVT_PARTIAL;
+                            break;
+                        }
+                        let code = code - 0x10000;
+                        unsafe {
+                            *to = (0xD800 + (code >> 10)) as u16;
+                            *to.add(1) = (0xDC00 + (code & 0x3FF)) as u16;
+                            to = to.add(2);
+                        }
+                    } else {
+                        if (0xD800..=0xDFFF).contains(&code) {
+                            result = CVT_ERROR;
+                            break;
+                        }
+                        unsafe {
+                            *to = code as u16;
+                            to = to.add(1);
+                        }
+                    }
+                    index += length;
+                }
+            }
+        } else if page == 1252 {
+            unsafe {
+                *to = cp1252_to_unicode(bytes[index]);
+                to = to.add(1);
+            }
+            index += 1;
+        } else {
+            unsafe {
+                *to = u16::from(bytes[index]);
+                to = to.add(1);
+            }
+            index += 1;
+        }
+    }
+    if !next1.is_null() {
+        unsafe { *next1 = first1.add(index) }
+    }
+    if !next2.is_null() {
+        unsafe { *next2 = to }
+    }
+    result
+}
+
+unsafe extern "win64" fn codecvt_do_unshift(
+    this: *mut u8,
+    state: *mut u8,
+    _first2: *mut i8,
+    _last2: *mut i8,
+    next2: *mut *mut i8,
+) -> i32 {
+    let _ = codecvt_page(this);
+    if !state.is_null() {
+        // SAFETY: `mbstate_t` is 8 bytes; reset it after flushing.
+        unsafe { std::ptr::write_bytes(state, 0, 8) }
+    }
+    if !next2.is_null() {
+        unsafe { *next2 = _first2 }
+    }
+    // The supported code pages are stateless: there is nothing to flush.
+    CVT_NOCONV
+}
+
+unsafe extern "win64" fn codecvt_do_encoding(this: *mut u8) -> i32 {
+    if codecvt_page(this) == 65001 {
+        0 // variable-length
+    } else {
+        1
+    }
+}
+
+unsafe extern "win64" fn codecvt_do_always_noconv(_this: *mut u8) -> u8 {
+    // `wchar_t` and `char` are different element types, so never noconv.
+    0
+}
+
+unsafe extern "win64" fn codecvt_do_length(
+    this: *mut u8,
+    state: *mut u8,
+    first1: *const i8,
+    last1: *const i8,
+    max: usize,
+) -> i32 {
+    if first1.is_null() || last1.is_null() {
+        return 0;
+    }
+    let page = codecvt_page(this);
+    let total = (last1 as usize).saturating_sub(first1 as usize);
+    let bytes = unsafe { std::slice::from_raw_parts(first1 as *const u8, total) };
+    let mut index = 0usize;
+    let mut chars = 0usize;
+    while chars < max && index < bytes.len() {
+        if page == 65001 {
+            match decode_utf8(&bytes[index..]) {
+                None => break,
+                Some((0, 0)) => break,
+                Some((code, length)) => {
+                    if code > 0xFFFF && chars + 2 > max {
+                        break;
+                    }
+                    index += length;
+                    chars += if code > 0xFFFF { 2 } else { 1 };
+                }
+            }
+        } else {
+            index += 1;
+            chars += 1;
+        }
+    }
+    if !state.is_null() {
+        // Stateless pages have no pending state at a complete boundary.
+        unsafe { std::ptr::write_bytes(state, 0, 8) }
+    }
+    index as i32
+}
+
+unsafe extern "win64" fn codecvt_do_max_length(this: *mut u8) -> i32 {
+    if codecvt_page(this) == 65001 {
+        4
+    } else {
+        1
+    }
+}
+
+fn codecvt_vtbl() -> *const usize {
+    static TABLE: OnceLock<[usize; 10]> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            [
+                simple_facet_destroy as *const () as usize,
+                facet_incref as *const () as usize,
+                facet_decref as *const () as usize,
+                codecvt_do_out as *const () as usize,
+                codecvt_do_in as *const () as usize,
+                codecvt_do_unshift as *const () as usize,
+                codecvt_do_encoding as *const () as usize,
+                codecvt_do_always_noconv as *const () as usize,
+                codecvt_do_length as *const () as usize,
+                codecvt_do_max_length as *const () as usize,
+            ]
+        })
+        .as_ptr()
+}
+
+fn alloc_codecvt_facet(data: &LocaleData) -> *mut u8 {
+    let cvt = Cvtvec {
+        page: data.code_page,
+        mbcurmax: data.mb_cur_max,
+        isclocale: data.is_clocale,
+        leadbyte: data.leadbyte,
+    };
+    alloc_facet(CodecvtFacet {
+        vtable: codecvt_vtbl(),
+        myrefs: 1,
+        cvt,
+    }) as *mut u8
+}
+
 // ---------------------------------------------------------------------------
 // _Locimp
 // ---------------------------------------------------------------------------
@@ -240,16 +1364,101 @@ fn alloc_locimp() -> *mut Locimp {
         (*base).cat = 0;
         (*base).global = 0;
     }
+    register_owned_facet(base as usize, LOCIMP_ALLOC, std::mem::align_of::<Locimp>());
     Box::into_raw(storage) as *mut Locimp
+}
+
+/// Data registry keyed by `_Locimp*`, kept out of the object because the
+/// target reads other offsets of `_Locimp` (notably `+0x28`) as zero/string
+/// fields and we must not disturb that layout.
+static LOCIMP_DATA: Mutex<Option<std::collections::HashMap<usize, LocaleData>>> = Mutex::new(None);
+
+fn set_locimp_data(locimp: *mut Locimp, data: LocaleData) {
+    let mut guard = LOCIMP_DATA
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    guard
+        .get_or_insert_with(std::collections::HashMap::new)
+        .insert(locimp as usize, data);
+}
+
+/// Returns a copy of the data associated with a `_Locimp` (classic if none).
+pub fn locimp_data(locimp: *const u8) -> LocaleData {
+    if locimp.is_null() {
+        return classic_locale_data();
+    }
+    let guard = LOCIMP_DATA
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    guard
+        .as_ref()
+        .and_then(|map| map.get(&(locimp as usize)).cloned())
+        .unwrap_or_else(classic_locale_data)
+}
+
+fn locimp_facet(locimp: *const u8, id: usize) -> usize {
+    if locimp.is_null() || id == 0 {
+        return 0;
+    }
+    let imp = locimp as *const Locimp;
+    // SAFETY: `locimp` is a `_Locimp` created by this module.
+    unsafe {
+        if id < (*imp).nfacets && !(*imp).fp.is_null() {
+            *(*imp).fp.add(id)
+        } else {
+            0
+        }
+    }
+}
+
+/// Adds a facet created by this module to a `_Locimp` under its locale id.
+fn add_new_facet(locimp: *mut Locimp, facet: *mut u8, id: usize) {
+    if locimp.is_null() || facet.is_null() {
+        return;
+    }
+    // The facet starts with one reference held by the locale.
+    locimp_addfac(locimp as *mut u8, facet, id);
+    set_facet_refcount(facet, 1);
+}
+
+fn fill_classic_facets(imp: *mut Locimp, data: &LocaleData) {
+    add_new_facet(imp, alloc_ctype_facet(), id_index(&ID_CTYPE));
+    add_new_facet(imp, alloc_codecvt_facet(data), id_index(&ID_CODECVT));
+    add_new_facet(
+        imp,
+        alloc_collate_facet(data.clone()),
+        id_index(&ID_COLLATE),
+    );
+    add_new_facet(
+        imp,
+        alloc_numpunct_facet(data.clone()),
+        id_index(&ID_NUMPUNCT),
+    );
+    add_new_facet(
+        imp,
+        crate::msvcpp_time::alloc_time_get_facet(data.clone()),
+        id_index(&ID_TIME_GET),
+    );
+    add_new_facet(
+        imp,
+        crate::msvcpp_time::alloc_time_put_facet(data.clone()),
+        id_index(&ID_TIME_PUT),
+    );
 }
 
 fn global_locimp() -> *mut Locimp {
     static PTR: OnceLock<usize> = OnceLock::new();
     let addr = *PTR.get_or_init(|| {
         let base = alloc_locimp();
+        let data = classic_locale_data();
+        set_locimp_data(base, data.clone());
         // SAFETY: `base` is the leaked singleton; the MSVC runtime treats the
         // global `_Locimp` as a process-lifetime object.
-        unsafe { (*base).global = 1 };
+        unsafe {
+            (*base).global = 1;
+            (*base).cat = LC_ALL;
+        }
+        fill_classic_facets(base, &data);
         base as usize
     });
     addr as *mut Locimp
@@ -284,6 +1493,21 @@ pub extern "win64" fn new_locimp_copy(right: *const u8) -> *mut u8 {
             let source = right as *const Locimp;
             (*copy).cat = (*source).cat;
             (*copy).global = (*source).global;
+        }
+        let data = locimp_data(right);
+        set_locimp_data(copy, data.clone());
+        // Copy the facet vector and take one reference per facet, like MSVC.
+        let source = right as *const Locimp;
+        // SAFETY: `source` is a live `_Locimp`.
+        let (fp, nfacets) = unsafe { ((*source).fp, (*source).nfacets) };
+        if !fp.is_null() && nfacets > 0 {
+            // SAFETY: the vector holds `nfacets` entries.
+            let entries = unsafe { std::slice::from_raw_parts(fp, nfacets) };
+            for (id, &facet) in entries.iter().enumerate() {
+                if facet != 0 {
+                    locimp_addfac(copy as *mut u8, facet as *mut u8, id);
+                }
+            }
         }
     }
     copy as *mut u8
@@ -325,7 +1549,7 @@ pub extern "win64" fn locimp_addfac(locimp: *mut u8, facet: *mut u8, id: usize) 
 /// categories are recorded in `_Catmask` and their facets are created lazily by
 /// `_Getcat` when the game asks for them.
 pub extern "win64" fn makeloc(
-    _locinfo: *const u8,
+    locinfo: *const u8,
     category: i32,
     target: *mut u8,
     _other: *const u8,
@@ -335,23 +1559,59 @@ pub extern "win64" fn makeloc(
     } else {
         target as *mut Locimp
     };
+    let data = locale_data_of_locinfo(locinfo);
+    set_locimp_data(imp, data.clone());
     // SAFETY: `imp` is a `_Locimp` from this module.
     unsafe {
         (*imp).cat |= category;
     }
     if category & LC_CTYPE != 0 {
-        let facet = alloc_ctype_facet();
-        locimp_addfac(imp as *mut u8, facet, ctype_id_index());
+        add_new_facet(imp, alloc_ctype_facet(), id_index(&ID_CTYPE));
+        add_new_facet(imp, alloc_codecvt_facet(&data), id_index(&ID_CODECVT));
+    }
+    if category & LC_COLLATE != 0 {
+        add_new_facet(
+            imp,
+            alloc_collate_facet(data.clone()),
+            id_index(&ID_COLLATE),
+        );
+    }
+    if category & LC_NUMERIC != 0 {
+        add_new_facet(
+            imp,
+            alloc_numpunct_facet(data.clone()),
+            id_index(&ID_NUMPUNCT),
+        );
+    }
+    if category & LC_TIME != 0 {
+        add_new_facet(
+            imp,
+            crate::msvcpp_time::alloc_time_get_facet(data.clone()),
+            id_index(&ID_TIME_GET),
+        );
+        add_new_facet(
+            imp,
+            crate::msvcpp_time::alloc_time_put_facet(data),
+            id_index(&ID_TIME_PUT),
+        );
     }
     imp as *mut u8
 }
 
-/// `_X_CTYPE` (`LC_CTYPE`) as used by the facet `_Getcat` factories.
-pub const LC_CTYPE: i32 = 2;
-/// `_X_COLLATE` (`LC_COLLATE`).
-pub const LC_COLLATE: i32 = 1;
-/// `_X_TIME` (`LC_TIME`).
-pub const LC_TIME: i32 = 5;
+/// `_X_CTYPE` category bit (`stl/inc/xlocale`).
+pub const LC_CTYPE: i32 = 0x0002;
+/// `_X_COLLATE` category bit.
+pub const LC_COLLATE: i32 = 0x0001;
+/// `_X_MONETARY` category bit.
+pub const LC_MONETARY: i32 = 0x0004;
+/// `_X_NUMERIC` category bit.
+pub const LC_NUMERIC: i32 = 0x0008;
+/// `_X_TIME` category bit.
+pub const LC_TIME: i32 = 0x0010;
+/// `_X_MESSAGES` category bit.
+pub const LC_MESSAGES: i32 = 0x0020;
+/// `_X_ALL` category mask.
+pub const LC_ALL: i32 = 0x001F;
 
 // ---------------------------------------------------------------------------
 // classic locale
@@ -607,7 +1867,7 @@ fn ctype_vtbl() -> *const usize {
 }
 
 fn alloc_ctype_facet() -> *mut u8 {
-    let facet = Box::into_raw(Box::new(CtypeFacet {
+    alloc_facet(CtypeFacet {
         vtable: ctype_vtbl(),
         myrefs: 1,
         page: 0,
@@ -616,21 +1876,7 @@ fn alloc_ctype_facet() -> *mut u8 {
         delfl: 0,
         _pad1: 0,
         locale_name: std::ptr::null_mut(),
-    }));
-    facet as *mut u8
-}
-
-fn ctype_id_index() -> usize {
-    // `locale::id` stamps start at one.
-    let current = ID_CTYPE.id.load(Ordering::Acquire);
-    if current != 0 {
-        return current;
-    }
-    let next = ID_COUNT.fetch_add(1, Ordering::AcqRel) + 1;
-    let _ = ID_CTYPE
-        .id
-        .compare_exchange(0, next as usize, Ordering::AcqRel, Ordering::Acquire);
-    ID_CTYPE.id.load(Ordering::Acquire)
+    }) as *mut u8
 }
 
 /// `size_t std::ctype<char>::_Getcat(const locale::facet**, const locale*)`.
@@ -649,73 +1895,66 @@ pub extern "win64" fn getcat_ctype(pfacet: *mut *mut u8, _ploc: *const u8) -> us
     LC_CTYPE as usize
 }
 
+fn locale_data_of_locale_pointer(ploc: *const u8) -> LocaleData {
+    if ploc.is_null() {
+        return classic_locale_data();
+    }
+    let imp = locale_imp(ploc);
+    if imp.is_null() {
+        classic_locale_data()
+    } else {
+        locimp_data(imp)
+    }
+}
+
 /// `size_t codecvt<wchar_t, char, mbstate_t>::_Getcat(const facet**, const locale*)`.
-///
-/// The conversion facets need `_Locinfo::_Cvtvec` (multibyte code page data)
-/// that the runtime does not model yet, so the facet is a reference-counted
-/// placeholder with a valid vtable. It is documented as partial.
-pub extern "win64" fn getcat_codecvt(pfacet: *mut *mut u8, _ploc: *const u8) -> usize {
-    alloc_placeholder_facet(pfacet);
+pub extern "win64" fn getcat_codecvt(pfacet: *mut *mut u8, ploc: *const u8) -> usize {
+    if !pfacet.is_null() {
+        // SAFETY: the caller passes a valid out-parameter per the MSVC ABI.
+        unsafe {
+            if (*pfacet).is_null() {
+                let data = locale_data_of_locale_pointer(ploc);
+                *pfacet = alloc_codecvt_facet(&data);
+            }
+        }
+    }
     LC_CTYPE as usize
 }
 
-/// `size_t time_get<char, ...>::_Getcat(const facet**, const locale*)` and the
-/// `time_put` counterpart. Both are placeholders for the same reason as
-/// [`getcat_codecvt`]: `_Locinfo::_Gettnames` data is not modelled.
-pub extern "win64" fn getcat_time(pfacet: *mut *mut u8, _ploc: *const u8) -> usize {
-    alloc_placeholder_facet(pfacet);
+/// `size_t time_get<char, ...>::_Getcat(const facet**, const locale*)`.
+pub extern "win64" fn getcat_time_get(pfacet: *mut *mut u8, ploc: *const u8) -> usize {
+    if !pfacet.is_null() {
+        // SAFETY: as above.
+        unsafe {
+            if (*pfacet).is_null() {
+                let data = locale_data_of_locale_pointer(ploc);
+                *pfacet = crate::msvcpp_time::alloc_time_get_facet(data);
+            }
+        }
+    }
     LC_TIME as usize
 }
 
-fn alloc_placeholder_facet(pfacet: *mut *mut u8) {
-    if pfacet.is_null() {
-        return;
-    }
-    // SAFETY: the caller passes a valid out-parameter per the MSVC ABI.
-    unsafe {
-        if (*pfacet).is_null() {
-            let mut storage = vec![0u8; FACET_ALLOC].into_boxed_slice();
-            let base = storage.as_mut_ptr();
-            std::ptr::write_unaligned(base as *mut usize, placeholder_vtbl() as usize);
-            std::ptr::write_unaligned(base.add(8) as *mut usize, 1);
-            *pfacet = Box::into_raw(storage) as *mut u8;
+/// `size_t time_put<char, ...>::_Getcat(const facet**, const locale*)`.
+pub extern "win64" fn getcat_time_put(pfacet: *mut *mut u8, ploc: *const u8) -> usize {
+    if !pfacet.is_null() {
+        // SAFETY: as above.
+        unsafe {
+            if (*pfacet).is_null() {
+                let data = locale_data_of_locale_pointer(ploc);
+                *pfacet = crate::msvcpp_time::alloc_time_put_facet(data);
+            }
         }
     }
+    LC_TIME as usize
 }
 
-/// Placeholder vtable with a full-size slot range.
-///
-/// The facet trio (`~facet`, `_Incref`, `_Decref`) is real. The slots for the
-/// facet-specific virtuals (`do_in`/`do_out` for `codecvt`, `do_get`/
-/// `do_put` for the time facets) point at a handler that reports the missing
-/// functionality and terminates: a virtual call through an unpopulated slot
-/// would jump into unrelated memory, which is worse than a named abort.
-fn placeholder_vtbl() -> *const usize {
-    static TABLE: OnceLock<[usize; 16]> = OnceLock::new();
-    TABLE
-        .get_or_init(|| {
-            let mut table = [facet_call_unsupported as *const () as usize; 16];
-            table[0] = facet_destroy as *const () as usize;
-            table[1] = facet_incref as *const () as usize;
-            table[2] = facet_decref as *const () as usize;
-            table
-        })
-        .as_ptr()
-}
-
-extern "win64" fn facet_call_unsupported() -> ! {
-    eprintln!(
-        "[netherite] MSVCP140: a locale facet virtual was called, but this runtime does not implement it; aborting"
-    );
-    crate::crt_runtime::terminate()
+/// Combined helper kept for tests/old callers: publishes a time_get facet.
+pub extern "win64" fn getcat_time(pfacet: *mut *mut u8, ploc: *const u8) -> usize {
+    getcat_time_get(pfacet, ploc)
 }
 
 /// `codecvt<wchar_t, char, mbstate_t>::codecvt(size_t _Refs)`.
-///
-/// The facet records its reference count and starts with an all-zero `_Cvtvec`
-/// (`stl/inc/xlocinfo`). No code page is modelled, so the conversion data stays
-/// at its zero value; the object is documented as partial and the conversion
-/// virtuals terminate through [`placeholder_vtbl`].
 pub extern "win64" fn codecvt_ctor(this: *mut u8, refs: usize) {
     if this.is_null() {
         return;
@@ -723,10 +1962,13 @@ pub extern "win64" fn codecvt_ctor(this: *mut u8, refs: usize) {
     facet_ctor(this, refs);
     // SAFETY: the caller allocated a `codecvt` facet; `_Cvtvec` starts after
     // the facet subobject (`vtable` + `_Myrefs`).
-    unsafe { std::ptr::write_bytes(this.add(16), 0, std::mem::size_of::<Cvtvec>()) };
+    unsafe {
+        std::ptr::write_bytes(this.add(16), 0, std::mem::size_of::<Cvtvec>());
+        std::ptr::write_unaligned(this as *mut *const usize, codecvt_vtbl());
+    }
 }
 
-/// `codecvt<wchar_t, char, mbstate_t>::~codecvt()`.
+/// `codecvt<wchar_t, char, mbstate_t>::~codecvt()` (base body is trivial).
 pub extern "win64" fn codecvt_dtor(_this: *mut u8) {}
 
 /// `const char* _Yarn<char>::c_str() const` — the owned text or the embedded
@@ -759,10 +2001,6 @@ pub extern "win64" fn yarn_assign(this: *mut u8, text: *const i8) -> *mut u8 {
     }
     this
 }
-
-/// Bytes reserved for a placeholder facet; larger than any facet layout the
-/// current code paths touch, so unmodelled fields read as zero.
-const FACET_ALLOC: usize = 0x100;
 
 /// `const char* std::_Locinfo::_Getfalse()`.
 pub extern "win64" fn getfalse() -> *const i8 {
@@ -859,74 +2097,7 @@ pub fn locale_free(slot: *mut u8) {
 // the locale lock held by _Locinfo
 // ---------------------------------------------------------------------------
 
-/// Re-entrant lock, the model of `_Lockit(_LOCK_LOCALE)`.
-///
-/// `_Locinfo` holds the locale lock for its whole lifetime because the MSVC
-/// constructor changes the process locale. This reconstruction does not touch
-/// the process locale, but it keeps the lock so concurrent `locale`
-/// constructions still serialise like the original.
-struct LocaleLock {
-    state: Mutex<LockState>,
-    released: Condvar,
-}
-
-struct LockState {
-    /// Thread that owns the lock; zero when the lock is free.
-    owner: u32,
-    depth: u32,
-}
-
-impl LocaleLock {
-    const fn new() -> Self {
-        Self {
-            state: Mutex::new(LockState { owner: 0, depth: 0 }),
-            released: Condvar::new(),
-        }
-    }
-
-    fn acquire(&self) {
-        let me = crate::thread_id();
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        loop {
-            if state.owner == 0 {
-                state.owner = me;
-                state.depth = 1;
-                return;
-            }
-            if state.owner == me {
-                state.depth += 1;
-                return;
-            }
-            state = self
-                .released
-                .wait(state)
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-        }
-    }
-
-    fn release(&self) {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if state.depth == 0 {
-            // Unbalanced release (a `_Locinfo` the constructor never filled):
-            // nothing to give back.
-            return;
-        }
-        state.depth -= 1;
-        if state.depth == 0 {
-            state.owner = 0;
-            drop(state);
-            self.released.notify_one();
-        }
-    }
-}
-
-static LOCALE_LOCK: LocaleLock = LocaleLock::new();
+const LOCK_LOCALE_CATEGORY: i32 = 1;
 
 // ---------------------------------------------------------------------------
 // _Locinfo
@@ -1023,6 +2194,39 @@ fn yarn_char_clear(yarn: *mut YarnChar) {
             crate::heap::free(text.cast::<u8>());
             (*yarn).text = std::ptr::null_mut();
         }
+        (*yarn).nul = 0;
+    }
+}
+
+fn locale_data_of_locinfo_name(name: *const i8) -> LocaleData {
+    if name.is_null() {
+        return classic_locale_data();
+    }
+    // SAFETY: the caller passes a NUL-terminated locale name per the ABI.
+    let text = unsafe { std::ffi::CStr::from_ptr(name) }
+        .to_string_lossy()
+        .into_owned();
+    locale_data_for_name(&text)
+}
+
+fn yarn_char_set_bytes(yarn: *mut YarnChar, bytes: &[u8]) {
+    yarn_char_clear(yarn);
+    // SAFETY: the caller passes a writable `_Yarn<char>`.
+    unsafe {
+        (*yarn).nul = 0;
+    }
+    if bytes.is_empty() {
+        return;
+    }
+    let memory = crate::heap::malloc(bytes.len() + 1);
+    if memory.is_null() {
+        return;
+    }
+    // SAFETY: `memory` holds `bytes.len() + 1` bytes.
+    unsafe {
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), memory, bytes.len());
+        *memory.add(bytes.len()) = 0;
+        (*yarn).text = memory.cast::<i8>();
     }
 }
 
@@ -1061,13 +2265,36 @@ fn locinfo_construct(this: *mut u8, name: *const i8) {
     if this.is_null() {
         return;
     }
-    LOCALE_LOCK.acquire();
+    crate::msvcpp::lock_category_acquire(LOCK_LOCALE_CATEGORY);
     let object = this as *mut Locinfo;
+    let data = locale_data_of_locinfo_name(name);
     // SAFETY: the caller allocated a `_Locinfo` sized object and passed it here.
     unsafe {
         std::ptr::write_bytes(this, 0, LOCINFO_SIZE);
         (*object).lock = crate::thread_id() as i32;
         yarn_char_set(std::ptr::addr_of_mut!((*object).new_locname), name);
+        // `_Days`/`_Months` hold the colon-separated names MSVC's
+        // `_Getdays`/`_Getmonths` expose.
+        let mut days = Vec::new();
+        for day in data.short_days.iter() {
+            days.extend_from_slice(day);
+            days.push(b':');
+        }
+        days.push(0);
+        yarn_char_set_bytes(
+            std::ptr::addr_of_mut!((*object).days),
+            &days[..days.len() - 1],
+        );
+        let mut months = Vec::new();
+        for month in data.short_months.iter() {
+            months.extend_from_slice(month);
+            months.push(b':');
+        }
+        months.push(0);
+        yarn_char_set_bytes(
+            std::ptr::addr_of_mut!((*object).months),
+            &months[..months.len() - 1],
+        );
     }
 }
 
@@ -1104,7 +2331,7 @@ pub extern "win64" fn locinfo_dtor(this: *mut u8) {
         yarn_char_clear(std::ptr::addr_of_mut!((*object).new_locname));
         (*object).lock = 0;
     }
-    LOCALE_LOCK.release();
+    crate::msvcpp::lock_category_release(LOCK_LOCALE_CATEGORY);
 }
 
 /// `std::_Locinfo::_Getname()` — the locale name this object was built with.
@@ -1117,37 +2344,77 @@ pub extern "win64" fn locinfo_getname(this: *const u8) -> *const i8 {
     unsafe { yarn_char_text(std::ptr::addr_of!((*object).new_locname)) }
 }
 
+/// Cached wide locale names returned in `_Collvec::_LocaleName`. Leaked
+/// process-lifetime because the pointer is stored in the caller's struct.
+static WIDE_LOCALE_NAMES: Mutex<Option<std::collections::HashMap<String, usize>>> =
+    Mutex::new(None);
+
+fn wide_locale_name(name: &str) -> *mut u16 {
+    let mut guard = WIDE_LOCALE_NAMES
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let map = guard.get_or_insert_with(std::collections::HashMap::new);
+    let pointer = *map.entry(name.to_owned()).or_insert_with(|| {
+        let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+        let boxed = wide.into_boxed_slice();
+        Box::into_raw(boxed) as *mut u16 as usize
+    });
+    pointer as *mut u16
+}
+
 /// `_Collvec std::_Locinfo::_Getcoll() const`.
 ///
-/// `_Collvec` is 16 bytes, so the MSVC x64 ABI returns it through a hidden
-/// buffer: the buffer arrives in `RCX` and `this` in `RDX`.
-///
-/// The data is the C-locale one (`_Page = 0`, no locale name): this runtime has
-/// no Windows collation tables. Documented in `docs/limitations.md`.
-pub extern "win64" fn locinfo_getcoll(result: *mut u8, _this: *const u8) -> *mut u8 {
+/// `_Collvec` is 16 bytes and returns through the hidden buffer in `RCX`
+/// (`this` in `RDX`). The code page and wide locale name are resolved from the
+/// `_Locinfo` locale name; `_Strcoll` currently implements bytewise ordering
+/// (see `docs/limitations.md`).
+pub extern "win64" fn locinfo_getcoll(result: *mut u8, this: *const u8) -> *mut u8 {
     if result.is_null() {
         return result;
     }
+    let data = if this.is_null() {
+        classic_locale_data()
+    } else {
+        locale_data_of_locinfo(this)
+    };
+    let name = if data.is_clocale != 0 || data.code_page == 0 {
+        std::ptr::null_mut()
+    } else {
+        wide_locale_name(&data.name)
+    };
     // SAFETY: `result` points at the caller's `_Collvec` (16 bytes).
-    unsafe { std::ptr::write_bytes(result, 0, std::mem::size_of::<Collvec>()) };
+    unsafe {
+        std::ptr::write_bytes(result, 0, std::mem::size_of::<Collvec>());
+        let collvec = result as *mut Collvec;
+        (*collvec).page = data.code_page;
+        (*collvec).locale_name = name;
+    }
     result
 }
 
 /// `_Cvtvec std::_Locinfo::_Getcvt() const`.
 ///
-/// `_Cvtvec` is 44 bytes, so it also returns through a hidden buffer (in `RCX`,
-/// `this` in `RDX`). The values describe the C locale: code page 0,
-/// `MB_CUR_MAX == 1`, no lead bytes. Documented in `docs/limitations.md`.
-pub extern "win64" fn locinfo_getcvt(result: *mut u8, _this: *const u8) -> *mut u8 {
+/// `_Cvtvec` is 44 bytes and returns through the hidden buffer in `RCX`. The
+/// values come from the locale data: C locale has page 0, `MB_CUR_MAX == 1`
+/// and `_Isclocale == 1`; UTF-8 names use page 65001 with `MB_CUR_MAX == 4`
+/// and the UTF-8 lead-byte table; other named locales use code page 1252.
+pub extern "win64" fn locinfo_getcvt(result: *mut u8, this: *const u8) -> *mut u8 {
     if result.is_null() {
         return result;
     }
+    let data = if this.is_null() {
+        classic_locale_data()
+    } else {
+        locale_data_of_locinfo(this)
+    };
     // SAFETY: `result` points at the caller's `_Cvtvec` (44 bytes).
     unsafe {
         std::ptr::write_bytes(result, 0, std::mem::size_of::<Cvtvec>());
         let cvt = result as *mut Cvtvec;
-        (*cvt).mbcurmax = 1;
-        (*cvt).isclocale = 1;
+        (*cvt).page = data.code_page;
+        (*cvt).mbcurmax = data.mb_cur_max;
+        (*cvt).isclocale = data.is_clocale;
+        (*cvt).leadbyte = data.leadbyte;
     }
     result
 }
@@ -1180,9 +2447,15 @@ mod tests {
             assert_eq!((*p).vtable, &FACET_VTBL as *const _);
             assert_eq!((*p).nfacets, FACET_SLOTS);
             assert!(!(*p).fp.is_null());
+            // The classic locale now publishes the six C-locale facets:
+            // ctype, codecvt, collate, numpunct, time_get and time_put.
+            let mut populated = 0;
             for index in 0..(*p).nfacets {
-                assert_eq!(*(*p).fp.add(index), 0, "slot {index} is not empty");
+                if *(*p).fp.add(index) != 0 {
+                    populated += 1;
+                }
             }
+            assert_eq!(populated, 6);
         }
     }
 
@@ -1364,7 +2637,7 @@ mod tests {
         // SAFETY: `imp` came from `makeloc`.
         unsafe {
             assert_eq!((*imp).cat & LC_CTYPE, LC_CTYPE);
-            let id = ctype_id_index();
+            let id = id_index(&ID_CTYPE);
             assert!(id > 0);
             assert!(*(*imp).fp.add(id) != 0);
         }
@@ -1649,24 +2922,155 @@ mod tests {
     }
 
     #[test]
-    fn placeholder_facets_have_a_full_vtable() {
-        let vtable = placeholder_vtbl();
-        assert!(!vtable.is_null());
-        // SAFETY: the table has 16 entries built by `placeholder_vtbl`.
+    fn locale_names_resolve_c_and_named_data() {
+        let classic = locale_data_for_name("C");
+        assert_eq!(classic.decimal_point, b'.');
+        assert!(classic.grouping.is_empty());
+        assert_eq!(classic.mb_cur_max, 1);
+        let german = locale_data_for_name("de-DE");
+        assert_eq!(german.decimal_point, b',');
+        assert_eq!(german.thousands_sep, b'.');
+        assert_eq!(german.grouping, vec![3]);
+        assert_eq!(german.long_months[2], b"M\xe4rz");
+        let utf8 = locale_data_for_name("pt_BR.UTF-8");
+        assert_eq!(utf8.code_page, 65001);
+        assert_eq!(utf8.mb_cur_max, 4);
+        assert_ne!(utf8.leadbyte[0xC3 / 8] & (1 << (0xC3 % 8)), 0);
+    }
+
+    #[test]
+    fn codecvt_utf8_and_cp1252_roundtrip() {
+        let data = locale_data_for_name("en-US.UTF-8");
+        let facet = alloc_codecvt_facet(&data);
+        // Call do_out: clip -> U+00E9 should encode as C3 A9.
+        let input = [0x00E9u16, b'A' as u16, 0x20ACu16];
+        let mut output = [0i8; 16];
+        let mut next1: *const u16 = std::ptr::null();
+        let mut next2: *mut i8 = std::ptr::null_mut();
+        let mut state = [0u8; 8];
+        let table = unsafe { *(facet as *const *const usize) };
+        let do_out: unsafe extern "win64" fn(
+            *mut u8,
+            *mut u8,
+            *const u16,
+            *const u16,
+            *mut *const u16,
+            *mut i8,
+            *mut i8,
+            *mut *mut i8,
+        ) -> i32 = unsafe { std::mem::transmute(*table.add(3)) };
+        let result = unsafe {
+            do_out(
+                facet,
+                state.as_mut_ptr(),
+                input.as_ptr(),
+                input.as_ptr().add(input.len()),
+                &mut next1,
+                output.as_mut_ptr(),
+                output.as_mut_ptr().add(output.len()),
+                &mut next2,
+            )
+        };
+        assert_eq!(result, 0);
+        let written = unsafe { next2.offset_from(output.as_ptr()) } as usize;
+        assert_eq!(
+            &output[..written]
+                .iter()
+                .map(|b| *b as u8)
+                .collect::<Vec<_>>(),
+            &[0xC3, 0xA9, b'A', 0xE2, 0x82, 0xAC]
+        );
+        // Decode back with do_in.
+        let do_in: unsafe extern "win64" fn(
+            *mut u8,
+            *mut u8,
+            *const i8,
+            *const i8,
+            *mut *const i8,
+            *mut u16,
+            *mut u16,
+            *mut *mut u16,
+        ) -> i32 = unsafe { std::mem::transmute(*table.add(4)) };
+        let mut wide = [0u16; 8];
+        let mut next_in: *const i8 = std::ptr::null();
+        let mut next_out: *mut u16 = std::ptr::null_mut();
+        let result = unsafe {
+            do_in(
+                facet,
+                state.as_mut_ptr(),
+                output.as_ptr(),
+                output.as_ptr().add(written),
+                &mut next_in,
+                wide.as_mut_ptr(),
+                wide.as_mut_ptr().add(wide.len()),
+                &mut next_out,
+            )
+        };
+        assert_eq!(result, 0);
+        let count = unsafe { next_out.offset_from(wide.as_ptr()) } as usize;
+        assert_eq!(&wide[..count], &input);
+        // Invalid UTF-8 is an error, not silently replaced.
+        let bad = [0xFFu8];
+        let result = unsafe {
+            do_in(
+                facet,
+                state.as_mut_ptr(),
+                bad.as_ptr().cast::<i8>(),
+                bad.as_ptr().add(1).cast::<i8>(),
+                &mut next_in,
+                wide.as_mut_ptr(),
+                wide.as_mut_ptr().add(wide.len()),
+                &mut next_out,
+            )
+        };
+        assert_eq!(result, 2);
+        unsafe { dealloc_facet(facet as *mut CodecvtFacet) };
+    }
+
+    #[test]
+    fn numpunct_and_collate_facets_are_real() {
+        let data = locale_data_for_name("de-DE");
+        let facet = alloc_numpunct_facet(data);
+        let table = unsafe { *(facet as *const *const usize) };
+        let decimal: unsafe extern "win64" fn(*mut u8) -> i8 =
+            unsafe { std::mem::transmute(*table.add(3)) };
+        let thousands: unsafe extern "win64" fn(*mut u8) -> i8 =
+            unsafe { std::mem::transmute(*table.add(4)) };
+        let grouping: unsafe extern "win64" fn(*mut u8, *mut u8) =
+            unsafe { std::mem::transmute(*table.add(5)) };
+        let truename: unsafe extern "win64" fn(*mut u8, *mut u8) =
+            unsafe { std::mem::transmute(*table.add(6)) };
+        assert_eq!(unsafe { decimal(facet) }, b',' as i8);
+        assert_eq!(unsafe { thousands(facet) }, b'.' as i8);
+        let mut string = [0u8; 32];
+        unsafe { grouping(string.as_mut_ptr(), facet) };
+        let size = unsafe { *(string.as_ptr().add(0x10) as *const usize) };
+        assert_eq!(size, 1);
+        assert_eq!(string[0], 3);
+        let mut string = [0u8; 32];
+        unsafe { truename(string.as_mut_ptr(), facet) };
+        assert_eq!(&string[..4], b"true");
+        // Collate compares lexicographically and hashes deterministically.
+        let collate = alloc_collate_facet(locale_data_for_name("C"));
+        assert_eq!(collate_compare_of(collate, b"abc", b"abd"), -1);
+        assert_eq!(collate_compare_of(collate, b"abc", b"abc"), 0);
         unsafe {
-            for slot in 0..16 {
-                assert_ne!(*(vtable.add(slot)), 0, "slot {slot} is unpopulated");
-            }
+            dealloc_facet(facet as *mut NumpunctFacet);
+            dealloc_facet(collate as *mut CollateFacet);
         }
-        let mut pfacet: *mut u8 = std::ptr::null_mut();
-        getcat_codecvt(&mut pfacet, std::ptr::null());
-        assert!(!pfacet.is_null());
-        // SAFETY: `pfacet` is a placeholder facet.
-        unsafe {
-            assert_eq!(*(pfacet as *const usize), vtable as usize);
-        }
-        let mut pfacet: *mut u8 = std::ptr::null_mut();
-        getcat_time(&mut pfacet, std::ptr::null());
-        assert!(!pfacet.is_null());
+    }
+
+    #[test]
+    fn decref_reaches_zero_and_frees_registered_facets() {
+        let facet = alloc_collate_facet(classic_locale_data());
+        let table = unsafe { *(facet as *const *const usize) };
+        let decref: unsafe extern "win64" fn(*mut u8) -> *mut u8 =
+            unsafe { std::mem::transmute(*table.add(2)) };
+        assert_eq!(unsafe { decref(facet) }, facet);
+        // The deleting destructor (slot 0) frees the block we allocated.
+        let destroy: unsafe extern "win64" fn(*mut u8) =
+            unsafe { std::mem::transmute(*table.add(0)) };
+        unsafe { destroy(facet) };
+        assert!(unregister_owned_facet(facet as usize).is_none());
     }
 }

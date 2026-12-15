@@ -99,9 +99,9 @@ implementação ainda não existe).
   (medido com `netherite-run --enter --release`).
 - UCRT (`api-ms-win-crt-*`): **199/199** imports com handlers; `_beginthreadex`
   cria threads nativas com TEB/GS individual e handle aguardável. Os 18 imports de `MallocRedirect.dll` estão implementados.
-- `MSVCP140` (174 imports, ver `analysis/reports/msvcp140-coverage.md`): **79
-  implementados**, **26 parciais** (documentados), **67 no scaffold genérico**
-  e **2 sem handler** (`?cout`, a vbtable de `basic_ostream`).
+- `MSVCP140` (174 imports, ver `analysis/reports/msvcp140-coverage.md`): **154
+  implementados**, **20 parciais** (documentados), **0 no scaffold** e **0 sem
+  handler**.
   `VCRUNTIME140*`: 9 handlers compartilhados de memória/string e 16 imports
   sem implementação.
 - O bloco C++ ainda exige ABI real para `basic_ios`/`basic_ostream` e
@@ -206,12 +206,10 @@ implementação ainda não existe).
 - A família `__stdio_common_*` tem implementação inicial e testes, mas ainda
   não cobre integralmente formatação, locale e scansets da UCRT.
 - `LoadLibrary`/`GetProcAddress` de DLLs aplicativas.
-- **C++ iostreams/locale ABI** (`MSVCP140`): 79 imports têm implementação,
-  26 são parciais e 67 continuam no scaffold genérico (2 sem handler).
-  `std::ios_base`, `basic_ostream`, `codecvt`, `numpunct`,
-  `collate`, `time_get`/`time_put`, `_Locinfo`, `basic_filebuf` e
-  `_CallInContext` ainda não têm
-  semântica completa.
+- **C++ iostreams/locale ABI** (`MSVCP140`): 154 imports implementados, 20
+  parciais (11 de exceções/unwind, 6 de log PPL sem ETW, `_Getcoll`,
+  `_CallInContext` e `std::cout` como streambuf reconstruído), 0 no scaffold.
+  `basic_filebuf` continua fora do escopo dos imports do alvo.
 - **Exceções C++**: `_X*` e `__ExceptionPtrRethrow` reportam e terminam o
   processo; não existe `RaiseException`/unwind, então `catch` não funciona.
 - SEH/unwind (`_CxxThrowException`, `__CxxFrameHandler*`).
@@ -292,27 +290,29 @@ O `MSVCP140.dll`/`VCRUNTIME140.dll` **não são distribuídos** com o jogo (faze
 parte do VCLibs do sistema), então não podem ser executados nativamente pelo
 loader: precisam ser reconstruídos. Estado atual:
 
-- **Símbolos**: dos 174 imports de `MSVCP140`, 121 estão implementados e 53
+- **Símbolos**: dos 174 imports de `MSVCP140`, 154 estão implementados e 20
   têm handler com desvio documentado; nenhum import fica sem handler. Fonte:
   `analysis/reports/msvcp140-coverage.md` (gerado por
   `scripts/msvcp140-coverage.py`).
-- **Semântica mínima**: `_Mtx_*`, `_Cnd_*`, `_Thrd_*`, `_Query_perf_*`,
-  `_Strcoll/_Strxfrm`, o núcleo de `locale` (`_Init`/`_Getgloballocale`),
-  as fábricas `_Getcat` (facet placeholder com vtable genérica), `_Locinfo`,
-  `ios_base` e `basic_ios<char>` (`msvcpp_ios.rs`). Isso não equivale a uma
-  implementação completa da STL.
-- **`_Locinfo`** (`msvcpp_locale.rs`): o construtor guarda o nome e mantém o
-  lock de locale (reentrante, liberado no destrutor). Não há tabelas de locale
-  do Windows: `_Getcoll` devolve `_Page = 0` e nome nulo, e `_Getcvt` devolve
-  `_Page = 0`, `MB_CUR_MAX = 1` e sem lead bytes, ou seja, os dados do locale
-  "C". O locale de processo não é alterado.
+- **Locale/facets** (`msvcpp_locale.rs`): `_Locinfo` guarda o nome e usa lock
+  por categoria; `_Days`/`_Months` e `_Getcvt`/`_Getcoll` são preenchidos a
+  partir de dados de locale (C, en, de, fr, es, pt; UTF-8/65001 e CP1252;
+  outros nomes caem no C/inglês). As facets `ctype`, `codecvt`, `collate`,
+  `numpunct`, `time_get` e `time_put` têm vtables reais e são criadas por
+  `_Getcat`/`_Makeloc`; `_Decref`/destrutores liberam facets registradas.
+  `codecvt` converte UTF-8 e CP1252 de verdade (UTF-8 inválido retorna erro).
+  Limitação: `_Strcoll` ainda compara bytes (sem tabelas NLS do Windows), e
+  `numpunct`/`collate` não cobrem todos os locales do Windows.
+- **`_Locinfo`**: o locale de processo não é alterado por `_Locinfo`; os
+  dados vêm da tabela interna acima. `_Getcoll` devolve página/nome; a
+  comparação em si continua byte a byte.
 - **`ios_base`/`basic_ios<char>`** (`msvcpp_ios.rs`): estado, flags, precisão,
   largura e locale são reais; `clear` força `badbit` sem streambuf e segue a
   máscara `_Statmask`. Desvios: exceções de `clear` não podem ser lançadas
   (sem unwind C++: reporta e termina), `_Callfns` nunca roda porque
   `register_callback` não é importado, `widen` é a identidade
-  (`ctype<char>`), e `init(..., true)` avisa que `_Addstd` (registro dos
-  streams padrão) não está implementado, em vez de fingir sucesso.
+  (`ctype<char>`), e `init(..., true)` registra o stream para flush no exit
+  via `atexit`.
 - **VCRUNTIME**: 9 imports de memória/string usam handlers compartilhados; 16
   imports, incluindo exceções e unwind, continuam sem implementação.
 - **`basic_ostream`/`basic_istream` e `std::cout`** (`msvcpp_iostream.rs`):
@@ -326,32 +326,33 @@ loader: precisam ser reconstruídos. Estado atual:
   `unsigned long`/`long long`/`unsigned long long`/`bool`/`float`/`double`/
   `basic_streambuf*`/manipulador e `setw`/`setprecision`; no lado de entrada,
   `_Ipfx`, `operator>>` para `int`/`unsigned`/`float`/`bool`, `read`,
-  `readsome`, `seekg` (duas sobrecargas) e `tellg`.
-  Desvios: a formatação/leitura usa o locale C (sem separador de milhares,
-  `"true"`/`"false"` fixos, arredondamento do Rust em vez do CRT) e o
-  `operator>>` não reporta overflow por `errno`.
+  `readsome`, `seekg` (duas sobrecargas) e `tellg`. A formatação/leitura usa
+  o locale do stream (`numpunct`: separador de milhares, ponto decimal e
+  nomes de bool; agrupamento por `grouping`). Floats arredondam
+  half-away-from-zero com dígitos de guarda; overflow de entrada reporta
+  `ERANGE`. Limitação: `_Strcoll` é byte a byte e não há tabelas de locale
+  além das embutidas.
 - **`std::cout`**: objeto real de 0x70 bytes, com vbtable e `basic_ios`
-  inicializado, escrevendo no descritor 1 por um `basic_streambuf` próprio.
-  A ordem dos slots do `basic_streambuf` segue a declaração de
-  `stl/inc/streambuf`; não é o `filebuf` da Microsoft, então `std::cout` não
-  compartilha buffer com o `stdout` C. `std::cin`/`std::cerr` não existem porque
-  o alvo não os importa.
+  inicializado, escrevendo e sincronizando no `FILE*` do `stdout` C
+  (`fwrite`/`fflush`) e registrado para flush no exit. O streambuf continua
+  sendo o reconstruído (não é o `filebuf` da Microsoft); `std::cin`/`std::cerr`
+  não existem porque o alvo não os importa.
 - **`_Yarn<char>`/`_Lockit`**: `c_str` devolve o texto próprio ou o `_Nul`
-  embutido, `operator=` duplica e libera o buffer; `_Lockit` usa um lock
-  reentrante de processo (mais grosso que as seções críticas por categoria do
-  MSVC, mas corretamente exclusivo).
-- **Facets**: `codecvt` só tem contagem de referências e `_Cvtvec` zerado; as
-  facets de tempo e de conversão são placeholders cuja vtable completa aponta
-  para um handler que reporta e encerra. `time_get::get` e `time_put::put` são
-  reais, mas só com dados do locale C (sem números de semana e sem prefixos de
-  nome).
-- **PPL**: `_Schedule_chore` recusa o trabalho com
-  `ERROR_CALL_NOT_IMPLEMENTED` (não há thread pool); `_Release_chore` é no-op;
-  `_CallInContext` reporta e encerra porque não há contexto de execução nem
-  invocador de `std::function`.
-- **Não implementado**: `ctype`/`collate`/`numpunct` dependentes de locale do
-  Windows, exceções SEH/C++ e o carregamento de DLLs de app
-  (`GetProcAddress` ainda devolve `null`).
+  embutido, `operator=` duplica e libera o buffer; `_Lockit` usa locks
+  reentrantes independentes por categoria (16 categorias; `_Locinfo` usa a
+  categoria de locale).
+- **PPL**: `_Schedule_chore` executa o worker (`+0x08`) numa thread do pool
+  real, chamando o callback interno (`+0x18`, contexto `+0x20`) e aceitando
+  `_Release_chore` de dentro ou fora; null/sem worker retorna
+  `ERROR_INVALID_PARAMETER` (87). `_ReportUnobservedException` imprime e
+  encerra o processo. Logs de task vão para um ring buffer de 512 eventos
+  (`task_trace_events`) e espelho opcional em `NETHERITE_PPL_TRACE`; não há
+  ETW no Linux. `_Assign`/`_Capture`/`_Reset` implementam o modelo MTA de
+  ponteiro único (sem STA/COM). `_CallInContext` continua reportando e
+  encerrando (sem contexto de execução nem invocador de `std::function`).
+- **Não implementado**: `ctype`/`collate`/`numpunct` para todos os locales do
+  Windows, exceções SEH/C++ e o carregamento de DLLs de app (`GetProcAddress`
+  ainda devolve `null`).
 
 - **Windows App Runtime** (`Microsoft.WindowsAppRuntime.Bootstrap.dll`): o
   framework é um serviço de plataforma Microsoft sem equivalente Linux e não é

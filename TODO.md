@@ -261,3 +261,4 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 | Estratégia de portabilidade GDK estático → .so interposta | ✅ Definida |
 | Validação de hashes do alvo | ✅ Implementada (`scripts/hash-target.sh`) |
 
+- MSVCP140 (2026-12-15): 154/174 implementados, 20 parciais documentados; restantes: unwind/exceções C++ (11), logs PPL sem ETW (6), `_Getcoll` (collation byte a byte), `_CallInContext`, `std::cout` (streambuf reconstruído).

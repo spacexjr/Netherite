@@ -401,12 +401,52 @@ pub extern "win64" fn init(this: *mut u8, buffer: *mut u8, is_std: u8) {
         clear_state(this, BADBIT, 0);
     }
     if is_std != 0 {
-        // `_Addstd(this)` registers a standard stream so `_Init_dtor` flushes
-        // it. The target never binds `?cout@std@@…`, so registration cannot be
-        // honoured; say so instead of pretending.
-        eprintln!(
-            "[netherite] MSVCP140 basic_ios::init: standard-stream registration (_Addstd) is not implemented"
-        );
+        register_standard_stream(this);
+    }
+}
+
+static STANDARD_STREAMS: std::sync::Mutex<Vec<usize>> = std::sync::Mutex::new(Vec::new());
+static ATEXIT_INSTALLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+extern "C" {
+    fn atexit(callback: extern "C" fn()) -> i32;
+}
+
+extern "C" fn flush_standard_streams() {
+    let streams: Vec<usize> = STANDARD_STREAMS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    for address in streams {
+        let ios = address as *mut u8;
+        let buffer = ios_buffer(ios);
+        if !buffer.is_null() {
+            // SAFETY: `buffer` is a live `basic_streambuf`; its vtable slot 13
+            // is `pubsync()`.
+            let sync: unsafe extern "win64" fn(*mut u8) -> i32 = unsafe {
+                let table = *(buffer as *const *const usize);
+                std::mem::transmute(*table.add(13))
+            };
+            // SAFETY: the same live buffer.
+            let _ = unsafe { sync(buffer) };
+        }
+    }
+}
+
+/// `_Addstd(this)`: registers the stream and flushes it at process exit.
+fn register_standard_stream(this: *mut u8) {
+    let mut streams = STANDARD_STREAMS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if !streams.contains(&(this as usize)) {
+        streams.push(this as usize);
+    }
+    drop(streams);
+    if !ATEXIT_INSTALLED.swap(true, std::sync::atomic::Ordering::AcqRel) {
+        // SAFETY: the callback is a valid `extern "C"` function.
+        unsafe {
+            atexit(flush_standard_streams);
+        }
     }
 }
 
@@ -418,6 +458,18 @@ pub extern "win64" fn init(this: *mut u8, buffer: *mut u8, is_std: u8) {
 // fields. Every accessor below is a direct field read/write on the same
 // layout the game compiled against (`stl/inc/xiosbase`, `stl/inc/ios`), so the
 // ABI does not change: only the Rust visibility does.
+
+/// The `locale` slot (`_Ploc`) of an `ios_base`, for facet lookups.
+pub(crate) fn ios_locale_slot(this: *const u8) -> *const u8 {
+    if this.is_null() {
+        return std::ptr::null();
+    }
+    // SAFETY: `this` is an `ios_base`.
+    unsafe {
+        let slot = (*base(this as *mut u8)).ploc;
+        slot as *const u8
+    }
+}
 
 /// `_Mystate` of an `ios_base` / `basic_ios`.
 pub(crate) fn ios_state(this: *const u8) -> i32 {

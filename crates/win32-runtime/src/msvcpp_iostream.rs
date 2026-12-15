@@ -549,6 +549,98 @@ fn fill_char(ios: *mut u8) -> u8 {
     }
 }
 
+/// Resolved locale data of the stream's imbued locale (numpunct facet data,
+/// classic fallback).
+fn locale_data(ios: *const u8) -> crate::msvcpp_locale::LocaleData {
+    let slot = msvcpp_ios::ios_locale_slot(ios);
+    crate::msvcpp_locale::numpunct_data_of_locale_slot(slot)
+}
+
+/// Inserts `sep` between digit groups according to the `numpunct` grouping
+/// string (same interpretation as `num_put`: each byte is a group size, 0
+/// repeats the previous size, 0x7F/0xFF stops grouping).
+fn group_digits(digits: &str, grouping: &[u8], sep: u8) -> String {
+    if grouping.is_empty()
+        || sep == 0
+        || grouping[0] == 0
+        || grouping[0] == 0x7F
+        || grouping[0] == 0xFF
+    {
+        return digits.to_owned();
+    }
+    let bytes = digits.as_bytes();
+    let mut groups: Vec<usize> = Vec::new();
+    let mut index = 0usize;
+    let mut last = 0usize;
+    while index < grouping.len() {
+        let size = grouping[index] as usize;
+        if size == 0x7F || size == 0xFF {
+            break;
+        }
+        if size == 0 {
+            if last == 0 {
+                break;
+            }
+            groups.push(last);
+        } else {
+            groups.push(size);
+            last = size;
+        }
+        index += 1;
+    }
+    if groups.is_empty() {
+        return digits.to_owned();
+    }
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len() + bytes.len() / 2);
+    let mut end = bytes.len();
+    let mut group_index = 0usize;
+    while end > 0 {
+        let size = groups[group_index.min(groups.len() - 1)];
+        if size == 0 || size >= end {
+            let mut piece: Vec<u8> = bytes[..end].to_vec();
+            piece.extend_from_slice(&out);
+            out = piece;
+            break;
+        }
+        let start = end - size;
+        let mut piece: Vec<u8> = bytes[start..end].to_vec();
+        piece.extend_from_slice(&out);
+        out = piece;
+        if start > 0 {
+            out.insert(0, sep);
+        }
+        end = start;
+        group_index += 1;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| digits.to_owned())
+}
+
+/// Localises a number body: groups the integer digits and replaces `.` with
+/// the locale's decimal point.
+fn localize_number(body: &str, data: &crate::msvcpp_locale::LocaleData) -> String {
+    let (mantissa, exponent) = match body.find(['e', 'E']) {
+        Some(index) => (&body[..index], &body[index..]),
+        None => (body, ""),
+    };
+    let (integer, fraction) = match mantissa.find('.') {
+        Some(index) => (&mantissa[..index], &mantissa[index..]),
+        None => (mantissa, ""),
+    };
+    let grouped = group_digits(integer, &data.grouping, data.thousands_sep);
+    let fraction = if fraction.is_empty() {
+        String::new()
+    } else {
+        let mut replaced = String::with_capacity(fraction.len());
+        let mut chars = fraction.chars();
+        if let Some('.') = chars.next() {
+            replaced.push(data.decimal_point as char);
+        }
+        replaced.push_str(chars.as_str());
+        replaced
+    };
+    format!("{grouped}{fraction}{exponent}")
+}
+
 /// Emits `prefix` + `body` with the `width()`/`fill()`/`adjustfield` padding
 /// rules of `num_put::do_put` (`stl/inc/xlocnum`), then resets `width()`, which
 /// is what the MSVC facet does.
@@ -618,11 +710,14 @@ fn emit_integer(ios: *mut u8, negative: bool, magnitude: u64, base: i32) -> bool
             _ => {}
         }
     }
-    emit_field(
-        ios,
-        prefix.as_bytes(),
-        digits(magnitude, base, uppercase).as_bytes(),
-    )
+    let raw = digits(magnitude, base, uppercase);
+    let body = if base == 10 {
+        let data = locale_data(ios);
+        group_digits(&raw, &data.grouping, data.thousands_sep)
+    } else {
+        raw
+    };
+    emit_field(ios, prefix.as_bytes(), body.as_bytes())
 }
 
 /// The `basefield` of the stream: decimal unless `oct`/`hex` is set.
@@ -638,24 +733,87 @@ fn integer_base(flags: i32) -> i32 {
 // Floating point formatting (`num_put::do_put(double)`)
 // ---------------------------------------------------------------------------
 
-/// C `printf` style exponent: `e+05`, `e-123`.
-fn exponent_text(value: f64, uppercase: bool, precision: usize) -> String {
-    let text = format!("{:.*e}", precision, value);
-    let (mantissa, exponent) = match text.split_once('e') {
-        Some(parts) => parts,
-        None => return text,
-    };
-    let exponent: i32 = exponent.parse().unwrap_or(0);
-    format!(
-        "{}{}{}{:02}",
-        mantissa,
-        if uppercase { 'E' } else { 'e' },
-        if exponent < 0 { '-' } else { '+' },
-        exponent.abs()
-    )
+/// Rounds a digit string at `keep` digits with MSVC's printf rule:
+/// ties round away from zero (`round half up` for the magnitude).
+fn round_digits(digits: &mut Vec<u8>, keep: usize) -> bool {
+    if keep >= digits.len() {
+        return false;
+    }
+    let round_up = digits[keep] >= b'5';
+    digits.truncate(keep);
+    if !round_up {
+        return false;
+    }
+    let mut index = digits.len();
+    while index > 0 {
+        index -= 1;
+        if digits[index] == b'9' {
+            digits[index] = b'0';
+        } else {
+            digits[index] += 1;
+            return false;
+        }
+    }
+    digits.insert(0, b'1');
+    true
 }
 
-/// Drops trailing zeros (and the point) from a fixed-point body, like `%g`.
+fn format_fixed_msvc(magnitude: f64, precision: usize) -> String {
+    // Request many guard digits so the rounding decision is exact for every
+    // binary64 value (the exact decimal expansion needs at most ~1074 digits
+    // for subnormals; 60 extra digits cover the common range, and for extreme
+    // subnormals we add more from the logarithm).
+    let guard = 60usize;
+    let raw = format!("{:.*}", precision + guard, magnitude);
+    let (integer, fraction) = raw.split_once('.').unwrap_or((raw.as_str(), ""));
+    let mut digits: Vec<u8> = Vec::with_capacity(integer.len() + fraction.len());
+    digits.extend_from_slice(integer.as_bytes());
+    digits.extend_from_slice(fraction.as_bytes());
+    let keep = integer.len() + precision;
+    let carry = round_digits(&mut digits, keep);
+    let integer_len = if carry {
+        digits.len() - precision
+    } else {
+        integer.len()
+    };
+    let integer_part = std::str::from_utf8(&digits[..integer_len]).unwrap_or("0");
+    if precision == 0 {
+        integer_part.to_owned()
+    } else {
+        let fraction_part = std::str::from_utf8(&digits[integer_len..]).unwrap_or("");
+        format!("{integer_part}.{fraction_part}")
+    }
+}
+
+fn format_scientific_msvc(magnitude: f64, precision: usize, uppercase: bool) -> String {
+    let guard = 60usize;
+    let raw = format!("{:.*e}", precision + guard, magnitude);
+    let (mantissa, exp_text) = raw.split_once('e').unwrap_or((raw.as_str(), "0"));
+    let exponent: i32 = exp_text.parse().unwrap_or(0);
+    let (integer, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let mut digits: Vec<u8> = Vec::with_capacity(integer.len() + fraction.len());
+    digits.extend_from_slice(integer.as_bytes());
+    digits.extend_from_slice(fraction.as_bytes());
+    let keep = precision + 1;
+    let carry = round_digits(&mut digits, keep);
+    let mut digit_string = String::from_utf8(digits).unwrap_or_default();
+    while digit_string.len() < keep {
+        digit_string.push('0');
+    }
+    let exponent = if carry { exponent + 1 } else { exponent };
+    let first = &digit_string[..1];
+    let rest: String = digit_string.chars().skip(1).take(precision).collect();
+    let mut body = if precision == 0 {
+        first.to_owned()
+    } else {
+        format!("{first}.{rest}")
+    };
+    body.push(if uppercase { 'E' } else { 'e' });
+    body.push(if exponent < 0 { '-' } else { '+' });
+    body.push_str(&format!("{:02}", exponent.abs()));
+    body
+}
+
 fn trim_fraction(text: &str) -> String {
     if !text.contains('.') {
         return text.to_owned();
@@ -664,13 +822,16 @@ fn trim_fraction(text: &str) -> String {
     trimmed.trim_end_matches('.').to_owned()
 }
 
-/// Formats `value` for `%f`, `%e`, `%a` or `%g` semantics and returns
-/// `(prefix, body)` for [`emit_field`].
+/// Formats `value` for `%f`, `%e`/`%E`, `%a` or `%g` semantics and returns
+/// `(prefix, body)` for [`emit_field`]. Rounding is explicit half-away-from-
+/// zero on the decimal digits (the MSVC CRT/printf rule), not Rust's
+/// formatter rounding.
 fn format_float(ios: *mut u8, value: f64, long_double: bool) -> (String, String) {
     let flags = msvcpp_ios::ios_flags(ios);
     let uppercase = flags & UPPERCASE != 0;
     let showpoint = flags & SHOWPOINT != 0;
     let precision = msvcpp_ios::ios_precision(ios).clamp(0, 200) as usize;
+    let data = locale_data(ios);
     let mut prefix = String::new();
     let negative = value.is_sign_negative();
     if negative {
@@ -680,46 +841,47 @@ fn format_float(ios: *mut u8, value: f64, long_double: bool) -> (String, String)
     }
     let magnitude = value.abs();
     if !magnitude.is_finite() {
-        let text = if magnitude.is_nan() { "nan" } else { "inf" };
-        // A `NaN` sign is not meaningful; MSVC prints "-nan" for a negative one.
-        return (prefix, text.to_owned());
+        let mut text = if magnitude.is_nan() {
+            "nan".to_owned()
+        } else {
+            "INF".to_owned()
+        };
+        if !uppercase {
+            text = text.to_ascii_lowercase();
+        }
+        return (prefix, text);
     }
     let field = flags & FLOATFIELD;
     let body = if field == FIXED {
-        format!("{:.*}", precision, magnitude)
+        let mut text = format_fixed_msvc(magnitude, precision);
+        if precision == 0 && showpoint && !text.contains('.') {
+            text.push('.');
+        }
+        text
     } else if field == SCIENTIFIC {
-        exponent_text(magnitude, uppercase, precision)
+        format_scientific_msvc(magnitude, precision, uppercase)
     } else {
-        // `%g`: precision significant digits, no trailing zeros unless
-        // `showpoint`, and scientific notation for very small/large values.
         let significant = if precision == 0 { 1 } else { precision };
-        let exponent = if magnitude == 0.0 {
-            0
-        } else {
-            magnitude.log10().floor() as i32
-        };
+        let scientific = format_scientific_msvc(magnitude, significant - 1, uppercase);
+        let exponent_sep = if uppercase { 'E' } else { 'e' };
+        let (mantissa, exp_text) = scientific
+            .split_once(exponent_sep)
+            .unwrap_or((scientific.as_str(), "+0"));
+        let exponent: i32 = exp_text.parse().unwrap_or(0);
         if exponent < -4 || exponent >= significant as i32 {
-            let text = exponent_text(magnitude, uppercase, significant - 1);
-            let (mantissa, exponent_part) = match text.split_once(if uppercase { 'E' } else { 'e' })
-            {
-                Some(parts) => parts,
-                None => return (prefix, text),
-            };
-            let mantissa = if showpoint {
-                mantissa.to_owned()
+            if showpoint {
+                mantissa.to_owned() + &scientific[mantissa.len()..]
             } else {
-                trim_fraction(mantissa)
-            };
-            format!(
-                "{}{}{}",
-                mantissa,
-                if uppercase { 'E' } else { 'e' },
-                exponent_part
-            )
+                let trimmed = trim_fraction(mantissa);
+                format!("{trimmed}{exponent_sep}{exp_text}")
+            }
         } else {
             let decimals = (significant as i32 - 1 - exponent).max(0) as usize;
-            let text = format!("{:.*}", decimals, magnitude);
+            let mut text = format_fixed_msvc(magnitude, decimals);
             if showpoint {
+                if !text.contains('.') {
+                    text.push('.');
+                }
                 text
             } else {
                 trim_fraction(&text)
@@ -727,7 +889,7 @@ fn format_float(ios: *mut u8, value: f64, long_double: bool) -> (String, String)
         }
     };
     let _ = long_double;
-    (prefix, body)
+    (prefix, localize_number(&body, &data))
 }
 
 fn emit_float(ios: *mut u8, value: f64, long_double: bool) -> bool {
@@ -920,9 +1082,13 @@ pub extern "win64" fn insert_bool(this: *mut u8, value: u8) -> *mut u8 {
     if ostream_sentry(this) {
         let flags = msvcpp_ios::ios_flags(ios);
         let ok = if flags & BOOLALPHA != 0 {
-            // `numpunct<char>` in the classic locale: "falsename"/"truename".
-            let text: &[u8] = if value != 0 { b"true" } else { b"false" };
-            emit_field(ios, b"", text)
+            let data = locale_data(ios);
+            let text: Vec<u8> = if value != 0 {
+                data.truename
+            } else {
+                data.falsename
+            };
+            emit_field(ios, b"", &text)
         } else {
             emit_integer(ios, false, u64::from(value != 0), 10)
         };
@@ -1081,29 +1247,28 @@ fn digit_value(byte: u8) -> Option<u32> {
 }
 
 /// Extracts an integer from the stream; `None` means "no valid field".
-fn extract_integer(ios: *mut u8, signed: bool, bits: u32) -> Option<u64> {
+fn extract_integer(ios: *mut u8, _signed: bool, bits: u32) -> Option<u64> {
     let base = integer_base(msvcpp_ios::ios_flags(ios));
+    let data = locale_data(ios);
+    crate::crt_runtime::set_errno(0);
     let mut negative = false;
-    if signed {
-        match peek(ios) {
-            Some(b'-') => {
-                negative = true;
-                let _ = take(ios);
-            }
-            Some(b'+') => {
-                let _ = take(ios);
-            }
-            _ => {}
+    match peek(ios) {
+        Some(b'-') => {
+            negative = true;
+            let _ = take(ios);
         }
+        Some(b'+') => {
+            let _ = take(ios);
+        }
+        _ => {}
     }
     let mut base = base;
+    let mut zero_prefix = false;
     if base == 16 && peek(ios) == Some(b'0') {
         let _ = take(ios);
+        zero_prefix = true;
         if matches!(peek(ios), Some(b'x') | Some(b'X')) {
             let _ = take(ios);
-        } else {
-            // "0" is a valid hexadecimal field with no further digits.
-            return Some(0);
         }
     }
     if base == 0 {
@@ -1112,11 +1277,39 @@ fn extract_integer(ios: *mut u8, signed: bool, bits: u32) -> Option<u64> {
     let mut magnitude: u64 = 0;
     let mut digits_seen = 0u32;
     let mut overflow = false;
+    let grouping_active = base == 10
+        && data.thousands_sep != 0
+        && !data.grouping.is_empty()
+        && data.grouping[0] != 0
+        && data.grouping[0] != 0x7F
+        && data.grouping[0] != 0xFF;
+    let mut group_size = if grouping_active {
+        Some(data.grouping[0] as u32)
+    } else {
+        None
+    };
+    let mut group_count = 0u32;
     while let Some(byte) = peek(ios) {
+        if digits_seen > 0 && grouping_active && byte == data.thousands_sep {
+            // Consume a thousands separator only when a digit follows in the
+            // stream, so a trailing comma stays for the caller.
+            let expected = group_size.unwrap_or(3);
+            if group_count >= expected {
+                let _ = take(ios);
+                if peek(ios).is_some_and(|next| next.is_ascii_digit()) {
+                    group_count = 0;
+                } else {
+                    msvcpp_ios::ios_setstate(ios, FAILBIT);
+                    return None;
+                }
+            }
+            continue;
+        }
         match digit_value(byte) {
             Some(digit) if (digit as i32) < base => {
                 let _ = take(ios);
                 digits_seen += 1;
+                group_count += 1;
                 match magnitude
                     .checked_mul(base as u64)
                     .and_then(|value| value.checked_add(u64::from(digit)))
@@ -1127,17 +1320,28 @@ fn extract_integer(ios: *mut u8, signed: bool, bits: u32) -> Option<u64> {
             }
             _ => break,
         }
+        if grouping_active {
+            // Advance the grouping cycle when the current group is full.
+            let sizes = &data.grouping;
+            if !sizes.is_empty() {
+                let index = ((digits_seen as usize).saturating_sub(1)) % sizes.len();
+                let size = sizes[index] as u32;
+                if size != 0 && group_count >= size {
+                    group_size = Some(size);
+                }
+            }
+        }
+    }
+    if digits_seen == 0 && zero_prefix {
+        return Some(0);
     }
     if digits_seen == 0 {
         return None;
     }
     if overflow {
+        crate::crt_runtime::set_errno(34); // ERANGE
         msvcpp_ios::ios_setstate(ios, FAILBIT);
-        return Some(if signed && negative {
-            i64::MIN as u64
-        } else {
-            u64::MAX
-        });
+        return Some(if negative { i64::MIN as u64 } else { u64::MAX });
     }
     // Narrow types wrap to their width, exactly like `num_get` does.
     let mask = if bits >= 64 {
@@ -1188,8 +1392,11 @@ fn extract_into(this: *mut u8, destination: *mut u8, signed: bool, bits: u32) ->
     this
 }
 
-/// Extracts a floating-point field: `[+-]?digits[.digits][eE[+-]digits]`.
+/// Extracts a floating-point field using the stream's locale (decimal point,
+/// thousands separator) and accepts `inf`/`nan` spellings.
 fn extract_float_value(ios: *mut u8) -> Option<f64> {
+    let data = locale_data(ios);
+    crate::crt_runtime::set_errno(0);
     let mut text = String::new();
     if let Some(sign) = peek(ios) {
         if sign == b'-' || sign == b'+' {
@@ -1197,17 +1404,52 @@ fn extract_float_value(ios: *mut u8) -> Option<f64> {
             let _ = take(ios);
         }
     }
+    // inf / infinity / nan (case-insensitive).
+    if let Some(first) = peek(ios) {
+        if first.eq_ignore_ascii_case(&b'i') || first.eq_ignore_ascii_case(&b'n') {
+            let word: &[u8] = if first.eq_ignore_ascii_case(&b'i') {
+                b"infinity"
+            } else {
+                b"nan"
+            };
+            let mut consumed = Vec::new();
+            let mut index = 0usize;
+            while index < word.len() {
+                match peek(ios) {
+                    Some(byte) if byte.eq_ignore_ascii_case(&word[index]) => {
+                        let _ = take(ios);
+                        consumed.push(byte);
+                        index += 1;
+                    }
+                    _ => break,
+                }
+            }
+            if consumed.len() >= 3 {
+                let prefix = if word[0] == b'i' { "inf" } else { "nan" };
+                text.push_str(prefix);
+                return text.parse::<f64>().ok();
+            }
+            return None;
+        }
+    }
     let mut digits_seen = 0;
+    let grouping_active = data.thousands_sep != 0
+        && !data.grouping.is_empty()
+        && data.grouping[0] != 0
+        && data.grouping[0] != 0x7F
+        && data.grouping[0] != 0xFF;
     while let Some(byte) = peek(ios) {
         if byte.is_ascii_digit() {
             text.push(byte as char);
             let _ = take(ios);
             digits_seen += 1;
+        } else if grouping_active && digits_seen > 0 && byte == data.thousands_sep {
+            let _ = take(ios);
         } else {
             break;
         }
     }
-    if peek(ios) == Some(b'.') {
+    if peek(ios) == Some(data.decimal_point) && (digits_seen > 0 || peek(ios) == Some(b'0')) {
         text.push('.');
         let _ = take(ios);
         while let Some(byte) = peek(ios) {
@@ -1246,7 +1488,15 @@ fn extract_float_value(ios: *mut u8) -> Option<f64> {
             return None;
         }
     }
-    text.parse::<f64>().ok()
+    match text.parse::<f64>() {
+        Ok(value) => {
+            if value.is_infinite() {
+                crate::crt_runtime::set_errno(34); // ERANGE
+            }
+            Some(value)
+        }
+        Err(_) => None,
+    }
 }
 
 /// `operator>>(float&)`.
@@ -1291,27 +1541,42 @@ pub extern "win64" fn extract_bool(this: *mut u8, destination: *mut u8) -> *mut 
             }
         };
     }
-    // `boolalpha`: match "true" / "false" in the classic locale. The two
-    // names differ in their first byte, so one byte of lookahead decides.
-    let word: &[u8] = match peek(ios) {
-        Some(b't') => b"true",
-        Some(b'f') => b"false",
-        _ => {
+    // `boolalpha`: match the locale's `truename` / `falsename`.
+    let data = locale_data(ios);
+    // Try both names; the classic names differ in the first byte.
+    let candidates: [(Vec<u8>, u8); 2] = [(data.truename.clone(), 1), (data.falsename.clone(), 0)];
+    for (name, result) in &candidates {
+        let mut matched = true;
+        // Peek each expected byte; consume only on a full match, otherwise
+        // stop on the first mismatch (MSVC leaves the mismatching byte).
+        let mut index = 0usize;
+        let mut temp: Vec<u8> = Vec::with_capacity(name.len());
+        while index < name.len() {
+            match peek(ios) {
+                Some(byte) if byte == name[index] => {
+                    let _ = take(ios);
+                    temp.push(byte);
+                    index += 1;
+                }
+                _ => {
+                    matched = false;
+                    break;
+                }
+            }
+        }
+        if matched {
+            // SAFETY: the caller passes a `bool&`.
+            unsafe { std::ptr::write_unaligned(destination, *result) };
+            return this;
+        }
+        // Rewind consumed bytes by pushing them back via the buffer? The MSVC
+        // sentry does not rewind; a partial match fails the stream.
+        if !temp.is_empty() {
             msvcpp_ios::ios_setstate(ios, FAILBIT);
             return this;
         }
-    };
-    for &expected in word {
-        match take(ios) {
-            Some(byte) if byte == expected => {}
-            _ => {
-                msvcpp_ios::ios_setstate(ios, FAILBIT);
-                return this;
-            }
-        }
     }
-    // SAFETY: the caller passes a `bool&`.
-    unsafe { std::ptr::write_unaligned(destination, u8::from(word == b"true")) };
+    msvcpp_ios::ios_setstate(ios, FAILBIT);
     this
 }
 
@@ -1438,10 +1703,14 @@ fn flush_stdout_region(base: *const i8, next: *const i8) -> bool {
     }
     // SAFETY: `[base, next)` is the put area of the stdout buffer.
     let bytes = unsafe { std::slice::from_raw_parts(base.cast::<u8>(), count) };
-    // `std::cout` writes to descriptor 1 through the process standard output.
-    let mut stdout = std::io::stdout();
-    use std::io::Write;
-    stdout.write_all(bytes).is_ok() && stdout.flush().is_ok()
+    let stream = crate::crt_stdio::acrt_iob_func(1);
+    if stream.is_null() {
+        return false;
+    }
+    // Write through the C `stdout` FILE* so `std::cout` shares the C buffer,
+    // then flush it (equivalent to MSVC's `basic_filebuf` over `stdout`).
+    let written = crate::crt_stdio::fwrite_crt(bytes.as_ptr(), 1, bytes.len(), stream);
+    written == bytes.len() && crate::crt_stdio::fflush_crt(stream) == 0
 }
 
 unsafe extern "win64" fn stdout_buf_dtor(_this: *mut u8) {}
@@ -1495,8 +1764,6 @@ unsafe extern "win64" fn stdout_buf_xsgetn(
 }
 
 unsafe extern "win64" fn stdout_buf_xsputn(this: *mut u8, source: *const i8, count: i64) -> i64 {
-    use std::io::Write;
-
     if count <= 0 || source.is_null() {
         return 0;
     }
@@ -1510,11 +1777,12 @@ unsafe extern "win64" fn stdout_buf_xsputn(this: *mut u8, source: *const i8, cou
         }
         msvcpp_streambuf::p_bump(this, -(pending as i32));
         let bytes = std::slice::from_raw_parts(source.cast::<u8>(), count as usize);
-        let mut stdout = std::io::stdout();
-        match stdout.write_all(bytes) {
-            Ok(()) => count,
-            Err(_) => 0,
+        let stream = crate::crt_stdio::acrt_iob_func(1);
+        if stream.is_null() {
+            return 0;
         }
+        let written = crate::crt_stdio::fwrite_crt(bytes.as_ptr(), 1, bytes.len(), stream);
+        written as i64
     }
 }
 
@@ -1552,6 +1820,10 @@ unsafe extern "win64" fn stdout_buf_sync(this: *mut u8) -> i32 {
             return -1;
         }
         msvcpp_streambuf::p_bump(this, -(pending as i32));
+    }
+    let stream = crate::crt_stdio::acrt_iob_func(1);
+    if stream.is_null() || crate::crt_stdio::fflush_crt(stream) != 0 {
+        return -1;
     }
     0
 }
@@ -2186,5 +2458,20 @@ mod tests {
         // The buffer reports no input availability and rejects a seek: it is
         // the write-only stdout buffer, not the test sink.
         assert_eq!(in_avail(msvcpp_ios::ios_buffer(base)), 0);
+    }
+    #[test]
+    fn grouping_and_rounding_match_msvc_formatting() {
+        assert_eq!(group_digits("1234567", &[3], b','), "1,234,567");
+        assert_eq!(group_digits("1234567", &[3, 2], b'.'), "12.34.567");
+        assert_eq!(group_digits("123", &[], b','), "123");
+        let german = crate::msvcpp_locale::locale_data_for_name("de-DE");
+        assert_eq!(localize_number("1234.5", &german), "1.234,5");
+        // Ties round away from zero like the MSVC CRT printf.
+        assert_eq!(format_fixed_msvc(2.5, 0), "3");
+        assert_eq!(format_fixed_msvc(0.125, 2), "0.13");
+        assert_eq!(format_fixed_msvc(1.25, 1), "1.3");
+        assert_eq!(format_fixed_msvc(-0.375, 2), "-0.38");
+        assert_eq!(format_scientific_msvc(9.99, 1, false), "1.0e+01");
+        assert_eq!(format_scientific_msvc(0.0000123, 2, true), "1.23E-05");
     }
 }

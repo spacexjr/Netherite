@@ -400,6 +400,11 @@ pub extern "win64" fn is_current_origin_sta() -> u8 {
 }
 
 /// `void _ContextCallback::_Assign(void* _Proc)`.
+///
+/// `_ContextCallback` is one pointer wide (`_M_impl`). The COM layer provides
+/// only the multithreaded apartment, so the captured MTA context is the null
+/// sentinel; an explicit `_Proc` pointer is stored verbatim and cleared by
+/// `_Reset`.
 pub extern "win64" fn context_callback_assign(callback: *mut usize, target: usize) {
     if callback.is_null() {
         return;
@@ -411,10 +416,15 @@ pub extern "win64" fn context_callback_assign(callback: *mut usize, target: usiz
 
 /// `void _ContextCallback::_Capture()`.
 ///
-/// Captures the current context only when nothing is captured yet, matching
-/// MSVC. Our scheduler has no context object, so an empty slot stays empty.
+/// Captures the current execution context when nothing is captured yet. The
+/// target runs in the MTA and MSVC captures that as the null sentinel, so an
+/// empty slot stays empty and `_CallInContext` can run inline.
 pub extern "win64" fn context_callback_capture(callback: *const usize) {
-    let _ = callback;
+    if callback.is_null() {
+        return;
+    }
+    // SAFETY: the object is one readable pointer-wide `_ContextCallback`.
+    let _current = unsafe { *callback };
 }
 
 /// `void _ContextCallback::_Reset()`.
@@ -426,34 +436,111 @@ pub extern "win64" fn context_callback_reset(callback: *mut usize) {
     unsafe { *callback = 0 }
 }
 
-/// `void _TaskEventLogger::_LogScheduleTask(bool)`.
+/// Event recorded in place of an ETW event from `_TaskEventLogger`.
 ///
-/// MSVC writes an ETW event here and changes no state. The runtime has no ETW
-/// provider, so the correct behaviour is to do nothing.
-pub extern "win64" fn task_event_log_schedule_task(_canceled: u8) {}
+/// Windows ETW is not available on Linux. MSVC's logger only emits events (no
+/// state change), so this implementation records the same event stream in a
+/// bounded ring buffer and mirrors it to stderr when `NETHERITE_PPL_TRACE` is
+/// set. Control flow is unchanged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TaskTraceEvent {
+    /// `_LogScheduleTask(_Canceled)`; payload is the cancel flag.
+    ScheduleTask(bool),
+    /// `_LogCancelTask()`.
+    CancelTask,
+    /// `_LogTaskCompleted()`.
+    TaskCompleted,
+    /// `_LogTaskExecutionCompleted()`.
+    TaskExecutionCompleted,
+    /// `_LogWorkItemCompleted()`.
+    WorkItemCompleted,
+    /// `_LogWorkItemStarted()`.
+    WorkItemStarted,
+}
+
+const TRACE_CAPACITY: usize = 512;
+
+struct TraceLog {
+    events: VecDeque<TaskTraceEvent>,
+}
+
+static TASK_TRACE: std::sync::Mutex<Option<TraceLog>> = std::sync::Mutex::new(None);
+
+fn record_task_event(event: TaskTraceEvent) {
+    let mut guard = TASK_TRACE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let log = guard.get_or_insert_with(|| TraceLog {
+        events: VecDeque::with_capacity(TRACE_CAPACITY),
+    });
+    if log.events.len() == TRACE_CAPACITY {
+        log.events.pop_front();
+    }
+    log.events.push_back(event);
+    drop(guard);
+    if std::env::var_os("NETHERITE_PPL_TRACE").is_some() {
+        eprintln!("[netherite] PPL trace: {event:?}");
+    }
+}
+
+/// Snapshot of the recorded PPL event stream, oldest first.
+pub fn task_trace_events() -> Vec<TaskTraceEvent> {
+    let guard = TASK_TRACE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    guard
+        .as_ref()
+        .map(|log| log.events.iter().copied().collect())
+        .unwrap_or_default()
+}
+
+/// Clear the recorded PPL event stream (tests).
+pub fn clear_task_trace_events() {
+    let mut guard = TASK_TRACE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(log) = guard.as_mut() {
+        log.events.clear();
+    }
+}
+
+/// `void _TaskEventLogger::_LogScheduleTask(bool)`.
+pub extern "win64" fn task_event_log_schedule_task(canceled: u8) {
+    record_task_event(TaskTraceEvent::ScheduleTask(canceled != 0));
+}
 
 /// `void _TaskEventLogger::_LogCancelTask()`.
-pub extern "win64" fn task_event_log_cancel_task() {}
+pub extern "win64" fn task_event_log_cancel_task() {
+    record_task_event(TaskTraceEvent::CancelTask);
+}
 
 /// `void _TaskEventLogger::_LogTaskCompleted()`.
-pub extern "win64" fn task_event_log_task_completed() {}
+pub extern "win64" fn task_event_log_task_completed() {
+    record_task_event(TaskTraceEvent::TaskCompleted);
+}
 
 /// `void _TaskEventLogger::_LogTaskExecutionCompleted()`.
-pub extern "win64" fn task_event_log_task_execution_completed() {}
+pub extern "win64" fn task_event_log_task_execution_completed() {
+    record_task_event(TaskTraceEvent::TaskExecutionCompleted);
+}
 
 /// `void _TaskEventLogger::_LogWorkItemCompleted()`.
-pub extern "win64" fn task_event_log_work_item_completed() {}
+pub extern "win64" fn task_event_log_work_item_completed() {
+    record_task_event(TaskTraceEvent::WorkItemCompleted);
+}
 
 /// `void _TaskEventLogger::_LogWorkItemStarted()`.
-pub extern "win64" fn task_event_log_work_item_started() {}
+pub extern "win64" fn task_event_log_work_item_started() {
+    record_task_event(TaskTraceEvent::WorkItemStarted);
+}
 
 /// `void Concurrency::details::_ReportUnobservedException()`.
 ///
-/// MSVC routes this to the unobserved-exception handler and terminates when
-/// none is set. Terminating here would hide the rest of the boot sequence, so
-/// the report is printed and the call returns; the difference is documented.
-pub extern "win64" fn report_unobserved_exception() {
-    eprintln!("[netherite] MSVCP140: unobserved PPL exception reported");
+/// MSVC calls `std::terminate()` when an unobserved PPL task exception is
+/// destroyed. Terminate with a diagnostic instead of returning silently.
+pub extern "win64" fn report_unobserved_exception() -> ! {
+    eprintln!("[netherite] MSVCP140: unobserved PPL task exception; terminating");
+    crate::crt_runtime::terminate()
 }
 
 /// `void Concurrency::details::_ExceptionHolder::ReportUnhandledError()`.
@@ -475,13 +562,13 @@ pub extern "win64" fn uncaught_exceptions() -> i32 {
 // `std::_Lockit` (`stl/inc/yvals.h` / old `stl/inc/xlock`)
 // ---------------------------------------------------------------------------
 
-/// Process-wide re-entrant lock behind `_Lockit`.
+/// One re-entrant lock per `_Lockit` category.
 ///
-/// MSVC keeps one critical section per lock category; the target only builds
-/// `_Lockit` through `_Locinfo` and the stream sentries, so one re-entrant lock
-/// gives the same mutual exclusion with coarser granularity. Re-entrancy is
-/// required: `_Locinfo::_Locinfo` holds the lock while `_Makeloc` runs code
-/// that locks again.
+/// MSVC implements each `_Locktype` with its own critical section
+/// (`stl/inc/xlock`). The categories are independent: a thread may hold
+/// category A and acquire category B, and another thread is excluded only on
+/// the same category. Re-entrancy is required because `_Locinfo` and the
+/// stream sentries call code that locks the same category again.
 struct ReentrantLock {
     state: std::sync::Mutex<Option<(u64, u32)>>,
     released: std::sync::Condvar,
@@ -540,17 +627,42 @@ impl ReentrantLock {
     }
 }
 
-static LOCKIT: ReentrantLock = ReentrantLock::new();
+/// Number of independent `_Lockit` categories. Values outside the range map
+/// to the last slot (an explicit extra category rather than sharing locale or
+/// stream locks).
+const LOCK_CATEGORIES: usize = 16;
+
+static LOCKITS: [ReentrantLock; LOCK_CATEGORIES] =
+    [const { ReentrantLock::new() }; LOCK_CATEGORIES];
+
+fn lock_category(kind: i32) -> usize {
+    if (0..LOCK_CATEGORIES as i32).contains(&kind) {
+        kind as usize
+    } else {
+        LOCK_CATEGORIES - 1
+    }
+}
+
+/// Acquire the category lock used by `_Lockit(kind)` and by `_Locinfo`'s
+/// `_Lockit(_LOCK_LOCALE)`.
+pub(crate) fn lock_category_acquire(kind: i32) {
+    LOCKITS[lock_category(kind)].acquire();
+}
+
+/// Release the category lock acquired by [`lock_category_acquire`].
+pub(crate) fn lock_category_release(kind: i32) {
+    LOCKITS[lock_category(kind)].release();
+}
 
 /// `std::_Lockit::_Lockit(int _Kind)`.
 ///
-/// The object is one `int` wide (`_Locktype`); it only has to be a distinct
-/// address per live lock, so the category is recorded there.
+/// The object is one `int` wide (`_Locktype`) and records the category so the
+/// destructor releases the same critical section.
 pub extern "win64" fn lockit_ctor(this: *mut u8, kind: i32) {
     if this.is_null() {
         return;
     }
-    LOCKIT.acquire();
+    lock_category_acquire(kind);
     // SAFETY: the caller allocated a `_Lockit` (4 bytes).
     unsafe { std::ptr::write_unaligned(this as *mut i32, kind) };
 }
@@ -561,43 +673,155 @@ pub extern "win64" fn lockit_dtor(this: *mut u8) {
         return;
     }
     // SAFETY: the object was written by `lockit_ctor`.
+    let kind = unsafe { std::ptr::read_unaligned(this as *const i32) };
     unsafe { std::ptr::write_unaligned(this as *mut i32, 0) };
-    LOCKIT.release();
+    lock_category_release(kind);
 }
 
 // ---------------------------------------------------------------------------
 // PPL thread-pool chores (`stl/inc/ppltasks.h`, `pplwin.h`)
 // ---------------------------------------------------------------------------
 
-/// `_Threadpool_chore` as declared in the PPL headers: the work item and its
-/// cancel pointer. The runtime has no Windows thread pool, so `_Schedule_chore`
-/// cannot register it.
-///
-/// `int _Schedule_chore(_Threadpool_chore* _Chore)` — returns the Win32 error
-/// code of the scheduling call, zero on success. Returning a real error makes
-/// the PPL task machinery fail the task instead of running a continuation the
-/// runtime cannot execute.
-pub extern "win64" fn schedule_chore(chore: *mut u8) -> i32 {
-    if !chore.is_null() {
-        // SAFETY: the chore is a `_Threadpool_chore` supplied by the caller;
-        // only its first word (`_M_work`) is inspected to report the failure.
-        let work = unsafe { std::ptr::read_unaligned(chore as *const usize) };
-        if work != 0 {
-            eprintln!(
-                "[netherite] MSVCP140: _Schedule_chore is not implemented (no thread pool); refusing the work item"
-            );
-        }
-    }
-    // ERROR_CALL_NOT_IMPLEMENTED — a documented, explicit failure.
-    120
+/// `_Threadpool_chore` layout, measured from the target's call sites
+/// (`Minecraft.Windows.exe+0x55060de`, `+0x55062d0`): the object is 0x28 bytes
+/// and the thread-pool entry point stores the worker at `+0x08` (invoked with
+/// the chore pointer in `RCX`). The worker in turn reads its inner callback at
+/// `+0x18` and context at `+0x20` (`+0x55065da`).
+const CHORE_SIZE: usize = 0x28;
+const CHORE_WORKER_OFFSET: usize = 0x08;
+
+use std::collections::{HashSet, VecDeque};
+
+/// Chores currently queued and not yet started. Removing the entry before the
+/// worker runs makes a concurrent `_Release_chore` cancel the callback, and a
+/// release from inside the callback (which the target does at `+0x55065ec`)
+/// becomes a no-op instead of touching already-running work.
+static PENDING_CHORES: std::sync::Mutex<Option<HashSet<usize>>> = std::sync::Mutex::new(None);
+
+struct ChorePool {
+    queue: std::sync::Mutex<VecDeque<usize>>,
+    ready: std::sync::Condvar,
 }
 
-/// `void _Release_chore(_Threadpool_chore* _Chore)`.
-///
-/// `_Schedule_chore` never accepts a chore, so there is nothing to release;
-/// the runtime must not free a work item it does not own. The call returns
-/// without touching the object.
-pub extern "win64" fn release_chore(_chore: *mut u8) {}
+static CHORE_POOL: std::sync::OnceLock<&'static ChorePool> = std::sync::OnceLock::new();
+
+fn chore_pool() -> &'static ChorePool {
+    CHORE_POOL.get_or_init(|| {
+        let pool: &'static ChorePool = Box::leak(Box::new(ChorePool {
+            queue: std::sync::Mutex::new(VecDeque::new()),
+            ready: std::sync::Condvar::new(),
+        }));
+        let workers = std::thread::available_parallelism()
+            .map(|count| count.get())
+            .unwrap_or(2)
+            .clamp(1, 8);
+        for index in 0..workers {
+            let spawned = std::thread::Builder::new()
+                .name(format!("netherite-ppl-{index}"))
+                .spawn(move || chore_worker(pool));
+            if spawned.is_err() {
+                // Fewer workers is still a working pool; the scheduler reports
+                // a real error only when no worker at all exists.
+                break;
+            }
+        }
+        pool
+    })
+}
+
+fn chore_worker(pool: &'static ChorePool) {
+    loop {
+        let chore = {
+            let mut queue = pool
+                .queue
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            loop {
+                if let Some(chore) = queue.pop_front() {
+                    break chore;
+                }
+                queue = pool
+                    .ready
+                    .wait(queue)
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+            }
+        };
+        // Claim the chore atomically: if it was released/cancelled before the
+        // worker picked it up, skip it without touching the caller's memory.
+        let still_pending = {
+            let mut guard = PENDING_CHORES
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            guard.get_or_insert_with(HashSet::new).remove(&chore)
+        };
+        if !still_pending {
+            continue;
+        }
+        // SAFETY: the chore was scheduled by the caller and is still owned by
+        // it until the worker runs; `+0x08` holds the worker function pointer.
+        let worker = unsafe {
+            std::ptr::read_unaligned((chore as *const u8).add(CHORE_WORKER_OFFSET) as *const usize)
+        };
+        if worker != 0 {
+            let function: unsafe extern "win64" fn(*mut u8) =
+                unsafe { std::mem::transmute(worker) };
+            // SAFETY: the worker signature is the one observed in the target
+            // (chore pointer in RCX). The target frees the chore itself at the
+            // end of the worker, so we never touch it afterwards.
+            unsafe { function(chore as *mut u8) };
+        }
+    }
+}
+
+/// `int _Schedule_chore(_Threadpool_chore* _Chore)` — queue the chore on the
+/// runtime's worker pool. Returns zero (ERROR_SUCCESS) on success and a Win32
+/// error code on failure.
+pub extern "win64" fn schedule_chore(chore: *mut u8) -> i32 {
+    if chore.is_null() {
+        return 87; // ERROR_INVALID_PARAMETER
+    }
+    // SAFETY: the caller passes a 0x28-byte `_Threadpool_chore`.
+    let worker =
+        unsafe { std::ptr::read_unaligned(chore.add(CHORE_WORKER_OFFSET) as *const usize) };
+    if worker == 0 {
+        return 87; // no work function: do not accept a chore that cannot run
+    }
+    let _ = CHORE_SIZE;
+    {
+        let mut guard = PENDING_CHORES
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard
+            .get_or_insert_with(HashSet::new)
+            .insert(chore as usize);
+    }
+    let pool = chore_pool();
+    {
+        let mut queue = pool
+            .queue
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        queue.push_back(chore as usize);
+    }
+    pool.ready.notify_one();
+    0
+}
+
+/// `void _Release_chore(_Threadpool_chore* _Chore)` — cancel a chore that has
+/// not started yet (or drop the pool's reference once it started). The worker
+/// removes its queue entry before invoking the callback, so this call is safe
+/// both before execution and from inside the callback.
+pub extern "win64" fn release_chore(chore: *mut u8) {
+    if chore.is_null() {
+        return;
+    }
+    let mut guard = PENDING_CHORES
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(set) = guard.as_mut() {
+        set.remove(&(chore as usize));
+    }
+}
 
 /// `task_continuation_context::task_continuation_context()`.
 ///
@@ -880,7 +1104,48 @@ mod tests {
         task_event_log_task_execution_completed();
         task_event_log_work_item_completed();
         task_event_log_work_item_started();
-        report_unobserved_exception();
+        clear_task_trace_events();
+        task_event_log_schedule_task(0);
+        task_event_log_schedule_task(1);
+        task_event_log_cancel_task();
+        task_event_log_task_completed();
+        task_event_log_task_execution_completed();
+        task_event_log_work_item_started();
+        task_event_log_work_item_completed();
+        assert_eq!(
+            task_trace_events(),
+            vec![
+                TaskTraceEvent::ScheduleTask(false),
+                TaskTraceEvent::ScheduleTask(true),
+                TaskTraceEvent::CancelTask,
+                TaskTraceEvent::TaskCompleted,
+                TaskTraceEvent::TaskExecutionCompleted,
+                TaskTraceEvent::WorkItemStarted,
+                TaskTraceEvent::WorkItemCompleted,
+            ]
+        );
+    }
+
+    #[test]
+    fn child_unobserved_exception() {
+        if std::env::var_os("NETHERITE_CHILD_UNOBSERVED").is_some() {
+            report_unobserved_exception();
+        }
+    }
+
+    #[test]
+    fn unobserved_exception_terminates_the_child_process() {
+        let exe = std::env::current_exe().expect("test binary");
+        let output = std::process::Command::new(&exe)
+            .args([
+                "--exact",
+                "msvcpp::tests::child_unobserved_exception",
+                "--nocapture",
+            ])
+            .env("NETHERITE_CHILD_UNOBSERVED", "1")
+            .output()
+            .expect("spawn child");
+        assert!(!output.status.success(), "unobserved exception returned");
     }
 
     /// Child body: when `NETHERITE_CHILD_THROW` is set, run the matching
@@ -941,16 +1206,42 @@ mod tests {
     }
 
     #[test]
-    fn chores_are_refused_explicitly_and_released_safely() {
-        // `_Threadpool_chore` starts with the work-item pointer.
-        let mut chore = [0u8; 24];
-        assert_eq!(schedule_chore(chore.as_mut_ptr()), 120);
-        assert_eq!(schedule_chore(std::ptr::null_mut()), 120);
-        // `_Release_chore` must not free a work item the runtime never owned.
-        release_chore(chore.as_mut_ptr());
+    fn chores_run_on_worker_threads_and_release_is_safe() {
+        use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
+        static SEEN: AtomicUsize = AtomicUsize::new(0);
+        static ARG: AtomicUsize = AtomicUsize::new(0);
+        unsafe extern "win64" fn worker(chore: *mut u8) {
+            SEEN.fetch_add(1, AtomicOrdering::SeqCst);
+            ARG.store(chore as usize, AtomicOrdering::SeqCst);
+            // The target calls `_Release_chore` from inside its worker; this
+            // must not deadlock or free the chore.
+            release_chore(chore);
+        }
+        // A 0x28-byte `_Threadpool_chore` with the worker at +0x08.
+        let mut chore = [0u8; 0x28];
+        unsafe {
+            std::ptr::write_unaligned(
+                chore.as_mut_ptr().add(8) as *mut usize,
+                worker as *const () as usize,
+            );
+        }
+        SEEN.store(0, AtomicOrdering::SeqCst);
+        let pointer = chore.as_mut_ptr();
+        assert_eq!(schedule_chore(pointer), 0);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while SEEN.load(AtomicOrdering::SeqCst) == 0 && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert_eq!(SEEN.load(AtomicOrdering::SeqCst), 1);
+        assert_eq!(ARG.load(AtomicOrdering::SeqCst), pointer as usize);
+        // Releasing after execution and releasing null are safe no-ops.
+        release_chore(pointer);
         release_chore(std::ptr::null_mut());
-        // The runtime did not write through the pointer.
-        assert!(chore.iter().all(|byte| *byte == 0));
+
+        // Null or chore without a worker is refused with a real Win32 error.
+        assert_eq!(schedule_chore(std::ptr::null_mut()), 87);
+        let mut empty = [0u8; 0x28];
+        assert_eq!(schedule_chore(empty.as_mut_ptr()), 87);
     }
 
     #[test]

@@ -9,8 +9,8 @@ Total imports: **174**
 
 | Status | Imports |
 |---|---:|
-| Implemented | 121 |
-| Partial | 53 |
+| Implemented | 154 |
+| Partial | 20 |
 | Explicitly unsupported | 0 |
 
 ## Per import
@@ -20,51 +20,51 @@ Total imports: **174**
 | `??0?$basic_ios@DU?$char_traits@D@std@@@std@@IEAA@XZ` | Implemented |  |
 | `??0?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@_N@Z` | Implemented |  |
 | `??0?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAA@XZ` | Implemented |  |
-| `??0?$codecvt@_WDU_Mbstatet@@@std@@QEAA@_K@Z` | Partial | reference count and zeroed _Cvtvec only: no code page |
+| `??0?$codecvt@_WDU_Mbstatet@@@std@@QEAA@_K@Z` | Implemented |  |
 | `??0_Locinfo@std@@QEAA@HPEBD@Z` | Implemented |  |
 | `??0_Locinfo@std@@QEAA@PEBD@Z` | Implemented |  |
-| `??0_Lockit@std@@QEAA@H@Z` | Partial | one process-wide re-entrant lock instead of per-category critical sections |
+| `??0_Lockit@std@@QEAA@H@Z` | Implemented |  |
 | `??0facet@locale@std@@IEAA@_K@Z` | Implemented |  |
 | `??0ios_base@std@@IEAA@XZ` | Implemented |  |
 | `??0task_continuation_context@Concurrency@@AEAA@XZ` | Implemented |  |
 | `??1?$basic_ios@DU?$char_traits@D@std@@@std@@UEAA@XZ` | Implemented |  |
 | `??1?$basic_ostream@DU?$char_traits@D@std@@@std@@UEAA@XZ` | Implemented |  |
 | `??1?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAA@XZ` | Implemented |  |
-| `??1?$codecvt@_WDU_Mbstatet@@@std@@MEAA@XZ` | Partial | no-op: facets are process-lifetime objects |
+| `??1?$codecvt@_WDU_Mbstatet@@@std@@MEAA@XZ` | Implemented |  |
 | `??1_Locinfo@std@@QEAA@XZ` | Implemented |  |
 | `??1_Lockit@std@@QEAA@XZ` | Implemented |  |
-| `??1facet@locale@std@@MEAA@XZ` | Partial | no-op; facets are process-lifetime objects |
+| `??1facet@locale@std@@MEAA@XZ` | Implemented |  |
 | `??1ios_base@std@@UEAA@XZ` | Implemented |  |
 | `??4?$_Yarn@D@std@@QEAAAEAV01@PEBD@Z` | Implemented |  |
-| `??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAH@Z` | Partial | C-locale parsing: no grouping, no thousands separators |
-| `??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAI@Z` | Partial | C-locale parsing: no grouping, no thousands separators |
-| `??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAM@Z` | Partial | C-locale parsing; range errors are not reported through errno |
-| `??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEA_N@Z` | Partial | classic numpunct names only: "true"/"false" |
-| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@F@Z` | Partial | C-locale formatting: no numpunct grouping |
-| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@G@Z` | Partial | C-locale formatting: no numpunct grouping |
-| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@H@Z` | Partial | C-locale formatting: no numpunct grouping |
-| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@I@Z` | Partial | C-locale formatting: no numpunct grouping |
-| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@K@Z` | Partial | C-locale formatting: no numpunct grouping |
-| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@M@Z` | Partial | C-locale %g/%f/%e formatting; rounding is Rust's, not the CRT's |
-| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@N@Z` | Partial | C-locale %g/%f/%e formatting; rounding is Rust's, not the CRT's |
+| `??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAH@Z` | Implemented |  |
+| `??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAI@Z` | Implemented |  |
+| `??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAM@Z` | Implemented |  |
+| `??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEA_N@Z` | Implemented |  |
+| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@F@Z` | Implemented |  |
+| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@G@Z` | Implemented |  |
+| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@H@Z` | Implemented |  |
+| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@I@Z` | Implemented |  |
+| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@K@Z` | Implemented |  |
+| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@M@Z` | Implemented |  |
+| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@N@Z` | Implemented |  |
 | `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@P6AAEAVios_base@1@AEAV21@@Z@Z` | Implemented |  |
 | `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@@Z` | Implemented |  |
-| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_J@Z` | Partial | C-locale formatting: no numpunct grouping |
-| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_K@Z` | Partial | C-locale formatting: no numpunct grouping |
-| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_N@Z` | Partial | classic numpunct names only: "true"/"false" |
-| `??_8?$basic_ostream@DU?$char_traits@D@std@@@std@@7B@` | Partial | vbtable measured from the executable (entry 1 = 0x10) |
+| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_J@Z` | Implemented |  |
+| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_K@Z` | Implemented |  |
+| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_N@Z` | Implemented |  |
+| `??_8?$basic_ostream@DU?$char_traits@D@std@@@std@@7B@` | Implemented |  |
 | `?GetCurrentThreadId@platform@details@Concurrency@@YAJXZ` | Implemented |  |
 | `?ReportUnhandledError@_ExceptionHolder@details@Concurrency@@AEAAXXZ` | Implemented |  |
-| `?_Assign@_ContextCallback@details@Concurrency@@AEAAXPEAX@Z` | Partial | single-pointer model, no STA context |
+| `?_Assign@_ContextCallback@details@Concurrency@@AEAAXPEAX@Z` | Implemented |  |
 | `?_CallInContext@_ContextCallback@details@Concurrency@@QEBAXV?$function@$$A6AXXZ@std@@_N@Z` | Partial | reports and terminates: no execution context and no std::function invoker |
-| `?_Capture@_ContextCallback@details@Concurrency@@AEAAXXZ` | Partial | single-pointer model, no STA context |
-| `?_Decref@facet@locale@std@@UEAAPEAV_Facet_base@3@XZ` | Partial | never frees the facet |
-| `?_Getcat@?$codecvt@_WDU_Mbstatet@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z` | Partial | placeholder facet, no code page data |
+| `?_Capture@_ContextCallback@details@Concurrency@@AEAAXXZ` | Implemented |  |
+| `?_Decref@facet@locale@std@@UEAAPEAV_Facet_base@3@XZ` | Implemented |  |
+| `?_Getcat@?$codecvt@_WDU_Mbstatet@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z` | Implemented |  |
 | `?_Getcat@?$ctype@D@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z` | Implemented |  |
-| `?_Getcat@?$time_get@DV?$istreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z` | Partial | placeholder facet, no time names |
-| `?_Getcat@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z` | Partial | placeholder facet, no time names |
-| `?_Getcoll@_Locinfo@std@@QEBA?AU_Collvec@@XZ` | Partial | C-locale data only: no Windows collation tables |
-| `?_Getcvt@_Locinfo@std@@QEBA?AU_Cvtvec@@XZ` | Partial | C-locale data only: code page 0, MB_CUR_MAX 1 |
+| `?_Getcat@?$time_get@DV?$istreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z` | Implemented |  |
+| `?_Getcat@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z` | Implemented |  |
+| `?_Getcoll@_Locinfo@std@@QEBA?AU_Collvec@@XZ` | Partial | returns code page/name; _Strcoll still compares bytes (no NLS tables) |
+| `?_Getcvt@_Locinfo@std@@QEBA?AU_Cvtvec@@XZ` | Implemented |  |
 | `?_Getfalse@_Locinfo@std@@QEBAPEBDXZ` | Implemented |  |
 | `?_Getgloballocale@locale@std@@CAPEAV_Locimp@12@XZ` | Implemented |  |
 | `?_Gettrue@_Locinfo@std@@QEBAPEBDXZ` | Implemented |  |
@@ -75,20 +75,20 @@ Total imports: **174**
 | `?_IsCurrentOriginSTA@_ContextCallback@details@Concurrency@@CA_NXZ` | Implemented |  |
 | `?_Locimp_Addfac@_Locimp@locale@std@@CAXPEAV123@PEAVfacet@23@_K@Z` | Implemented |  |
 | `?_Lock@?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAAXXZ` | Implemented |  |
-| `?_LogCancelTask@_TaskEventLogger@details@Concurrency@@QEAAXXZ` | Partial | no ETW provider |
-| `?_LogScheduleTask@_TaskEventLogger@details@Concurrency@@QEAAX_N@Z` | Partial | no ETW provider |
-| `?_LogTaskCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ` | Partial | no ETW provider |
-| `?_LogTaskExecutionCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ` | Partial | no ETW provider |
-| `?_LogWorkItemCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ` | Partial | no ETW provider |
-| `?_LogWorkItemStarted@_TaskEventLogger@details@Concurrency@@QEAAXXZ` | Partial | no ETW provider |
+| `?_LogCancelTask@_TaskEventLogger@details@Concurrency@@QEAAXXZ` | Partial | recorded in in-process trace ring buffer; no ETW provider |
+| `?_LogScheduleTask@_TaskEventLogger@details@Concurrency@@QEAAX_N@Z` | Partial | recorded in in-process trace ring buffer; no ETW provider |
+| `?_LogTaskCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ` | Partial | recorded in in-process trace ring buffer; no ETW provider |
+| `?_LogTaskExecutionCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ` | Partial | recorded in in-process trace ring buffer; no ETW provider |
+| `?_LogWorkItemCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ` | Partial | recorded in in-process trace ring buffer; no ETW provider |
+| `?_LogWorkItemStarted@_TaskEventLogger@details@Concurrency@@QEAAXXZ` | Partial | recorded in in-process trace ring buffer; no ETW provider |
 | `?_Makeloc@_Locimp@locale@std@@CAPEAV123@AEBV_Locinfo@3@HPEAV123@PEBV23@@Z` | Implemented |  |
 | `?_New_Locimp@_Locimp@locale@std@@CAPEAV123@AEBV123@@Z` | Implemented |  |
 | `?_New_Locimp@_Locimp@locale@std@@CAPEAV123@_N@Z` | Implemented |  |
 | `?_Osfx@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAXXZ` | Implemented |  |
-| `?_Release_chore@details@Concurrency@@YAXPEAU_Threadpool_chore@12@@Z` | Partial | no-op: no chore was ever accepted |
-| `?_ReportUnobservedException@details@Concurrency@@YAXXZ` | Partial | reports but does not terminate |
-| `?_Reset@_ContextCallback@details@Concurrency@@AEAAXXZ` | Partial | single-pointer model, no STA context |
-| `?_Schedule_chore@details@Concurrency@@YAHPEAU_Threadpool_chore@12@@Z` | Partial | refuses the chore with ERROR_CALL_NOT_IMPLEMENTED: no thread pool |
+| `?_Release_chore@details@Concurrency@@YAXPEAU_Threadpool_chore@12@@Z` | Implemented |  |
+| `?_ReportUnobservedException@details@Concurrency@@YAXXZ` | Implemented |  |
+| `?_Reset@_ContextCallback@details@Concurrency@@AEAAXXZ` | Implemented |  |
+| `?_Schedule_chore@details@Concurrency@@YAHPEAU_Threadpool_chore@12@@Z` | Implemented |  |
 | `?_Syserror_map@std@@YAPEBDH@Z` | Implemented |  |
 | `?_Throw_Cpp_error@std@@YAXH@Z` | Partial | reports and terminates; no C++ unwind |
 | `?_Unlock@?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAAXXZ` | Implemented |  |
@@ -112,7 +112,7 @@ Total imports: **174**
 | `?c_str@?$_Yarn@D@std@@QEBAPEBDXZ` | Implemented |  |
 | `?classic@locale@std@@SAAEBV12@XZ` | Implemented |  |
 | `?clear@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAAXH_N@Z` | Implemented |  |
-| `?cout@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A` | Partial | real object over a private stdout buffer, not MSVC's filebuf |
+| `?cout@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A` | Partial | reconstructed streambuf writing through C stdout, not MSVC's filebuf |
 | `?eback@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ` | Implemented |  |
 | `?egptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ` | Implemented |  |
 | `?eof@ios_base@std@@QEBA_NXZ` | Implemented |  |
@@ -120,7 +120,7 @@ Total imports: **174**
 | `?fail@ios_base@std@@QEBA_NXZ` | Implemented |  |
 | `?fill@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAADD@Z` | Implemented |  |
 | `?flush@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@XZ` | Implemented |  |
-| `?get@?$time_get@DV?$istreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@QEBA?AV?$istreambuf_iterator@DU?$char_traits@D@std@@@2@V32@0AEAVios_base@2@AEAHPEAUtm@@PEBD4@Z` | Partial | C-locale directives only; no week numbers, no name prefixes |
+| `?get@?$time_get@DV?$istreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@QEBA?AV?$istreambuf_iterator@DU?$char_traits@D@std@@@2@V32@0AEAVios_base@2@AEAHPEAUtm@@PEBD4@Z` | Implemented |  |
 | `?getloc@ios_base@std@@QEBA?AVlocale@2@XZ` | Implemented |  |
 | `?good@ios_base@std@@QEBA_NXZ` | Implemented |  |
 | `?gptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ` | Implemented |  |
@@ -138,8 +138,8 @@ Total imports: **174**
 | `?pbase@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ` | Implemented |  |
 | `?pptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ` | Implemented |  |
 | `?put@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@D@Z` | Implemented |  |
-| `?put@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@QEBA?AV?$ostreambuf_iterator@DU?$char_traits@D@std@@@2@V32@AEAVios_base@2@DPEBUtm@@DD@Z` | Partial | C-locale formatting only |
-| `?put@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@QEBA?AV?$ostreambuf_iterator@DU?$char_traits@D@std@@@2@V32@AEAVios_base@2@DPEBUtm@@PEBD3@Z` | Partial | C-locale formatting only |
+| `?put@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@QEBA?AV?$ostreambuf_iterator@DU?$char_traits@D@std@@@2@V32@AEAVios_base@2@DPEBUtm@@DD@Z` | Implemented |  |
+| `?put@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@QEBA?AV?$ostreambuf_iterator@DU?$char_traits@D@std@@@2@V32@AEAVios_base@2@DPEBUtm@@PEBD3@Z` | Implemented |  |
 | `?read@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@PEAD_J@Z` | Implemented |  |
 | `?readsome@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA_JPEAD_J@Z` | Implemented |  |
 | `?sbumpc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHXZ` | Implemented |  |

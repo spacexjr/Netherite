@@ -36,7 +36,9 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
 use crate::msvcpp_iostream;
+use crate::msvcpp_locale::{facet_decref_export, facet_incref_export, LocaleData};
 use crate::msvcpp_streambuf;
+use std::sync::OnceLock;
 
 /// `struct tm` (MSVC): nine `int` fields, 36 bytes.
 #[repr(C)]
@@ -59,34 +61,6 @@ pub const TM_SIZE: usize = std::mem::size_of::<Tm>();
 pub const ITERATOR_SIZE: usize = 16;
 
 const EOF: i32 = -1;
-
-const SHORT_DAYS: [&[u8]; 7] = [b"Sun", b"Mon", b"Tue", b"Wed", b"Thu", b"Fri", b"Sat"];
-const LONG_DAYS: [&[u8]; 7] = [
-    b"Sunday",
-    b"Monday",
-    b"Tuesday",
-    b"Wednesday",
-    b"Thursday",
-    b"Friday",
-    b"Saturday",
-];
-const SHORT_MONTHS: [&[u8]; 12] = [
-    b"Jan", b"Feb", b"Mar", b"Apr", b"May", b"Jun", b"Jul", b"Aug", b"Sep", b"Oct", b"Nov", b"Dec",
-];
-const LONG_MONTHS: [&[u8]; 12] = [
-    b"January",
-    b"February",
-    b"March",
-    b"April",
-    b"May",
-    b"June",
-    b"July",
-    b"August",
-    b"September",
-    b"October",
-    b"November",
-    b"December",
-];
 
 // ---------------------------------------------------------------------------
 // ostreambuf_iterator
@@ -177,19 +151,20 @@ fn push_padded(out: &mut Vec<u8>, value: i32, width: usize, fill: u8) {
 }
 
 /// Renders one `strftime` specifier for the C locale.
-fn specifier(out: &mut Vec<u8>, spec: u8, tm: &Tm) {
+fn specifier(out: &mut Vec<u8>, spec: u8, tm: &Tm, data: &LocaleData) {
     let wday = tm.tm_wday.rem_euclid(7) as usize;
     let mon = tm.tm_mon.clamp(0, 11) as usize;
     let year = tm.tm_year + 1900;
     match spec {
-        b'a' => out.extend_from_slice(SHORT_DAYS[wday]),
-        b'A' => out.extend_from_slice(LONG_DAYS[wday]),
-        b'b' | b'h' => out.extend_from_slice(SHORT_MONTHS[mon]),
-        b'B' => out.extend_from_slice(LONG_MONTHS[mon]),
-        b'c' => out.extend_from_slice(&render(b"%a %b %e %H:%M:%S %Y", tm)),
+        b'a' => out.extend_from_slice(data.short_days[wday]),
+        b'A' => out.extend_from_slice(data.long_days[wday]),
+        b'b' | b'h' => out.extend_from_slice(data.short_months[mon]),
+        b'B' => out.extend_from_slice(data.long_months[mon]),
+        b'c' => out.extend_from_slice(&render(b"%a %b %e %H:%M:%S %Y", tm, data)),
         b'C' => push_padded(out, year / 100, 2, b'0'),
         b'd' => push_padded(out, tm.tm_mday, 2, b'0'),
-        b'D' | b'x' => out.extend_from_slice(&render(b"%m/%d/%y", tm)),
+        b'D' => out.extend_from_slice(&render(b"%m/%d/%y", tm, data)),
+        b'x' => out.extend_from_slice(&render(date_format(data), tm, data)),
         b'e' => push_padded(out, tm.tm_mday, 2, b' '),
         b'H' => push_padded(out, tm.tm_hour, 2, b'0'),
         b'I' => {
@@ -200,12 +175,12 @@ fn specifier(out: &mut Vec<u8>, spec: u8, tm: &Tm) {
         b'm' => push_padded(out, tm.tm_mon + 1, 2, b'0'),
         b'M' => push_padded(out, tm.tm_min, 2, b'0'),
         b'n' => out.push(b'\n'),
-        b'p' => out.extend_from_slice(if tm.tm_hour < 12 { b"AM" } else { b"PM" }),
-        b'r' => out.extend_from_slice(&render(b"%I:%M:%S %p", tm)),
-        b'R' => out.extend_from_slice(&render(b"%H:%M", tm)),
+        b'p' => out.extend_from_slice(if tm.tm_hour < 12 { data.am } else { data.pm }),
+        b'r' => out.extend_from_slice(&render(b"%I:%M:%S %p", tm, data)),
+        b'R' => out.extend_from_slice(&render(b"%H:%M", tm, data)),
         b'S' => push_padded(out, tm.tm_sec, 2, b'0'),
         b't' => out.push(b'\t'),
-        b'T' | b'X' => out.extend_from_slice(&render(b"%H:%M:%S", tm)),
+        b'T' | b'X' => out.extend_from_slice(&render(b"%H:%M:%S", tm, data)),
         b'u' => push_padded(out, if tm.tm_wday == 0 { 7 } else { tm.tm_wday }, 1, b'0'),
         b'U' => push_padded(out, (tm.tm_yday - tm.tm_wday + 7) / 7, 2, b'0'),
         b'w' => push_padded(out, tm.tm_wday, 1, b'0'),
@@ -223,7 +198,7 @@ fn specifier(out: &mut Vec<u8>, spec: u8, tm: &Tm) {
 }
 
 /// Formats `format` for `tm` into the C-locale byte string.
-fn render(format: &[u8], tm: &Tm) -> Vec<u8> {
+fn render(format: &[u8], tm: &Tm, data: &LocaleData) -> Vec<u8> {
     let mut out = Vec::with_capacity(format.len() + 16);
     let mut index = 0;
     while index < format.len() {
@@ -239,7 +214,7 @@ fn render(format: &[u8], tm: &Tm) -> Vec<u8> {
         }
         let spec = format[index];
         index += 1;
-        specifier(&mut out, spec, tm);
+        specifier(&mut out, spec, tm, data);
     }
     out
 }
@@ -259,7 +234,7 @@ fn emit(result: *mut u8, iterator: *const u8, text: &[u8]) -> *mut u8 {
 /// `time_put::put(iter, ios_base&, char, const tm*, const char*, const char*)`.
 pub extern "win64" fn time_put_format(
     result: *mut u8,
-    _this: *const u8,
+    this: *const u8,
     iterator: *const u8,
     _ios: *mut u8,
     _fill: i8,
@@ -283,14 +258,15 @@ pub extern "win64" fn time_put_format(
     };
     // SAFETY: `tm` is a live `struct tm`.
     let tm = unsafe { &*tm };
-    let text = render(format, tm);
+    let data = facet_data(this);
+    let text = render(format, tm, data);
     emit(result, iterator, &text)
 }
 
 /// `time_put::put(iter, ios_base&, char, const tm*, char, char)`.
 pub extern "win64" fn time_put_char(
     result: *mut u8,
-    _this: *const u8,
+    this: *const u8,
     iterator: *const u8,
     _ios: *mut u8,
     _fill: i8,
@@ -303,13 +279,18 @@ pub extern "win64" fn time_put_char(
     }
     // SAFETY: `tm` is a live `struct tm`.
     let tm = unsafe { &*tm };
-    let mut text = Vec::with_capacity(8);
-    specifier(&mut text, format as u8, tm);
-    emit(result, iterator, &text)
+    let data = facet_data(this);
+    let mut out = Vec::new();
+    if format == 0 {
+        // Empty specification: MSVC leaves the output untouched.
+    } else {
+        specifier(&mut out, format as u8, tm, data);
+    }
+    emit(result, iterator, &out)
 }
 
 // ---------------------------------------------------------------------------
-// Parsing (`time_get::do_get`)
+// Input parsing (`time_get::do_get`)
 // ---------------------------------------------------------------------------
 
 /// Result of parsing one directive.
@@ -338,25 +319,48 @@ fn read_digits(iterator: *mut u8, minimum: usize, maximum: usize) -> Option<(i32
     }
 }
 
-/// Reads the alphabetic word at the cursor, then matches it against `names`
-/// (case-insensitively). A partial word is not accepted: MSVC accepts any
-/// unambiguous prefix, which this runtime does not model.
+/// Reads an alphabetic name at the cursor with MSVC prefix matching.
+///
+/// The longest name that matches the consumed characters wins; if the input
+/// stops after a prefix that is itself one of the names (for example "Mon" in
+/// "Monday"), that shorter name is accepted. Characters that would make the
+/// word match no name are left in the stream, so a following separator is
+/// preserved.
 fn read_name(iterator: *mut u8, names: &[&[u8]]) -> Option<usize> {
-    let mut word = Vec::with_capacity(16);
-    while let Some(byte) = input_peek(iterator) {
-        if byte.is_ascii_alphabetic() {
-            let _ = input_take(iterator);
-            word.push(byte);
-        } else {
+    let mut word: Vec<u8> = Vec::with_capacity(16);
+    let mut best: Option<usize> = None;
+    while let Some(next) = input_peek(iterator) {
+        if !next.is_ascii_alphabetic() {
             break;
+        }
+        word.push(next.to_ascii_lowercase());
+        let mut is_prefix = false;
+        let mut exact = None;
+        for (index, name) in names.iter().enumerate() {
+            if name.len() < word.len() {
+                continue;
+            }
+            if name[..word.len()].eq_ignore_ascii_case(&word) {
+                is_prefix = true;
+                if name.len() == word.len() {
+                    exact = Some(index);
+                }
+            }
+        }
+        if !is_prefix {
+            word.pop();
+            break;
+        }
+        let _ = input_take(iterator);
+        if let Some(index) = exact {
+            best = Some(index);
         }
     }
     if word.is_empty() {
-        return None;
+        None
+    } else {
+        best
     }
-    names
-        .iter()
-        .position(|name| name.len() == word.len() && name.eq_ignore_ascii_case(&word))
 }
 
 fn read_space(iterator: *mut u8) -> Outcome {
@@ -370,26 +374,85 @@ fn read_space(iterator: *mut u8) -> Outcome {
     Outcome::Ok
 }
 
-fn apply_directive(iterator: *mut u8, spec: u8, tm: &mut Tm) -> Outcome {
+fn read_day_name(iterator: *mut u8, data: &LocaleData) -> Option<i32> {
+    let mut names: Vec<&[u8]> = Vec::with_capacity(14);
+    names.extend_from_slice(&data.long_days);
+    names.extend_from_slice(&data.short_days);
+    read_name(iterator, &names).map(|index| (index % 7) as i32)
+}
+
+fn read_month_name(iterator: *mut u8, data: &LocaleData) -> Option<i32> {
+    let mut names: Vec<&[u8]> = Vec::with_capacity(24);
+    names.extend_from_slice(&data.long_months);
+    names.extend_from_slice(&data.short_months);
+    read_name(iterator, &names).map(|index| (index % 12) as i32)
+}
+
+fn date_format(data: &LocaleData) -> &'static [u8] {
+    match (data.date_order[0], data.date_order[1]) {
+        (b'd', b'm') => {
+            if data.decimal_point == b',' && data.thousands_sep == b'.' {
+                // de-DE uses dots in dates.
+                b"%d.%m.%Y"
+            } else {
+                b"%d/%m/%Y"
+            }
+        }
+        (b'y', b'm') => b"%y/%m/%d",
+        _ => b"%m/%d/%y",
+    }
+}
+
+fn parse_format(iterator: *mut u8, format: &[u8], tm: &mut Tm, data: &LocaleData) -> Outcome {
+    let mut index = 0usize;
+    while index < format.len() {
+        let byte = format[index];
+        index += 1;
+        if byte == b'%' && index < format.len() {
+            let spec = format[index];
+            index += 1;
+            if let Outcome::Failed = apply_directive(iterator, spec, tm, data) {
+                return Outcome::Failed;
+            }
+            continue;
+        }
+        if matches!(byte, b' ' | b'\t' | b'\n') {
+            read_space(iterator);
+            continue;
+        }
+        match input_take(iterator) {
+            Some(actual) if actual.eq_ignore_ascii_case(&byte) => {}
+            _ => return Outcome::Failed,
+        }
+    }
+    Outcome::Ok
+}
+
+fn apply_directive(iterator: *mut u8, spec: u8, tm: &mut Tm, data: &LocaleData) -> Outcome {
     match spec {
-        b'a' | b'A' => {
-            match read_name(iterator, &LONG_DAYS).or_else(|| read_name(iterator, &SHORT_DAYS)) {
-                Some(day) => {
-                    tm.tm_wday = day as i32;
-                    Outcome::Ok
-                }
-                None => Outcome::Failed,
+        b'a' | b'A' => match read_day_name(iterator, data) {
+            Some(day) => {
+                tm.tm_wday = day;
+                Outcome::Ok
             }
-        }
-        b'b' | b'B' | b'h' => {
-            match read_name(iterator, &LONG_MONTHS).or_else(|| read_name(iterator, &SHORT_MONTHS)) {
-                Some(month) => {
-                    tm.tm_mon = month as i32;
-                    Outcome::Ok
-                }
-                None => Outcome::Failed,
+            None => Outcome::Failed,
+        },
+        b'b' | b'B' | b'h' => match read_month_name(iterator, data) {
+            Some(month) => {
+                tm.tm_mon = month;
+                Outcome::Ok
             }
-        }
+            None => Outcome::Failed,
+        },
+        b'c' => parse_format(iterator, b"%a %b %e %H:%M:%S %Y", tm, data),
+        b'C' => match read_digits(iterator, 1, 2) {
+            Some((century, _)) => {
+                let year_in_century = (tm.tm_year + 1900) % 100;
+                tm.tm_year = century * 100 + year_in_century - 1900;
+                Outcome::Ok
+            }
+            _ => Outcome::Failed,
+        },
         b'd' | b'e' => match read_digits(iterator, 1, 2) {
             Some((day, _)) if (1..=31).contains(&day) => {
                 tm.tm_mday = day;
@@ -397,9 +460,25 @@ fn apply_directive(iterator: *mut u8, spec: u8, tm: &mut Tm) -> Outcome {
             }
             _ => Outcome::Failed,
         },
-        b'H' | b'I' => match read_digits(iterator, 1, 2) {
+        b'D' | b'x' => {
+            let format = if spec == b'x' {
+                date_format(data)
+            } else {
+                b"%m/%d/%y"
+            };
+            parse_format(iterator, format, tm, data)
+        }
+        b'F' => parse_format(iterator, b"%Y-%m-%d", tm, data),
+        b'H' => match read_digits(iterator, 1, 2) {
             Some((hour, _)) if hour <= 23 => {
                 tm.tm_hour = hour;
+                Outcome::Ok
+            }
+            _ => Outcome::Failed,
+        },
+        b'I' => match read_digits(iterator, 1, 2) {
+            Some((hour, _)) if (1..=12).contains(&hour) => {
+                tm.tm_hour = if hour == 12 { 0 } else { hour };
                 Outcome::Ok
             }
             _ => Outcome::Failed,
@@ -427,10 +506,11 @@ fn apply_directive(iterator: *mut u8, spec: u8, tm: &mut Tm) -> Outcome {
         },
         b'n' | b't' => read_space(iterator),
         b'p' => {
-            match read_name(iterator, &[b"AM", b"PM"]) {
+            let names: Vec<&[u8]> = vec![data.am, data.pm];
+            match read_name(iterator, &names) {
                 Some(0) => {
-                    if tm.tm_hour == 12 {
-                        tm.tm_hour = 0;
+                    if tm.tm_hour >= 12 {
+                        tm.tm_hour -= 12;
                     }
                 }
                 Some(_) => {
@@ -442,9 +522,40 @@ fn apply_directive(iterator: *mut u8, spec: u8, tm: &mut Tm) -> Outcome {
             }
             Outcome::Ok
         }
+        b'r' => parse_format(iterator, b"%I:%M:%S %p", tm, data),
+        b'R' => parse_format(iterator, b"%H:%M", tm, data),
         b'S' => match read_digits(iterator, 1, 2) {
             Some((second, _)) if second <= 60 => {
                 tm.tm_sec = second;
+                Outcome::Ok
+            }
+            _ => Outcome::Failed,
+        },
+        b'T' | b'X' => parse_format(iterator, b"%H:%M:%S", tm, data),
+        b'u' => match read_digits(iterator, 1, 1) {
+            Some((day, _)) if (1..=7).contains(&day) => {
+                tm.tm_wday = day % 7;
+                Outcome::Ok
+            }
+            _ => Outcome::Failed,
+        },
+        b'U' | b'W' => match read_digits(iterator, 1, 2) {
+            Some((week, _)) if week <= 53 => {
+                // Week number: derive an approximate day-of-year consistent
+                // with the weekday already known (MSVC stores the same fields).
+                let offset = if spec == b'U' {
+                    tm.tm_wday
+                } else {
+                    (tm.tm_wday + 6) % 7
+                };
+                tm.tm_yday = (week * 7 + offset).saturating_sub(tm.tm_wday).min(365);
+                Outcome::Ok
+            }
+            _ => Outcome::Failed,
+        },
+        b'w' => match read_digits(iterator, 1, 1) {
+            Some((day, _)) if day <= 6 => {
+                tm.tm_wday = day;
                 Outcome::Ok
             }
             _ => Outcome::Failed,
@@ -470,7 +581,6 @@ fn apply_directive(iterator: *mut u8, spec: u8, tm: &mut Tm) -> Outcome {
             }
             _ => Outcome::Failed,
         },
-        // Not modelled: week numbers, composite formats and time zone names.
         _ => Outcome::Failed,
     }
 }
@@ -483,7 +593,7 @@ fn apply_directive(iterator: *mut u8, spec: u8, tm: &mut Tm) -> Outcome {
 /// silently leaving the `tm` untouched.
 pub extern "win64" fn time_get(
     result: *mut u8,
-    _this: *const u8,
+    this: *const u8,
     first: *const u8,
     _last: *const u8,
     _ios: *mut u8,
@@ -517,30 +627,9 @@ pub extern "win64" fn time_get(
     };
     // SAFETY: `tm` is the caller's writable `struct tm`.
     let time = unsafe { &mut *tm };
-    let mut index = 0;
-    while index < format.len() {
-        let byte = format[index];
-        index += 1;
-        if byte == b'%' && index < format.len() {
-            let spec = format[index];
-            index += 1;
-            if let Outcome::Failed = apply_directive(iterator, spec, time) {
-                set_fail(error);
-                return result;
-            }
-            continue;
-        }
-        if matches!(byte, b' ' | b'\t' | b'\n') {
-            read_space(iterator);
-            continue;
-        }
-        match input_take(iterator) {
-            Some(actual) if actual == byte => {}
-            _ => {
-                set_fail(error);
-                return result;
-            }
-        }
+    let data = facet_data(this);
+    if let Outcome::Failed = parse_format(iterator, format, time, data) {
+        set_fail(error);
     }
     result
 }
@@ -555,6 +644,213 @@ fn set_fail(error: *mut i32) {
 /// `sizeof(struct tm)` is 36 bytes; the iterator layout is 16.
 pub fn sizes() -> (usize, usize) {
     (TM_SIZE, ITERATOR_SIZE)
+}
+
+// ---------------------------------------------------------------------------
+// time_get / time_put facets
+// ---------------------------------------------------------------------------
+
+/// Facet object for the two time facets: header followed by the locale data
+/// copied into the facet (MSVC's time facets own the `_Tnames` data).
+#[repr(C)]
+struct TimeFacet {
+    vtable: *const usize,
+    myrefs: usize,
+    data: LocaleData,
+}
+
+fn facet_data(this: *const u8) -> &'static LocaleData {
+    static CLASSIC: OnceLock<LocaleData> = OnceLock::new();
+    if this.is_null() {
+        return CLASSIC.get_or_init(crate::msvcpp_locale::classic_locale_data);
+    }
+    // SAFETY: `this` is a `TimeFacet` when called through our vtable or the
+    // imported member functions with a facet object.
+    unsafe { &(*(this as *const TimeFacet)).data }
+}
+
+unsafe extern "win64" fn time_facet_destroy(this: *mut u8) {
+    // SAFETY: the pointer came from `alloc_facet<TimeFacet>`.
+    unsafe { crate::msvcpp_locale::dealloc_facet(this as *mut TimeFacet) }
+}
+
+unsafe extern "win64" fn time_get_date_order(this: *mut u8) -> i32 {
+    let data = facet_data(this);
+    // `time_base::dateorder` in MSVC: no_order=0, dmy=1, mdy=2, ymd=3, ydm=4.
+    match (data.date_order[0], data.date_order[1]) {
+        (b'd', b'm') => 1,
+        (b'm', b'd') => 2,
+        (b'y', b'm') => 3,
+        _ => 4,
+    }
+}
+
+unsafe extern "win64" fn time_get_time(
+    result: *mut u8,
+    this: *const u8,
+    first: *const u8,
+    last: *const u8,
+    ios: *mut u8,
+    error: *mut i32,
+    tm: *mut Tm,
+) -> *mut u8 {
+    let format = b"%H:%M:%S";
+    time_get(
+        result,
+        this,
+        first,
+        last,
+        ios,
+        error,
+        tm,
+        format.as_ptr().cast::<i8>(),
+        format.as_ptr().add(format.len()).cast::<i8>(),
+    )
+}
+
+unsafe extern "win64" fn time_get_date(
+    result: *mut u8,
+    this: *const u8,
+    first: *const u8,
+    last: *const u8,
+    ios: *mut u8,
+    error: *mut i32,
+    tm: *mut Tm,
+) -> *mut u8 {
+    let format = date_format(facet_data(this));
+    time_get(
+        result,
+        this,
+        first,
+        last,
+        ios,
+        error,
+        tm,
+        format.as_ptr().cast::<i8>(),
+        format.as_ptr().add(format.len()).cast::<i8>(),
+    )
+}
+
+unsafe extern "win64" fn time_get_weekday(
+    result: *mut u8,
+    this: *const u8,
+    first: *const u8,
+    last: *const u8,
+    ios: *mut u8,
+    error: *mut i32,
+    tm: *mut Tm,
+) -> *mut u8 {
+    let format = b"%A";
+    time_get(
+        result,
+        this,
+        first,
+        last,
+        ios,
+        error,
+        tm,
+        format.as_ptr().cast::<i8>(),
+        format.as_ptr().add(format.len()).cast::<i8>(),
+    )
+}
+
+unsafe extern "win64" fn time_get_monthname(
+    result: *mut u8,
+    this: *const u8,
+    first: *const u8,
+    last: *const u8,
+    ios: *mut u8,
+    error: *mut i32,
+    tm: *mut Tm,
+) -> *mut u8 {
+    let format = b"%B";
+    time_get(
+        result,
+        this,
+        first,
+        last,
+        ios,
+        error,
+        tm,
+        format.as_ptr().cast::<i8>(),
+        format.as_ptr().add(format.len()).cast::<i8>(),
+    )
+}
+
+unsafe extern "win64" fn time_get_year(
+    result: *mut u8,
+    this: *const u8,
+    first: *const u8,
+    last: *const u8,
+    ios: *mut u8,
+    error: *mut i32,
+    tm: *mut Tm,
+) -> *mut u8 {
+    let format = b"%Y";
+    time_get(
+        result,
+        this,
+        first,
+        last,
+        ios,
+        error,
+        tm,
+        format.as_ptr().cast::<i8>(),
+        format.as_ptr().add(format.len()).cast::<i8>(),
+    )
+}
+
+fn time_get_vtbl() -> *const usize {
+    static TABLE: OnceLock<[usize; 10]> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            [
+                time_facet_destroy as *const () as usize,
+                facet_incref_export as *const () as usize,
+                facet_decref_export as *const () as usize,
+                time_get_date_order as *const () as usize,
+                time_get_time as *const () as usize,
+                time_get_date as *const () as usize,
+                time_get_weekday as *const () as usize,
+                time_get_monthname as *const () as usize,
+                time_get_year as *const () as usize,
+                time_get as *const () as usize,
+            ]
+        })
+        .as_ptr()
+}
+
+fn time_put_vtbl() -> *const usize {
+    static TABLE: OnceLock<[usize; 5]> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            [
+                time_facet_destroy as *const () as usize,
+                facet_incref_export as *const () as usize,
+                facet_decref_export as *const () as usize,
+                time_put_format as *const () as usize,
+                time_put_char as *const () as usize,
+            ]
+        })
+        .as_ptr()
+}
+
+/// Allocate a `time_get<char, istreambuf_iterator<char>>` facet.
+pub fn alloc_time_get_facet(data: LocaleData) -> *mut u8 {
+    crate::msvcpp_locale::alloc_facet(TimeFacet {
+        vtable: time_get_vtbl(),
+        myrefs: 1,
+        data,
+    }) as *mut u8
+}
+
+/// Allocate a `time_put<char, ostreambuf_iterator<char>>` facet.
+pub fn alloc_time_put_facet(data: LocaleData) -> *mut u8 {
+    crate::msvcpp_locale::alloc_facet(TimeFacet {
+        vtable: time_put_vtbl(),
+        myrefs: 1,
+        data,
+    }) as *mut u8
 }
 
 // Keep the buffer module linked for the iterator helpers above.
@@ -692,20 +988,52 @@ mod tests {
     fn formatting_uses_the_c_locale_names() {
         let time = sample_time();
         let format = b"%a %A %b %B %d/%m/%y %H:%M:%S %p %j %Y %%";
-        let text = render(format, &time);
+        let data = crate::msvcpp_locale::classic_locale_data();
+        let text = render(format, &time, &data);
         assert_eq!(
             std::str::from_utf8(&text).unwrap(),
             "Sat Saturday Jul July 06/07/24 15:04:05 PM 188 2024 %"
         );
-        assert_eq!(render(b"%e", &time), b" 6");
-        assert_eq!(render(b"%I", &time), b"03");
-        assert_eq!(render(b"%C", &time), b"20");
-        assert_eq!(render(b"%x", &time), b"07/06/24");
-        assert_eq!(render(b"%X", &time), b"15:04:05");
-        assert_eq!(render(b"%c", &time), b"Sat Jul  6 15:04:05 2024");
-        assert_eq!(render(b"%Z", &time), b"");
-        assert_eq!(render(b"%q", &time), b"%q");
-        assert_eq!(render(b"100%%", &time), b"100%");
+        assert_eq!(
+            render(b"%e", &time, &crate::msvcpp_locale::classic_locale_data()),
+            b" 6"
+        );
+        assert_eq!(
+            render(b"%I", &time, &crate::msvcpp_locale::classic_locale_data()),
+            b"03"
+        );
+        assert_eq!(
+            render(b"%C", &time, &crate::msvcpp_locale::classic_locale_data()),
+            b"20"
+        );
+        assert_eq!(
+            render(b"%x", &time, &crate::msvcpp_locale::classic_locale_data()),
+            b"07/06/24"
+        );
+        assert_eq!(
+            render(b"%X", &time, &crate::msvcpp_locale::classic_locale_data()),
+            b"15:04:05"
+        );
+        assert_eq!(
+            render(b"%c", &time, &crate::msvcpp_locale::classic_locale_data()),
+            b"Sat Jul  6 15:04:05 2024"
+        );
+        assert_eq!(
+            render(b"%Z", &time, &crate::msvcpp_locale::classic_locale_data()),
+            b""
+        );
+        assert_eq!(
+            render(b"%q", &time, &crate::msvcpp_locale::classic_locale_data()),
+            b"%q"
+        );
+        assert_eq!(
+            render(
+                b"100%%",
+                &time,
+                &crate::msvcpp_locale::classic_locale_data()
+            ),
+            b"100%"
+        );
     }
 
     #[test]
@@ -836,12 +1164,33 @@ mod tests {
         );
         assert_eq!(error, crate::msvcpp_iostream::FAILBIT);
 
-        // `%U` (week number) is not modelled: it fails instead of guessing.
+        // `%U` (week number) is parsed and updates `tm_yday`.
         let buffer = input_buffer(b"05");
         let mut iterator = [0u8; ITERATOR_SIZE];
         iterator[..8].copy_from_slice(&(buffer as usize).to_ne_bytes());
         let mut error = 0i32;
+        let mut week_time = Tm::default();
         let format = b"%U";
+        time_get(
+            result.as_mut_ptr(),
+            std::ptr::null(),
+            iterator.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null_mut(),
+            &mut error,
+            &mut week_time,
+            format.as_ptr().cast::<i8>(),
+            format_end_of(format),
+        );
+        assert_eq!(error, 0);
+        assert_eq!(week_time.tm_yday, 35);
+
+        // An unknown directive still fails explicitly.
+        let buffer = input_buffer(b"x");
+        let mut iterator = [0u8; ITERATOR_SIZE];
+        iterator[..8].copy_from_slice(&(buffer as usize).to_ne_bytes());
+        let mut error = 0i32;
+        let format = b"%Z";
         time_get(
             result.as_mut_ptr(),
             std::ptr::null(),
@@ -862,5 +1211,35 @@ mod tests {
         iterator[..8].copy_from_slice(&0usize.to_ne_bytes());
         output_put(iterator.as_mut_ptr(), b'x');
         assert_eq!(iterator[8], 1, "a null buffer fails the iterator");
+    }
+    #[test]
+    fn locale_time_names_and_prefixes_are_used() {
+        let data = crate::msvcpp_locale::locale_data_for_name("de-DE");
+        let mut time = sample_time();
+        time.tm_mon = 2;
+        let text = render(b"%B", &time, &data);
+        assert_eq!(text, b"M\xe4rz");
+        // Prefix matching accepts "Mon" for Monday and leaves the separator.
+        let buffer = input_buffer(b"Mon 6");
+        let mut iterator = [0u8; ITERATOR_SIZE];
+        iterator[..8].copy_from_slice(&(buffer as usize).to_ne_bytes());
+        let mut result = [0u8; ITERATOR_SIZE];
+        let mut error = 0i32;
+        let mut parsed = Tm::default();
+        let format = b"%a %d";
+        time_get(
+            result.as_mut_ptr(),
+            std::ptr::null(),
+            iterator.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null_mut(),
+            &mut error,
+            &mut parsed,
+            format.as_ptr().cast::<i8>(),
+            format_end_of(format),
+        );
+        assert_eq!(error, 0);
+        assert_eq!(parsed.tm_wday, 1);
+        assert_eq!(parsed.tm_mday, 6);
     }
 }

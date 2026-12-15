@@ -33,7 +33,7 @@ mas depois · **RISCO** = precisa de investigação antes de estimar.
 - **475 imports com implementação direta** (`win32-runtime`), incluindo
   Win32/api-sets, CRT C, heap, sincronização, threads C11, FLS, ambiente,
   loader inicial, COM e Winsock.
-- **Os 174 imports do `MSVCP140` têm handler próprio**: 121 implementados e 53
+- **Os 174 imports do `MSVCP140` têm handler próprio**: 154 implementados e 20
   com desvio documentado; o scaffold genérico foi removido.
 - **537 imports de outras DLLs permanecem em stubs de falha explícita**.
 - No CRT C (`api-ms-win-crt-*`), **199 de 199 imports** têm implementação;
@@ -44,13 +44,16 @@ mas depois · **RISCO** = precisa de investigação antes de estimar.
 - **TLS estática**: bloco de 11.600 bytes copiado da `.tls`, ponteiro em
   `TEB+0x58`, `_tls_index` gravado e os 2 callbacks executados com
   `DLL_PROCESS_ATTACH`.
-- **MSVCP140 completo em resolução**: os 174 imports têm handler. 121 são
+- **MSVCP140 completo em resolução**: os 174 imports têm handler. 154 são
   implementações (C11 threads, `_Locimp`/`classic`/`ctype<char>`, `locale::id`,
   `exception_ptr`, `_Syserror_map`/`_Winerror_map`, spin lock do `shared_ptr`,
-  auxiliares PPL, `basic_streambuf<char>`, `ios_base`/`basic_ios`,
-  `basic_ostream`/`basic_istream` completos, `_Yarn`, `_Lockit`, `codecvt` e as
-  facets de tempo). Os outros 53 funcionam com desvio documentado (C locale,
-  sem unwind, sem thread pool).
+  `_Lockit` por categoria, PPL com pool real/trace, `basic_streambuf<char>`,
+  `ios_base`/`basic_ios`, `basic_ostream`/`basic_istream` completos com
+  locale/grouping/arredondamento, `_Yarn`, locale/facets reais incluindo
+  `codecvt` UTF-8/CP1252 e `time_get`/`time_put` com nomes e semanas, e
+  `std::cout` via `stdout` C). Os outros 20 funcionam com desvio documentado
+  (11 de unwind/exceções C++, 6 de log PPL sem ETW, `_CallInContext`,
+  `_Getcoll` e `cout` como streambuf reconstruído).
   Status por símbolo em `analysis/reports/msvcp140-coverage.md`.
 - **Winsock por ordinal**: `WS2_32!#8/#9/#14/#15` (`htonl/htons/ntohl/ntohs`).
 - Stubs explícitos para os **537 imports não resolvidos**: cada slot imprime
@@ -58,7 +61,7 @@ mas depois · **RISCO** = precisa de investigação antes de estimar.
 - Catálogo de 14 interfaces / 82 thunks / ABI por slot (`gdk-runtime`).
 - `saves.json`, autenticação Microsoft em migração Rust, CLI `netherite` (doctor/analyze/
   report/saves/build/test).
-- 196 testes passando em `win32-runtime` (mais os demais crates).
+- 203 testes passando em `win32-runtime` (mais os demais crates).
 
 **Não funciona**
 
@@ -68,12 +71,15 @@ mas depois · **RISCO** = precisa de investigação antes de estimar.
   campo nulo e o jogo chama `vtable[0](1)` nele (`delete _Target->_Decref()`).
   É semântica de objeto C++, não import faltando.
 - `std::cout` existe como objeto real (`basic_ostream` de 0x70 bytes, vbtable
-  verificada no executável), mas escreve por um `basic_streambuf` próprio no
-  descritor 1: não é o `filebuf` da Microsoft e não sincroniza com o `stdout` C.
-- A formatação numérica é a do locale C: sem separador de milhares, sem outras
-  `numpunct`. Os desvios estão listados símbolo a símbolo no relatório.
-- Sem unwind C++ (`_X*` reportam e encerram) e sem thread pool PPL
-  (`_Schedule_chore` recusa o trabalho com `ERROR_CALL_NOT_IMPLEMENTED`).
+  verificada no executável) e escreve/sincroniza no `FILE*` do `stdout` C,
+  mas o streambuf é o reconstruído (não o `filebuf` da Microsoft).
+- A formatação/leitura usa o locale do stream (`numpunct`/`grouping` e
+  arredondamento half-away-from-zero); `_Strcoll` ainda compara bytes e os
+  dados de locale são os embutidos (C/en/de/fr/es/pt). Os desvios restantes
+  estão listados símbolo a símbolo no relatório (20 parciais).
+- Sem unwind C++ (`_X*` reportam e encerram); o PPL executa chores num pool
+  real de threads com trace em ring buffer (sem ETW) e `_CallInContext`
+  reporta e encerra.
 - Dos 1012 imports: **475 têm implementação direta** (antes do MSVCP140 final
   eram menos; os 174 do MSVCP140 agora contam) e 537 continuam em stub de falha
   explícita.
@@ -96,7 +102,7 @@ loader de DLLs de app (`GetProcAddress`) → inicialização GDK → boot**.
 | 2 | **TLS do PE** | `.tls` tem 2 callbacks (`base+0xe94b890`, `base+0xe943700`) e slots que `FlsAlloc`/`FlsSetValue` usam. | **Feito**: 11.600 bytes de template copiados, `TEB+0x58` aponta para o slot 0, `_tls_index` gravado e os 2 callbacks rodam com `DLL_PROCESS_ATTACH`. |
 | 3 | **Camada de imports** | São 1012 símbolos em 88 DLLs. Sem resolução, a primeira chamada indireta cai em endereço inválido. | **Parcial**: 475 imports com implementação direta (os 174 do MSVCP140 entre eles) e 537 em stubs de falha explícita. Resolução por ordinal (Winsock) implementada. |
 | 4 | **Win32 núcleo** | Memória, arquivos, threads, sincronização, heaps, erros, bibliotecas e registro são pré-requisito de qualquer boot. | **Iniciado**: tempo, processo/thread, ambiente, FLS, `SYSTEM_INFO`, heap, sincronização, threads C11, `GetStartupInfoW`, `GetModuleFileName*`, `LoadLibraryEx*`/`GetModuleHandle*`. Faltam arquivos, registro e carregamento real de DLLs de app. |
-| 5 | **CRT / C++ runtime** | 416 imports: `MSVCP140` (174, C++ ABI), `VCRUNTIME140*` (25), `api-ms-win-crt-*` (199), `MallocRedirect` (18). Não dá para linkar `libstdc++` direto. | **CRT C**: 199/199 imports UCRT implementados, incluindo `_beginthreadex`. `MSVCP140`: 121 implementados, 53 parciais e 0 sem handler. `VCRUNTIME140*`: 9 handlers compartilhados de memória/string e 16 ausentes. |
+| 5 | **CRT / C++ runtime** | 416 imports: `MSVCP140` (174, C++ ABI), `VCRUNTIME140*` (25), `api-ms-win-crt-*` (199), `MallocRedirect` (18). Não dá para linkar `libstdc++` direto. | **CRT C**: 199/199 imports UCRT implementados, incluindo `_beginthreadex`. `MSVCP140`: 154 implementados, 20 parciais e 0 sem handler. `VCRUNTIME140*`: 9 handlers compartilhados de memória/string e 16 ausentes. |
 | 6 | **Exceções/unwind** | O alvo usa `.pdata`, `__C_specific_handler`, `__CxxFrameHandler3`/`4` e `RaiseException`; sem unwind, qualquer exceção C++ aborta. | Nenhum suporte a SEH/unwind. |
 | 7 | **Shim GDK** | `QueryApiImpl` existe, mas faltam 5 dos 6 exports e todas as vtables. `XGameRuntimeInitialize` é chamado no sign-in. | Ver §4. |
 | 8 | **Loader de DLLs** | `LoadLibraryA/W` e `LoadLibraryExW/A` já respondem, mas carregam só bibliotecas de sistema; as 88 DLLs do jogo precisam ser mapeadas, relocadas e resolvidas em ordem. | **Parcial**: `LoadLibraryExW(xgameruntime.dll)` retorna falha explícita; `GetProcAddress` ainda devolve `null`. Próximo bloqueio após a STL. |
@@ -183,7 +189,7 @@ Tabela completa das 88 bibliotecas no [Apêndice A](#apêndice-a--imports-por-dl
 | `input` (teclado/mouse/gamepad) | não existe | jogabilidade |
 | `elf-builder` (link final, `rpath`, `.so`) | não existe | `dist/netherite` |
 | Camada Win32/api-set | **iniciada** em `win32-runtime` (ADR 0006): 475 imports com implementação direta | boot completo |
-| `win32-runtime` (TEB/PEB, TLS, Win32 real) | TEB/PEB + TLS + CRT C + heap/sincronização/threads + loader inicial + locale/iostream mínimo | facets STL reais, arquivos, registro, carregamento real de DLLs de app |
+| `win32-runtime` (TEB/PEB, TLS, Win32 real) | TEB/PEB + TLS + CRT C + heap/sincronização/threads + loader inicial + locale/facets/iostream/PPL reais | arquivos, registro, carregamento real de DLLs de app |
 
 > O ADR 0006 registra `win32-runtime` como dono da camada Win32; o
 > `pe-loader` continua só mapeando/relocando/protegendo/patcheando.
@@ -267,7 +273,7 @@ Tabela completa das 88 bibliotecas no [Apêndice A](#apêndice-a--imports-por-dl
 
 | Risco | Impacto | Ação necessária |
 |---|---|---|
-| CRT C++ MSVC (416 imports) | Pode inviabilizar bibliotecas C++ (`MSVCP140`, `cohtml`, `fmod`) sem uma ABI compatível | CRT C e núcleo de `locale`/`iostream` já reconstruídos; falta o comportamento real das facets e formatadores, medido no boot |
+| CRT C++ MSVC (416 imports) | Pode inviabilizar bibliotecas C++ (`MSVCP140`, `cohtml`, `fmod`) sem uma ABI compatível | CRT C e núcleo de `locale`/`iostream` reconstruídos; `MSVCP140` com 154/174 implementados e 20 parciais documentados (20 restantes concentrados em unwind/exceções e ETW) |
 | GDK estático no EXE | Não basta trocar DLL; interfaces são resolvidas por IID | Implementar shim + vtables (ADR 0002/0003) |
 | Exceções C++ | Boot pode abortar na primeira exceção | Unwind + handlers |
 | `.xbld` | Sem semântica documentada | Análise da seção/inicialização |

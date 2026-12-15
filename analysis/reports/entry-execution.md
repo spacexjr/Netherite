@@ -548,3 +548,41 @@ mudou: o `SIGSEGV` agora acontece com `rip` **fora** da imagem mapeada
 biblioteca do processo, não em `image+0x2424566` como na etapa anterior. Ainda
 não foi decompilado: o relatório registra o fato medido, não uma causa. O jogo
 não chega a abrir janela.
+
+## Estado atual (2026-12-15, MSVCP140: 154 implementados / 20 parciais)
+
+- `MSVCP140`: `scripts/msvcp140-coverage.py` reporta **174 imports: 154
+  Implemented, 20 Partial, 0 Explicitly unsupported**. Os 20 parciais são 11
+  helpers de exceção/unwind (`_X*`, `_Throw_Cpp_error`, `__ExceptionPtr*`), 6
+  logs PPL sem provedor ETW (substituídos por ring buffer de trace), `_Getcoll`
+  (collation ainda byte a byte), `_CallInContext` e `std::cout` (streambuf
+  reconstruído, agora escrevendo/sincronizando no `stdout` C).
+- Implementado neste ciclo: `_Lockit` por categoria; locale/facets reais
+  (`numpunct`, `collate`, `codecvt` UTF-8/CP1252, `time_get`, `time_put`) com
+  dados C/en/de/fr/es/pt, `_Getcvt`/`_Getcoll` preenchidos, `_Getcat`/`_Makeloc`
+  criando todas as facets por categoria, `_Decref` e destrutores liberando
+  facets; `time_get`/`time_put` com nomes do locale, prefixos, números de semana
+  e diretivas compostas; `operator<<`/`operator>>` com grouping, ponto decimal,
+  nomes de bool do locale, arredondamento half-away-from-zero e `ERANGE`;
+  `std::cout` via `fwrite`/`fflush` no `stdout` C e flush no exit; PPL com pool
+  real de threads, `_Schedule_chore`/`_Release_chore`, `_ReportUnobservedException`
+  encerrando o processo e trace em ring buffer; `_ContextCallback` no modelo
+  MTA de ponteiro único.
+- Evidência de desmontagem usada para `_Threadpool_chore`: alocação de 0x28
+  bytes, worker em `+0x08` chamado com o ponteiro do chore em RCX, callback
+  interno em `+0x18` e contexto em `+0x20`; `_ContextCallback` em `+0x10`;
+  `_CallInContext` em `0x1455067dc` (call sites `0x1455065de`/`0x1455062d0`).
+- Testes: `cargo test -p win32-runtime --lib` com **203 testes passando**
+  (inclui locale/facets, codecvt, time, iostream, locks, PPL pool/trace e
+  término de exceção não observada em processo filho).
+- Correção de ABI descoberta no boot: `FACET_VTBL` estava com os campos na
+  ordem `{incref, decref, destroy}` em vez de `{destroy, incref, decref}`. O
+  chamador em `0x142424563` usa `vtable[2]` (`_Decref`), recebia o retorno de
+  `destroy` e dereferenciava lixo. Corrigida a ordem; o `SIGSEGV` em
+  `image+0x2424563` (`fault=0xf`) desapareceu.
+- Execução real (`cargo run -p netherite --bin netherite-run -- --game-dir
+  ./Minecraft26.63GDK --enter`, log em `tmp/run-enter.log`): após
+  `LoadLibraryExW(xgameruntime.dll): app DLL not loaded yet` o processo
+  terminou com **status 0**, sem `SIGSEGV`/`UNIMPLEMENTED` e sem linha de
+  sinal. Não houve janela nem boot gráfico; o fato medido é que o entry point
+  retornou (ou chamou `exit`) em vez de cair no endereço anterior.
