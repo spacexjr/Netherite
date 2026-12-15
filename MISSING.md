@@ -83,8 +83,7 @@ mas depois · **RISCO** = precisa de investigação antes de estimar.
   explícita.
 - `GetProcAddress` ainda devolve `null` para DLLs de app; as 88 DLLs do jogo
   não são carregadas de verdade (só bibliotecas de sistema recebem handle).
-- Nenhuma vtable de interface GDK existe; `QueryApiImpl` responde
-  `REGDB_E_CLASSNOTREG`.
+- Duas vtables GDK foram registradas para as interfaces XUser recuperadas; os slots sem ABI confirmada retornam `E_NOTIMPL`. As demais interfaces GDK ainda não estão implementadas.
 - Não há janela, frame, áudio, entrada, login dentro do jogo nem ELF final.
 
 O caminho crítico atual é: **semântica real das facets/iostream da STL →
@@ -102,7 +101,7 @@ loader de DLLs de app (`GetProcAddress`) → inicialização GDK → boot**.
 | 4 | **Win32 núcleo** | Memória, arquivos, threads, sincronização, heaps, erros, bibliotecas e registro são pré-requisito de qualquer boot. | **Iniciado**: tempo, processo/thread, ambiente, FLS, `SYSTEM_INFO`, heap, sincronização, threads C11, `GetStartupInfoW`, `GetModuleFileName*`, `LoadLibraryEx*`/`GetModuleHandle*`. Faltam arquivos, registro e carregamento real de DLLs de app. |
 | 5 | **CRT / C++ runtime** | 416 imports: `MSVCP140` (174, C++ ABI), `VCRUNTIME140*` (25), `api-ms-win-crt-*` (199), `MallocRedirect` (18). Não dá para linkar `libstdc++` direto. | **CRT C**: 199/199 imports UCRT implementados, incluindo `_beginthreadex`. `MSVCP140`: 162 implementados, 12 parciais e 0 sem handler. `VCRUNTIME140*`: cobertura VCRUNTIME ainda não consolidada por símbolo; `__intrinsic_setjmp` e `longjmp` falham explicitamente até evidenciar o layout MSVC de `jmp_buf`. |
 | 6 | **Exceções/unwind** | O alvo usa `.pdata`, `__C_specific_handler`, `__CxxFrameHandler3`/`4` e `RaiseException`; sem unwind, qualquer exceção C++ aborta. | **Execução pronta**: parser valida `.pdata`/`UNWIND_INFO`; `win32-runtime::unwind` registra function tables validadas, mantém `UNWIND_HISTORY_TABLE`, aceita tabelas dinâmicas, executa `RtlVirtualUnwind` transacional (opcodes, epilogues v1/v2, `PUSH_MACHFRAME`, chained), restaura o contexto completo e caminha frames em `RtlUnwindEx` chamando language handlers. Dispatcher SEH/C++ implementado em `win32-runtime::exception` (`RtlDispatchException`-style search pass, `__C_specific_handler`/`__CxxFrameHandler3/4`, cleanup pass via `RtlUnwindEx`); `_CxxThrowException` e os helpers `_X*`/`_Throw_Cpp_error` lançam via dispatcher. Falta `STATUS_LONGJUMP` e type matching de `catch` no FH3. |
-| 7 | **Shim GDK** | `QueryApiImpl` existe, mas faltam 5 dos 6 exports e todas as vtables. `XGameRuntimeInitialize` é chamado no sign-in. | Ver §4. |
+| 7 | **Shim GDK** | O jogo depende de interfaces XGame/XUser e de seus contratos COM. | Parcial: `QueryApiImpl` registra duas vtables XUser recuperadas; os slots não confirmados falham com `E_NOTIMPL`. Exports e interfaces restantes continuam pendentes. |
 | 8 | **Loader de DLLs** | `LoadLibraryA/W` e `LoadLibraryExW/A` já respondem, mas carregam só bibliotecas de sistema; as 88 DLLs do jogo precisam ser mapeadas, relocadas e resolvidas em ordem. | **Parcial**: `LoadLibraryExW(xgameruntime.dll)` retorna falha explícita; `GetProcAddress` ainda devolve `null`. Próximo bloqueio após a STL. |
 
 **Critério para fechar o Marco A:** um processo Linux executa
