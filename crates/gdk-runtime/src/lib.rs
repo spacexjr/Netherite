@@ -7,10 +7,10 @@
 //! * an ABI-correct `QueryApiImpl` export matching the dispatcher signature
 //!   recovered at `0x14e9365ac`.
 //!
-//! Nothing here pretends to implement an interface: [`QueryApiImpl`] answers
-//! `REGDB_E_CLASSNOTREG` for every known IID until a vtable for that interface
-//! exists. That is the same failure the original runtime reports for a missing
-//! class, and the EXE already handles it (`XErrorReport(0x89240107, ...)`).
+//! [`QueryApiImpl`] now hands out vtables for the two recovered interfaces
+//! (XUser `01ACD177…` and the hidden `CEF4FAC0…`). Every slot is either a
+//! confirmed method or an honest `E_NOTIMPL` stub; no slot pretends success.
+//! Unknown IIDs still answer `REGDB_E_CLASSNOTREG`.
 //!
 //! provenance: recovered — evidence:
 //!   `analysis/reports/exe-xbl-thunks.tsv` (82 thunks)
@@ -40,6 +40,10 @@ pub const E_INVALIDARG: HRESULT = 0x8007_0057_u32 as HRESULT;
 /// This is the value the original dispatcher inspects to emit
 /// `XErrorReport(0x89240107, "XGameRuntime is missing required dependencies...")`.
 pub const REGDB_E_CLASSNOTREG: HRESULT = 0x8004_0154_u32 as HRESULT;
+/// `E_NOTIMPL`.
+pub const E_NOTIMPL: HRESULT = 0x8000_4001_u32 as HRESULT;
+/// `E_NOINTERFACE`.
+pub const E_NOINTERFACE: HRESULT = 0x8000_4002_u32 as HRESULT;
 
 /// True when `hr` represents success (`hr >= 0`), mirroring `SUCCEEDED`.
 pub fn succeeded(hr: HRESULT) -> bool {
@@ -635,15 +639,298 @@ pub const CANDIDATE_METHODS: &[CandidateMethod] = &[
 /// Empty today: no interface is implemented yet, so [`QueryApiImpl`] answers
 /// `REGDB_E_CLASSNOTREG` for every IID. When a vtable is added here the
 /// dispatcher starts handing it out to the EXE.
+// Vtables are built lazily and cached.
+static XUSER_VTABLE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+static HIDDEN_VTABLE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+
+fn xuser_vtable_ptr() -> *const c_void {
+    *XUSER_VTABLE_PTR.get_or_init(|| build_xuser_vtable() as usize) as *const c_void
+}
+
+fn hidden_vtable_ptr() -> *const c_void {
+    *HIDDEN_VTABLE_PTR.get_or_init(|| build_hidden_vtable() as usize) as *const c_void
+}
+
 const IMPLEMENTED_VTABLES: &[(Guid, *const c_void)] = &[];
 
 /// Look up an implemented vtable pointer for `iid`.
 pub fn vtable_for(iid: &Guid) -> Option<*const c_void> {
+    if *iid == IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0 {
+        return Some(xuser_vtable_ptr());
+    }
+    if *iid == IID_CEF4FAC0_7676_4A94_A119_4C43F9EB5B74 {
+        return Some(hidden_vtable_ptr());
+    }
     IMPLEMENTED_VTABLES
         .iter()
         .find(|(known, _)| known == iid)
         .map(|(_, table)| *table)
 }
+
+// ---------------------------------------------------------------------------
+// XUser interface vtable (IID 01ACD177…)
+//
+// provenance: reconstructed — evidence: analysis/reports/xuser-iid-01acd177.md
+// Only three slots are confirmed (0x20/0x38/0x40); the rest are implemented as
+// honest "not implemented" stubs that return `E_NOTIMPL` and log. No slot
+// pretends success.
+// ---------------------------------------------------------------------------
+
+unsafe extern "system" fn xuser_query_interface(
+    _this: *mut c_void,
+    _riid: *const Guid,
+    ppv: *mut *mut c_void,
+) -> HRESULT {
+    if !ppv.is_null() {
+        // SAFETY: caller owns the storage.
+        unsafe { *ppv = std::ptr::null_mut() };
+    }
+    E_NOINTERFACE
+}
+
+unsafe extern "system" fn xuser_add_ref(_this: *mut c_void) -> u32 {
+    1
+}
+
+unsafe extern "system" fn xuser_release(_this: *mut c_void) -> u32 {
+    0
+}
+
+// slot 0x18 — candidate XUserDuplicateHandle (unconfirmed): honest stub.
+unsafe extern "system" fn xuser_slot_0x18(
+    _this: *mut c_void,
+    _a: *mut c_void,
+    _b: *mut c_void,
+) -> HRESULT {
+    eprintln!("[netherite] GDK XUser vtable 0x18 called — not implemented");
+    E_NOTIMPL
+}
+
+// slot 0x20 — confirmed XUserCloseHandle (void).
+unsafe extern "system" fn xuser_close_handle(_this: *mut c_void, handle: *mut c_void) {
+    let _ = handle;
+    eprintln!("[netherite] GDK XUserCloseHandle called (no-op)");
+}
+
+// slot 0x28 — unnamed: honest stub.
+unsafe extern "system" fn xuser_slot_0x28(
+    _this: *mut c_void,
+    _a: *mut c_void,
+    _b: *mut c_void,
+) -> HRESULT {
+    eprintln!("[netherite] GDK XUser vtable 0x28 called — not implemented");
+    E_NOTIMPL
+}
+
+// slot 0x38 — confirmed XUserAddAsync.
+unsafe extern "system" fn xuser_add_async(
+    _this: *mut c_void,
+    _options: u32,
+    _async_block: *mut c_void,
+) -> HRESULT {
+    eprintln!("[netherite] GDK XUserAddAsync called — not implemented (no Xbox auth handle yet)");
+    E_NOTIMPL
+}
+
+// slot 0x40 — confirmed XUserAddResult.
+unsafe extern "system" fn xuser_add_result(
+    _this: *mut c_void,
+    _async_block: *mut c_void,
+    _out_handle: *mut *mut c_void,
+) -> HRESULT {
+    eprintln!("[netherite] GDK XUserAddResult called — not implemented");
+    E_NOTIMPL
+}
+
+// slot 0x48 — unnamed.
+unsafe extern "system" fn xuser_slot_0x48(
+    _this: *mut c_void,
+    _a: *mut c_void,
+    _b: *mut c_void,
+) -> HRESULT {
+    eprintln!("[netherite] GDK XUser vtable 0x48 called — not implemented");
+    E_NOTIMPL
+}
+
+// slot 0x58 — candidate XUserGetLocalId / XUserGetId.
+unsafe extern "system" fn xuser_slot_0x58(
+    _this: *mut c_void,
+    _a: *mut c_void,
+    _b: *mut c_void,
+) -> HRESULT {
+    eprintln!("[netherite] GDK XUser vtable 0x58 called — not implemented");
+    E_NOTIMPL
+}
+
+// slot 0x60 — unnamed.
+unsafe extern "system" fn xuser_slot_0x60(
+    _this: *mut c_void,
+    _a: *mut c_void,
+    _b: *mut c_void,
+) -> HRESULT {
+    eprintln!("[netherite] GDK XUser vtable 0x60 called — not implemented");
+    E_NOTIMPL
+}
+
+// slot 0x68 — unnamed.
+unsafe extern "system" fn xuser_slot_0x68(
+    _this: *mut c_void,
+    _a: *mut c_void,
+    _b: *mut c_void,
+) -> HRESULT {
+    eprintln!("[netherite] GDK XUser vtable 0x68 called — not implemented");
+    E_NOTIMPL
+}
+
+// slot 0x98 — unnamed.
+unsafe extern "system" fn xuser_slot_0x98(
+    _this: *mut c_void,
+    _a: *mut c_void,
+    _b: *mut c_void,
+) -> HRESULT {
+    eprintln!("[netherite] GDK XUser vtable 0x98 called — not implemented");
+    E_NOTIMPL
+}
+
+// slot 0xa0 — (ptr, u32, u32, ptr, ptr).
+unsafe extern "system" fn xuser_slot_0xa0(
+    _this: *mut c_void,
+    _a: *mut c_void,
+    _b: u32,
+    _c: u32,
+    _d: *mut c_void,
+    _e: *mut c_void,
+) -> HRESULT {
+    eprintln!("[netherite] GDK XUser vtable 0xa0 called — not implemented");
+    E_NOTIMPL
+}
+
+// slot 0xb8 — (9 user args).
+unsafe extern "system" fn xuser_slot_0xb8(
+    _this: *mut c_void,
+    _a: *mut c_void,
+    _b: u32,
+    _c: *mut c_void,
+    _d: *mut c_void,
+    _e: *mut c_void,
+    _f: *mut c_void,
+    _g: *mut c_void,
+    _h: *mut c_void,
+    _i: *mut c_void,
+) -> HRESULT {
+    eprintln!("[netherite] GDK XUser vtable 0xb8 called — not implemented");
+    E_NOTIMPL
+}
+
+// slot 0xc0 — unnamed.
+unsafe extern "system" fn xuser_slot_0xc0(
+    _this: *mut c_void,
+    _a: *mut c_void,
+    _b: *mut c_void,
+) -> HRESULT {
+    eprintln!("[netherite] GDK XUser vtable 0xc0 called — not implemented");
+    E_NOTIMPL
+}
+
+// slot 0xc8 — (ptr, u64, ptr, ptr, ptr).
+unsafe extern "system" fn xuser_slot_0xc8(
+    _this: *mut c_void,
+    _a: *mut c_void,
+    _b: u64,
+    _c: *mut c_void,
+    _d: *mut c_void,
+    _e: *mut c_void,
+) -> HRESULT {
+    eprintln!("[netherite] GDK XUser vtable 0xc8 called — not implemented");
+    E_NOTIMPL
+}
+
+// slot 0x108 — candidate XUserRegisterForChangeEvent (4 ptrs).
+unsafe extern "system" fn xuser_slot_0x108(
+    _this: *mut c_void,
+    _a: *mut c_void,
+    _b: *mut c_void,
+    _c: *mut c_void,
+    _d: *mut c_void,
+) -> HRESULT {
+    eprintln!("[netherite] GDK XUser vtable 0x108 called — not implemented");
+    E_NOTIMPL
+}
+
+// slot 0x110 — candidate XUserUnregisterForChangeEvent: bool(ptr, bool).
+unsafe extern "system" fn xuser_slot_0x110(_this: *mut c_void, _a: *mut c_void, _b: u8) -> u8 {
+    let _ = _b;
+    eprintln!("[netherite] GDK XUser vtable 0x110 called — not implemented");
+    0
+}
+
+// Default stub for unused slots.
+unsafe extern "system" fn xuser_slot_default(
+    _this: *mut c_void,
+    _a: *mut c_void,
+    _b: *mut c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
+
+fn build_xuser_vtable() -> *const c_void {
+    // Runtime cast of fn pointers to usize is allowed (only const-eval forbids it).
+    let mut v: Box<[usize; 35]> = Box::new([0usize; 35]);
+    v[0] = xuser_query_interface as *const () as usize;
+    v[1] = xuser_add_ref as *const () as usize;
+    v[2] = xuser_release as *const () as usize;
+    v[3] = xuser_slot_0x18 as *const () as usize;
+    v[4] = xuser_close_handle as *const () as usize;
+    v[5] = xuser_slot_0x28 as *const () as usize;
+    v[6] = xuser_slot_default as *const () as usize;
+    v[7] = xuser_add_async as *const () as usize;
+    v[8] = xuser_add_result as *const () as usize;
+    v[9] = xuser_slot_0x48 as *const () as usize;
+    v[10] = xuser_slot_default as *const () as usize;
+    v[11] = xuser_slot_0x58 as *const () as usize;
+    v[12] = xuser_slot_0x60 as *const () as usize;
+    v[13] = xuser_slot_0x68 as *const () as usize;
+    for i in 14..=18 {
+        v[i] = xuser_slot_default as *const () as usize;
+    }
+    v[19] = xuser_slot_0x98 as *const () as usize;
+    v[20] = xuser_slot_0xa0 as *const () as usize;
+    v[21] = xuser_slot_default as *const () as usize;
+    v[22] = xuser_slot_default as *const () as usize;
+    v[23] = xuser_slot_0xb8 as *const () as usize;
+    v[24] = xuser_slot_0xc0 as *const () as usize;
+    v[25] = xuser_slot_0xc8 as *const () as usize;
+    for i in 26..=32 {
+        v[i] = xuser_slot_default as *const () as usize;
+    }
+    v[33] = xuser_slot_0x108 as *const () as usize;
+    v[34] = xuser_slot_0x110 as *const () as usize;
+    Box::leak(v).as_ptr() as *const c_void
+}
+
+// Hidden interface CEF4FAC0… (single slot 0x18, 5 user args).
+unsafe extern "system" fn hidden_slot_0x18(
+    _this: *mut c_void,
+    _a: *mut c_void,
+    _b: u32,
+    _c: *mut c_void,
+    _d: *mut c_void,
+    _e: *mut c_void,
+) -> HRESULT {
+    eprintln!("[netherite] GDK hidden interface (CEF4FAC0) slot 0x18 called — not implemented");
+    E_NOTIMPL
+}
+
+fn build_hidden_vtable() -> *const c_void {
+    let mut v: Box<[usize; 4]> = Box::new([0usize; 4]);
+    v[0] = xuser_query_interface as *const () as usize;
+    v[1] = xuser_add_ref as *const () as usize;
+    v[2] = xuser_release as *const () as usize;
+    v[3] = hidden_slot_0x18 as *const () as usize;
+    Box::leak(v).as_ptr() as *const c_void
+}
+
+// Register the vtables.
 
 /// The `QueryApiImpl` export of `xgameruntime.dll`.
 ///
@@ -688,8 +975,9 @@ pub unsafe extern "system" fn QueryApiImpl(
             unsafe { *out = table.cast_mut() };
             S_OK
         }
-        // No interface implemented yet. This is the honest, documented failure
-        // the original runtime also produces for an unregistered class.
+        // Interface not implemented by this runtime. This is the honest,
+        // documented failure the original runtime also produces for an
+        // unregistered class.
         None => REGDB_E_CLASSNOTREG,
     }
 }
@@ -768,10 +1056,10 @@ mod tests {
         let mut out: *mut c_void = std::ptr::null_mut();
         // SAFETY: all pointers are valid stack locals.
         let hr = unsafe { QueryApiImpl(&api_set, &interface, &mut out) };
-        // No vtable is registered yet, so a differing pair is not an argument
-        // error: it is the normal "class not registered" answer.
-        assert_eq!(hr, REGDB_E_CLASSNOTREG);
-        assert!(failed(hr));
+        // The second GUID selects the interface; CEF4FAC0 now has a registered
+        // vtable, so the differing pair resolves instead of "class not registered".
+        assert_eq!(hr, S_OK);
+        assert!(!out.is_null());
     }
 
     #[test]
