@@ -229,8 +229,8 @@ mod tests {
         let a_bytes = a_storage.as_mut_ptr().cast::<u8>();
         let b_bytes = b_storage.as_mut_ptr().cast::<u8>();
         unsafe {
-            std::ptr::copy_nonoverlapping(b".?AVX@@\0".as_ptr(), a_bytes.add(16), 7);
-            std::ptr::copy_nonoverlapping(b".?AVX@@\0".as_ptr(), b_bytes.add(16), 7);
+            std::ptr::copy_nonoverlapping(b".?AVX@@\0".as_ptr(), a_bytes.add(16), 8);
+            std::ptr::copy_nonoverlapping(b".?AVX@@\0".as_ptr(), b_bytes.add(16), 8);
         }
         let a = a_bytes.cast::<TypeDescriptor>();
         let b = b_bytes.cast::<TypeDescriptor>();
