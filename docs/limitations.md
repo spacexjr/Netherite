@@ -384,3 +384,12 @@ loader: precisam ser reconstruídos. Estado atual:
   devolve falha explícita (`0`) e o jogo segue por um caminho de fallback.
 
 Nenhum desses pontos é declarado "concluído"; são bloqueios documentados.
+
+## Bloqueio atual: crash em image+0x3b1176
+
+- **Natureza:** armadilha deliberada (`mov DWORD PTR ds:0, 0xdeadc0de`) em código original do jogo.
+- **Chamador:** `0x140ae2270` → `0x1403b1130` (trap).
+- **Validação que falha:** `0x140ad6b50` chama `0x140392840`, que executa chamada virtual (índice 2 da vtable) de um ponteiro COM em `[edi+0x3e8]`. Se a validação falhar (`[rbp+0xc0]=0`), o código entra no caminho de formatação com flags `0x1010008`, que contém a armadilha.
+- **Não é import não implementado:** nenhum stub é atingido antes do crash.
+- **Etapa 4 bloqueada** até que a causa da validação falha seja identificada.
+- **Próximo passo:** investigar a interface COM em `[edi+0x3e8]` e o que sua vtable[2] faz.
