@@ -164,7 +164,7 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 - [x] CRT C (UCRT): 199/199 imports do manifesto com implementação.
 - [x] MSVCP140: **162/174 imports implementados, 12 parciais, 0 explicitamente não suportados**. A cobertura é medida por `scripts/msvcp140-coverage.py` e publicada em `analysis/reports/msvcp140-coverage.md`; os 12 desvios não devem ser marcados como compatíveis.
 - [ ] Fechar os 12 desvios do MSVCP140 conforme o relatório (PPL/ETW, marshaling COM, NLS/colação e streambuf de `std::cout`).
-- [ ] VCRUNTIME140/VCRUNTIME140_1: etapa iniciada; inventário de 25 imports. Completar e testar cada helper conforme ABI MSVC, incluindo gerenciamento de memória, RTTI, exceções e `setjmp`/`longjmp`.
+- [ ] VCRUNTIME140/VCRUNTIME140_1: etapa em andamento. `ip_to_state` agora usa endereços relativos à função; `__std_exception_copy/destroy` usam o alocador de heap real (liberação efetiva); `_CxxThrowException` recupera a base de imagem do chamador; FH3 faz correspondência de tipos (nome decorado) entre exceção lançada e `catch`; FH4 possui parser próprio (FuncInfo4, unwind, try/catch com correspondência de tipos); `__C_specific_handler` avalia filtros `__except` e executa `__finally`. `__intrinsic_setjmp`/`longjmp` implementados com layout MSVC `_JUMP_BUFFER` (256 bytes), pendente validação.
 - [ ] Validar VCRUNTIME com fixtures compiladas em MSVC e testes ABI; não contar um símbolo apenas registrado no resolver como implementação funcional.
 
 ---

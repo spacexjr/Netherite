@@ -102,7 +102,8 @@ implementação ainda não existe).
 - `MSVCP140` (174 imports, ver `analysis/reports/msvcp140-coverage.md`): **152
   implementados**, **22 parciais** (documentados), **0 no scaffold** e **0 sem
   handler**.
-  `VCRUNTIME140*`: 9 handlers compartilhados de memória/string e 16 imports
+  `VCRUNTIME140*`: 15 imports implementados (EH, std::exception, type_info,
+  setjmp/longjmp) de 25 totais; FH4/setjmp pendentes de validação.
   sem implementação.
 - O bloco C++ ainda exige ABI real para `basic_ios`/`basic_ostream` e
   formatadores, `codecvt`/`numpunct`/`time_get`/`time_put`. `_CxxThrowException`
