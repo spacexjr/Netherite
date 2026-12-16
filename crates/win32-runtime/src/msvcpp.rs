@@ -978,7 +978,20 @@ pub extern "win64" fn throw_regex_error(code: i32) -> ! {
 }
 
 /// `void std::_Throw_Cpp_error(int)` — `std::system_error` with an error code.
+#[unsafe(naked)]
 pub extern "win64" fn throw_cpp_error(code: i32) -> ! {
+    core::arch::naked_asm!(
+        "mov rdx, [rsp]",
+        "jmp {}",
+        sym throw_cpp_error_impl,
+    )
+}
+
+pub extern "win64" fn throw_cpp_error_impl(code: i32, caller: usize) -> ! {
+    eprintln!(
+        "[netherite] MSVCP140: throw_cpp_error caller=0x{caller:x} (rva 0x{:x})",
+        caller.wrapping_sub(0x140000000)
+    );
     eprintln!("[netherite] MSVCP140: std::system_error thrown (code {code})");
     throw_std("system_error", None)
 }

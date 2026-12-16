@@ -928,6 +928,12 @@ pub extern "win64" fn cxx_throw_exception_impl(
         &mut image_base,
         std::ptr::null_mut(),
     );
+    eprintln!(
+        "[netherite] CxxThrowException: return_address=0x{:x} \
+         image_base=0x{image_base:x} rva=0x{:x}",
+        return_address as usize,
+        (return_address as u64).wrapping_sub(image_base)
+    );
     let params = [
         EH_MAGIC_NUMBER1 as usize,
         object as usize,

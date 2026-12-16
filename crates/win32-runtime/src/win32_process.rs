@@ -126,6 +126,19 @@ pub extern "win64" fn tls_set_value(index: u32, value: usize) -> i32 {
 }
 
 // ---------------------------------------------------------------------------
+// WER (Windows Error Reporting) — minimal no-ops
+// ---------------------------------------------------------------------------
+
+/// `HRESULT WerRegisterCustomMetadata(PCWSTR key, PCWSTR value)`
+///
+/// No-op: Netherite does not forward custom crash metadata to WER. Returning
+/// `S_OK` keeps callers (which treat a non-null `GetProcAddress` result as
+/// success) on the boot path; the metadata is not observable by the game.
+pub extern "win64" fn wer_register_custom_metadata(_key: *const u16, _value: *const u16) -> i32 {
+    0 // S_OK
+}
+
+// ---------------------------------------------------------------------------
 // Processor / WOW64 / startup info
 // ---------------------------------------------------------------------------
 

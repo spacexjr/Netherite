@@ -28,6 +28,13 @@ const REG_RBP: usize = 10;
 const REG_RSP: usize = 15;
 const REG_RIP: usize = 16;
 const REG_CR2: usize = 22;
+const REG_RAX: usize = 13;
+const REG_RCX: usize = 14;
+const REG_RDX: usize = 12;
+const REG_RSI: usize = 9;
+const REG_RDI: usize = 8;
+const REG_R8: usize = 0;
+const REG_R9: usize = 1;
 
 static IMAGE_BASE: AtomicU64 = AtomicU64::new(0);
 
@@ -57,12 +64,25 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
     let rsp = reg(ucontext, REG_RSP);
     let rbp = reg(ucontext, REG_RBP);
     let fault = reg(ucontext, REG_CR2);
+    let rax = reg(ucontext, REG_RAX);
+    let rcx = reg(ucontext, REG_RCX);
+    let rdx = reg(ucontext, REG_RDX);
+    let rsi = reg(ucontext, REG_RSI);
+    let rdi = reg(ucontext, REG_RDI);
+    let r8 = reg(ucontext, REG_R8);
+    let r9 = reg(ucontext, REG_R9);
+    let ret_on_stack = unsafe { (rsp as *const u64).read_unaligned() };
     let base = IMAGE_BASE.load(Ordering::Relaxed);
     let rva = rip.wrapping_sub(base);
     eprintln!(
         "[netherite] signal {signal}: rip=0x{rip:x} (image+0x{rva:x}) \
          rsp=0x{rsp:x} rbp=0x{rbp:x} fault=0x{fault:x}"
     );
+    eprintln!(
+        "[netherite]   rax=0x{rax:x} rcx=0x{rcx:x} rdx=0x{rdx:x} \
+         rsi=0x{rsi:x} rdi=0x{rdi:x} r8=0x{r8:x} r9=0x{r9:x}"
+    );
+    eprintln!("[netherite]   [rsp]=0x{ret_on_stack:x} (image+0x{:x})", ret_on_stack.wrapping_sub(base));
     // Walk the frame-pointer chain so the caller can be identified.
     let mut frame = rbp;
     for depth in 0..16 {
@@ -70,8 +90,8 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
             break;
         }
         // SAFETY: best-effort stack walk; stop on obviously bad frames.
-        let ret = unsafe { *(frame as *const u64).add(1) };
-        let prev = unsafe { *(frame as *const u64) };
+        let ret = unsafe { (frame as *const u64).add(1).read_unaligned() };
+        let prev = unsafe { (frame as *const u64).read_unaligned() };
         let rva = ret.wrapping_sub(base);
         eprintln!("[netherite]   frame {depth}: rbp=0x{frame:x} ret=0x{ret:x} (image+0x{rva:x})");
         if ret == 0 {

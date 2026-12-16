@@ -77,6 +77,57 @@ pub extern "win64" fn co_task_mem_free(ptr: *mut core::ffi::c_void) {
     // (No size tracking implemented.)
 }
 
+/// `HRESULT CoCreateGuid(GUID *pguid)`
+///
+/// Fills the caller's 16-byte GUID with a freshly generated RFC 4122
+/// version-4 (random) UUID. Returns `S_OK` on success and `E_INVALIDARG`
+/// when the destination pointer is null.
+pub extern "win64" fn co_create_guid(pguid: *mut u8) -> i32 {
+    const S_OK: i32 = 0;
+    const E_INVALIDARG: i32 = 0x8007_0057u32 as i32;
+    if pguid.is_null() {
+        return E_INVALIDARG;
+    }
+    // Read 16 random bytes from the kernel CSPRNG.
+    let mut bytes = [0u8; 16];
+    let mut filled = 0usize;
+    // Prefer getrandom(2) via a direct syscall so we do not depend on libc.
+    while filled < bytes.len() {
+        let n: isize;
+        unsafe {
+            core::arch::asm!(
+                "syscall",
+                inlateout("rax") 318usize => n, // SYS_getrandom
+                in("rdi") bytes.as_mut_ptr().add(filled),
+                in("rsi") bytes.len() - filled,
+                in("rdx") 0usize, // flags: blocking not required for small reads
+                lateout("rcx") _,
+                lateout("r11") _,
+            );
+        }
+        if n <= 0 {
+            // Fallback to /dev/urandom if the syscall is unavailable.
+            if let Ok(data) = std::fs::read("/dev/urandom") {
+                let take = data.len().min(bytes.len() - filled);
+                bytes[filled..filled + take].copy_from_slice(&data[..take]);
+                filled += take;
+                continue;
+            }
+            return E_INVALIDARG;
+        }
+        filled += n as usize;
+    }
+    // Version 4: time_hi_and_version high nibble = 0x4.
+    bytes[6] = (bytes[6] & 0x0F) | 0x40;
+    // Variant 1 (RFC 4122): clock_seq_hi_and_reserved top two bits = 10.
+    bytes[8] = (bytes[8] & 0x3F) | 0x80;
+    // SAFETY: pguid is non-null and points to a writable 16-byte GUID.
+    unsafe {
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), pguid, 16);
+    }
+    S_OK
+}
+
 pub extern "win64" fn co_task_mem_realloc(
     ptr: *mut core::ffi::c_void,
     size: usize,

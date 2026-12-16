@@ -42,6 +42,18 @@ const IID_HIDDEN: Guid = Guid {
     data3: 0x4A94,
     data4: [0xA1, 0x19, 0x4C, 0x43, 0xF9, 0xEB, 0x5B, 0x74],
 };
+const IID_E349BD1A: Guid = Guid {
+    data1: 0xE349_BD1A,
+    data2: 0xFC20,
+    data3: 0x4E40,
+    data4: [0xB9, 0x9C, 0x41, 0x78, 0xCC, 0x6B, 0x40, 0x9F],
+};
+const IID_073B7DCB: Guid = Guid {
+    data1: 0x073B_7DCB,
+    data2: 0x1FCF,
+    data3: 0x4030,
+    data4: [0x94, 0xBE, 0xE3, 0xC9, 0xEB, 0x62, 0x34, 0x28],
+};
 
 fn guid_eq(a: &Guid, b: &Guid) -> bool {
     a.data1 == b.data1 && a.data2 == b.data2 && a.data3 == b.data3 && a.data4 == b.data4
@@ -152,6 +164,22 @@ unsafe extern "win64" fn hidden_0x18(
     _e: *mut c_void,
 ) -> i32 {
     eprintln!("[netherite] GDK hidden interface (CEF4FAC0) slot 0x18 called — not implemented");
+    E_NOTIMPL
+}
+
+// E349BD1A interface (2 thunks, slots 0x20 and 0x28) — stubs.
+unsafe extern "win64" fn e349_0x20(_this: *mut c_void, _a: *mut c_void, _b: *mut c_void) -> i32 {
+    eprintln!("[netherite] GDK E349BD1A vtable 0x20 called — not implemented");
+    E_NOTIMPL
+}
+unsafe extern "win64" fn e349_0x28(_this: *mut c_void, _a: *mut c_void, _b: *mut c_void) -> i32 {
+    eprintln!("[netherite] GDK E349BD1A vtable 0x28 called — not implemented");
+    E_NOTIMPL
+}
+
+// 073B7DCB interface (15 thunks, slots 0x60..0xe8) — generic stubs.
+unsafe extern "win64" fn slot_073b(_this: *mut c_void) -> i32 {
+    eprintln!("[netherite] GDK 073B vtable slot called — not implemented");
     E_NOTIMPL
 }
 
@@ -283,8 +311,38 @@ fn build_hidden_vtable() -> *const c_void {
     Box::leak(v).as_ptr() as *const c_void
 }
 
+fn build_e349_vtable() -> *const c_void {
+    // Slots up to 0x28 => index 5 (0x28/8=5). Allocate 8 for safety.
+    let mut v: Box<[usize; 8]> = Box::new([0usize; 8]);
+    let d = stub2 as *const () as usize;
+    for i in 0..8 {
+        v[i] = d;
+    }
+    v[0] = qi as *const () as usize;
+    v[1] = add_ref as *const () as usize;
+    v[2] = release as *const () as usize;
+    v[4] = e349_0x20 as *const () as usize; // 0x20/8=4
+    v[5] = e349_0x28 as *const () as usize; // 0x28/8=5
+    Box::leak(v).as_ptr() as *const c_void
+}
+
+fn build_i073b_vtable() -> *const c_void {
+    // Slots up to 0xe8 => index 29 (0xe8/8=29). Allocate 32.
+    let mut v: Box<[usize; 32]> = Box::new([0usize; 32]);
+    let d = slot_073b as *const () as usize;
+    for i in 0..32 {
+        v[i] = d;
+    }
+    v[0] = qi as *const () as usize;
+    v[1] = add_ref as *const () as usize;
+    v[2] = release as *const () as usize;
+    Box::leak(v).as_ptr() as *const c_void
+}
+
 static XUSER_VTABLE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 static HIDDEN_VTABLE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+static E349_VTABLE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+static I073B_VTABLE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 
 fn xuser_vtable_ptr() -> *const c_void {
     *XUSER_VTABLE_PTR.get_or_init(|| build_xuser_vtable() as usize) as *const c_void
@@ -292,6 +350,85 @@ fn xuser_vtable_ptr() -> *const c_void {
 
 fn hidden_vtable_ptr() -> *const c_void {
     *HIDDEN_VTABLE_PTR.get_or_init(|| build_hidden_vtable() as usize) as *const c_void
+}
+
+fn e349_vtable_ptr() -> *const c_void {
+    *E349_VTABLE_PTR.get_or_init(|| build_e349_vtable() as usize) as *const c_void
+}
+
+fn i073b_vtable_ptr() -> *const c_void {
+    *I073B_VTABLE_PTR.get_or_init(|| build_i073b_vtable() as usize) as *const c_void
+}
+
+// ---------------------------------------------------------------------------
+// Interface instances (the EXE dereferences the returned pointer as an object
+// whose first field is the vtable pointer; returning the vtable itself made
+// `*rcx` read the first vtable slot as a vtable and crash in guard dispatch).
+// ---------------------------------------------------------------------------
+
+#[repr(C)]
+struct XUserInstance {
+    vtable: *const c_void,
+}
+
+#[repr(C)]
+struct HiddenInstance {
+    vtable: *const c_void,
+}
+
+#[repr(C)]
+struct E349Instance {
+    vtable: *const c_void,
+}
+
+#[repr(C)]
+struct I073BInstance {
+    vtable: *const c_void,
+}
+
+static XUSER_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+static HIDDEN_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+static E349_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+static I073B_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+
+fn xuser_instance_ptr() -> *mut c_void {
+    *XUSER_INSTANCE_PTR
+        .get_or_init(|| {
+            let b = Box::new(XUserInstance {
+                vtable: xuser_vtable_ptr(),
+            });
+            Box::leak(b) as *mut XUserInstance as *mut c_void as usize
+        }) as *mut c_void
+}
+
+fn hidden_instance_ptr() -> *mut c_void {
+    *HIDDEN_INSTANCE_PTR
+        .get_or_init(|| {
+            let b = Box::new(HiddenInstance {
+                vtable: hidden_vtable_ptr(),
+            });
+            Box::leak(b) as *mut HiddenInstance as *mut c_void as usize
+        }) as *mut c_void
+}
+
+fn e349_instance_ptr() -> *mut c_void {
+    *E349_INSTANCE_PTR
+        .get_or_init(|| {
+            let b = Box::new(E349Instance {
+                vtable: e349_vtable_ptr(),
+            });
+            Box::leak(b) as *mut E349Instance as *mut c_void as usize
+        }) as *mut c_void
+}
+
+fn i073b_instance_ptr() -> *mut c_void {
+    *I073B_INSTANCE_PTR
+        .get_or_init(|| {
+            let b = Box::new(I073BInstance {
+                vtable: i073b_vtable_ptr(),
+            });
+            Box::leak(b) as *mut I073BInstance as *mut c_void as usize
+        }) as *mut c_void
 }
 
 // ---------------------------------------------------------------------------
@@ -307,26 +444,43 @@ pub extern "win64" fn query_api_impl(
         return E_POINTER;
     }
     let (a, b) = unsafe { (*iid, *iid2) };
-    let table = if guid_eq(&b, &IID_XUSER) || guid_eq(&b, &IID_HIDDEN) {
+    eprintln!("[netherite] GDK QueryApiImpl iid1={:08x}-{:04x}-{:04x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x} iid2={:08x}",
+        a.data1, a.data2, a.data3, a.data4[0], a.data4[1], a.data4[2], a.data4[3], a.data4[4], a.data4[5], a.data4[6], a.data4[7],
+        b.data1);
+    // The EXE treats the returned pointer as an interface instance whose
+    // first field is the vtable pointer; returning the vtable itself made
+    // `*rcx` read the first vtable slot as a vtable and crash in the guard
+    // dispatch thunk (image+0xeea64f0). Return a persistent instance instead.
+    let instance = if guid_eq(&b, &IID_XUSER) || guid_eq(&b, &IID_HIDDEN) || guid_eq(&b, &IID_E349BD1A) || guid_eq(&b, &IID_073B7DCB) {
         if guid_eq(&b, &IID_XUSER) {
-            Some(xuser_vtable_ptr())
+            Some(xuser_instance_ptr())
+        } else if guid_eq(&b, &IID_HIDDEN) {
+            Some(hidden_instance_ptr())
+        } else if guid_eq(&b, &IID_E349BD1A) {
+            Some(e349_instance_ptr())
         } else {
-            Some(hidden_vtable_ptr())
+            Some(i073b_instance_ptr())
         }
     } else if guid_eq(&a, &IID_XUSER) {
-        Some(xuser_vtable_ptr())
+        Some(xuser_instance_ptr())
     } else if guid_eq(&a, &IID_HIDDEN) {
-        Some(hidden_vtable_ptr())
+        Some(hidden_instance_ptr())
+    } else if guid_eq(&a, &IID_E349BD1A) {
+        Some(e349_instance_ptr())
+    } else if guid_eq(&a, &IID_073B7DCB) {
+        Some(i073b_instance_ptr())
     } else {
         None
     };
-    match table {
-        Some(t) => {
-            unsafe { *out = t as *mut c_void };
+    let hr = match instance {
+        Some(p) => {
+            unsafe { *out = p };
             S_OK
         }
         None => REGDB_E_CLASSNOTREG,
-    }
+    };
+    eprintln!("[netherite] GDK QueryApiImpl -> 0x{hr:08x}");
+    hr
 }
 
 pub extern "win64" fn initialize_api_impl(_a: u64, _b: u64) -> i32 {
@@ -391,10 +545,36 @@ mod tests {
         assert!(out.is_null());
     }
     #[test]
-    fn xuser_iid_returns_vtable() {
+    fn xuser_iid_returns_instance() {
         let mut out: *mut c_void = std::ptr::null_mut();
         let hr = query_api_impl(&IID_XUSER, &IID_XUSER, &mut out);
         assert_eq!(hr, S_OK);
         assert!(!out.is_null());
+        // ABI: the returned pointer is an interface instance whose first
+        // field is the vtable pointer (not the vtable itself).
+        let first = unsafe { *(out as *const *const c_void) };
+        assert_eq!(first, xuser_vtable_ptr());
+        assert_ne!(out as usize, xuser_vtable_ptr() as usize);
+    }
+
+    #[test]
+    fn hidden_iid_returns_instance() {
+        let mut out: *mut c_void = std::ptr::null_mut();
+        let hr = query_api_impl(&IID_HIDDEN, &IID_HIDDEN, &mut out);
+        assert_eq!(hr, S_OK);
+        assert!(!out.is_null());
+        let first = unsafe { *(out as *const *const c_void) };
+        assert_eq!(first, hidden_vtable_ptr());
+        assert_ne!(out as usize, hidden_vtable_ptr() as usize);
+    }
+
+    #[test]
+    fn instance_ptr_is_stable_across_calls() {
+        let p1 = xuser_instance_ptr();
+        let p2 = xuser_instance_ptr();
+        assert_eq!(p1, p2);
+        let h1 = hidden_instance_ptr();
+        let h2 = hidden_instance_ptr();
+        assert_eq!(h1, h2);
     }
 }

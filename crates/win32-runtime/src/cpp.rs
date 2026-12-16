@@ -195,6 +195,7 @@ fn acquire_full(state: &MtxState) -> i32 {
 
 /// `int _Mtx_init_in_situ(_Mtx_t mtx, int type)`
 pub extern "win64" fn mtx_init_in_situ(handle: usize, kind: i32) -> i32 {
+    eprintln!("[netherite] cpp: mtx_init_in_situ handle=0x{handle:x} kind={kind}");
     init_mutex(handle, kind)
 }
 
@@ -235,10 +236,28 @@ pub extern "win64" fn mtx_destroy(handle: usize) {
 
 /// `int _Mtx_lock(_Mtx_t mtx)`
 pub extern "win64" fn mtx_lock(handle: usize) -> i32 {
-    match mutex_state(handle) {
-        Some(state) => lock_inner(&state, None),
-        None => THRD_ERROR,
+    if handle == 0 {
+        return THRD_ERROR;
     }
+    let state = match mutex_state(handle) {
+        Some(s) => s,
+        None => {
+            // Auto-initialise on first use: MSVC constructs std::mutex in place
+            // and some code paths (static/heap objects, condition variables)
+            // reach _Mtx_lock without a prior _Mtx_init_in_situ. Failing here
+            // would surface as a spurious io_error; initialising as a plain
+            // mutex matches MSVC's default std::mutex constructor.
+            eprintln!("[netherite] cpp: mtx_lock auto-init handle 0x{handle:x}");
+            if init_mutex(handle, 0) != THRD_SUCCESS {
+                return THRD_ERROR;
+            }
+            match mutex_state(handle) {
+                Some(s) => s,
+                None => return THRD_ERROR,
+            }
+        }
+    };
+    lock_inner(&state, None)
 }
 
 /// `int _Mtx_trylock(_Mtx_t mtx)`
@@ -293,6 +312,7 @@ fn init_condition(handle: usize) -> i32 {
 
 /// `int _Cnd_init_in_situ(_Cnd_t cond)`
 pub extern "win64" fn cnd_init_in_situ(handle: usize) -> i32 {
+    eprintln!("[netherite] cpp: cnd_init_in_situ handle=0x{handle:x}");
     init_condition(handle)
 }
 
@@ -374,6 +394,21 @@ fn wait_condition(condition: &CndState, mutex: &MtxState, deadline: Option<Insta
 
 /// `int _Cnd_wait(_Cnd_t cond, _Mtx_t mtx)`
 pub extern "win64" fn cnd_wait(condition: usize, mutex: usize) -> i32 {
+    if condition == 0 || mutex == 0 {
+        return THRD_ERROR;
+    }
+    if condition_state(condition).is_none() {
+        eprintln!("[netherite] cpp: cnd_wait auto-init cond 0x{condition:x}");
+        if init_condition(condition) != THRD_SUCCESS {
+            return THRD_ERROR;
+        }
+    }
+    if mutex_state(mutex).is_none() {
+        eprintln!("[netherite] cpp: cnd_wait auto-init mutex 0x{mutex:x}");
+        if init_mutex(mutex, 0) != THRD_SUCCESS {
+            return THRD_ERROR;
+        }
+    }
     match (condition_state(condition), mutex_state(mutex)) {
         (Some(condition), Some(mutex)) => wait_condition(&condition, &mutex, None),
         _ => THRD_ERROR,

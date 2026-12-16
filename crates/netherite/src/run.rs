@@ -17,6 +17,13 @@ use win32_runtime::NativeImports;
 
 mod segv;
 
+extern "C" {
+    fn mprotect(addr: usize, len: usize, prot: i32) -> i32;
+}
+fn libc_mprotect(addr: usize, len: usize, prot: i32) {
+    unsafe { mprotect(addr, len, prot); }
+}
+
 const GAME_MARKER: &str = "Minecraft.Windows.exe";
 const GAME_DIR_ENV: &str = "NETHERITE_GAME_DIR";
 const DEFAULT_TARGET: &str = "./Minecraft26.63GDK";
@@ -245,6 +252,9 @@ fn main() {
     );
 
     if enter {
+        // The original app expects its working directory to be the install
+        // folder (relative paths such as `.data/bootstrap.json`).
+        let _ = std::env::set_current_dir(&dir);
         println!("\n## Entering (experimental)\n");
         println!(
             "calling entry point 0x{:x}; the first unimplemented import will \
@@ -311,6 +321,7 @@ fn main() {
         }
         // SAFETY: imports are patched with explicit-failure stubs, so any
         // Windows dependency fails loudly instead of jumping to garbage.
+
         let code = unsafe { mapped.call_entry() };
         println!("entry point returned {code} (0x{code:x})");
     }

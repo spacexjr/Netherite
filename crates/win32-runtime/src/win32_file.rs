@@ -6,28 +6,92 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
+fn wide_to_string(path: *const u16) -> Option<String> {
+    if path.is_null() {
+        return None;
+    }
+    let mut len = 0usize;
+    unsafe {
+        while *path.add(len) != 0 {
+            len += 1;
+            if len > 32768 {
+                return None;
+            }
+        }
+    }
+    let slice = unsafe { std::slice::from_raw_parts(path, len) };
+    String::from_utf16(slice).ok()
+}
+
+fn ansi_to_string(path: *const i8) -> Option<String> {
+    if path.is_null() {
+        return None;
+    }
+    let mut len = 0usize;
+    unsafe {
+        while *path.add(len) != 0 {
+            len += 1;
+            if len > 32768 {
+                return None;
+            }
+        }
+    }
+    let slice = unsafe { std::slice::from_raw_parts(path as *const u8, len) };
+    String::from_utf8(slice.to_vec()).ok()
+}
+
 /// `BOOL CreateDirectoryW(LPCWSTR lpPathName, LPSECURITY_ATTRIBUTES lpSecurityAttributes)`
-pub extern "win64" fn create_directory_w(_path: *const u16, _security_attributes: *mut u8) -> i32 {
-    1
+pub extern "win64" fn create_directory_w(path: *const u16, _security_attributes: *mut u8) -> i32 {
+    let Some(s) = wide_to_string(path) else {
+        return 0;
+    };
+    match std::fs::create_dir(&s) {
+        Ok(()) => 1,
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => 1,
+        Err(_) => 0,
+    }
 }
 
 /// `BOOL CreateDirectoryA(LPCSTR lpPathName, LPSECURITY_ATTRIBUTES lpSecurityAttributes)`
-pub extern "win64" fn create_directory_a(_path: *const i8, _security_attributes: *mut u8) -> i32 {
-    1
+pub extern "win64" fn create_directory_a(path: *const i8, _security_attributes: *mut u8) -> i32 {
+    let Some(s) = ansi_to_string(path) else {
+        return 0;
+    };
+    match std::fs::create_dir(&s) {
+        Ok(()) => 1,
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => 1,
+        Err(_) => 0,
+    }
 }
 
 /// `BOOL DeleteFileW(LPCWSTR lpFileName)`
-pub extern "win64" fn delete_file_w(_path: *const u16) -> i32 {
-    1
+pub extern "win64" fn delete_file_w(path: *const u16) -> i32 {
+    let Some(s) = wide_to_string(path) else {
+        return 0;
+    };
+    match std::fs::remove_file(&s) {
+        Ok(()) => 1,
+        Err(_) => 0,
+    }
 }
 
 /// `BOOL DeleteFileA(LPCSTR lpFileName)`
-pub extern "win64" fn delete_file_a(_path: *const i8) -> i32 {
-    1
+pub extern "win64" fn delete_file_a(path: *const i8) -> i32 {
+    let Some(s) = ansi_to_string(path) else {
+        return 0;
+    };
+    match std::fs::remove_file(&s) {
+        Ok(()) => 1,
+        Err(_) => 0,
+    }
 }
 
 /// `BOOL FindClose(HANDLE hFindFile)`
-pub extern "win64" fn find_close(_handle: usize) -> i32 {
+pub extern "win64" fn find_close(handle: usize) -> i32 {
+    let mut guard = FIND_HANDLES.lock().unwrap();
+    if let Some(map) = guard.as_mut() {
+        map.remove(&handle);
+    }
     1
 }
 
@@ -47,38 +111,293 @@ impl Default for Win32FindData {
     }
 }
 
+use std::sync::Mutex;
+
+static FIND_HANDLES: Mutex<Option<std::collections::HashMap<usize, std::fs::ReadDir>>> =
+    Mutex::new(None);
+static FIND_COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
+
+fn fill_find_data(data: *mut Win32FindData, entry: &std::fs::DirEntry) {
+    if data.is_null() {
+        return;
+    }
+    let name = entry.file_name();
+    let name_str = name.to_string_lossy();
+    let mut wide: Vec<u16> = name_str.encode_utf16().collect();
+    wide.push(0);
+    let attrs = if entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+        FILE_ATTRIBUTE_DIRECTORY
+    } else {
+        FILE_ATTRIBUTE_NORMAL
+    };
+    unsafe {
+        (*data).dwFileAttributes = attrs;
+        (*data).cFileName = [0; 260];
+        for (i, c) in wide.iter().enumerate() {
+            if i < 260 {
+                (*data).cFileName[i] = *c;
+            }
+        }
+    }
+}
+
 /// `HANDLE FindFirstFileW(LPCWSTR lpFileName, LPWIN32_FIND_DATAW lpFindData)`
-pub extern "win64" fn find_first_file_w(_path: *const u16, _data: *mut Win32FindData) -> usize {
-    1
+pub extern "win64" fn find_first_file_w(path: *const u16, data: *mut Win32FindData) -> usize {
+    let Some(s) = wide_to_string(path) else {
+        return 0; // INVALID_HANDLE_VALUE
+    };
+    // Strip trailing wildcard (e.g. "*.*") to get the directory.
+    let dir = if let Some(idx) = s.rfind('\\') {
+        &s[..=idx]
+    } else if let Some(idx) = s.rfind('/') {
+        &s[..=idx]
+    } else {
+        "."
+    };
+    let dir = if dir.is_empty() { "." } else { dir };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    let handle = FIND_COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    {
+        let mut guard = FIND_HANDLES.lock().unwrap();
+        let map = guard.get_or_insert_with(std::collections::HashMap::new);
+        map.insert(handle, rd);
+    }
+    // Advance to first entry.
+    let mut map_guard = FIND_HANDLES.lock().unwrap();
+    if let Some(map) = map_guard.as_mut() {
+        if let Some(rd) = map.get_mut(&handle) {
+            if let Some(Ok(entry)) = rd.next() {
+                fill_find_data(data, &entry);
+            } else {
+                // No entries; close and return invalid.
+                map.remove(&handle);
+                return 0;
+            }
+        }
+    }
+    handle
 }
 
 /// `BOOL FindNextFileW(HANDLE hFindFile, LPWIN32_FIND_DATAW lpFindData)`
-pub extern "win64" fn find_next_file(_handle: usize, _data: *mut Win32FindData) -> i32 {
-    0
+pub extern "win64" fn find_next_file(handle: usize, data: *mut Win32FindData) -> i32 {
+    let mut guard = FIND_HANDLES.lock().unwrap();
+    let map = match guard.as_mut() {
+        Some(m) => m,
+        None => return 0,
+    };
+    let rd = match map.get_mut(&handle) {
+        Some(r) => r,
+        None => return 0,
+    };
+    match rd.next() {
+        Some(Ok(entry)) => {
+            fill_find_data(data, &entry);
+            1
+        }
+        _ => 0,
+    }
 }
 
+const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
+const FILE_ATTRIBUTE_NORMAL: u32 = 0x80;
+const INVALID_FILE_ATTRIBUTES: i32 = -1;
+
 /// `DWORD GetFileAttributesW(LPCWSTR lpFileName)`
-pub extern "win64" fn get_file_attributes_w(_path: *const u16) -> i32 {
-    0x80 // FILE_ATTRIBUTE_NORMAL
+pub extern "win64" fn get_file_attributes_w(path: *const u16) -> i32 {
+    let Some(s) = wide_to_string(path) else {
+        return INVALID_FILE_ATTRIBUTES;
+    };
+    match std::fs::metadata(&s) {
+        Ok(m) => {
+            if m.is_dir() {
+                FILE_ATTRIBUTE_DIRECTORY as i32
+            } else {
+                FILE_ATTRIBUTE_NORMAL as i32
+            }
+        }
+        Err(_) => INVALID_FILE_ATTRIBUTES,
+    }
+}
+
+/// `WIN32_FILE_ATTRIBUTE_DATA` (24 bytes on x64).
+#[repr(C)]
+pub struct Win32FileAttributeData {
+    pub dwFileAttributes: u32,
+    pub ftCreationTime: u64,
+    pub ftLastAccessTime: u64,
+    pub ftLastWriteTime: u64,
+    pub nFileSizeHigh: u32,
+    pub nFileSizeLow: u32,
 }
 
 /// `BOOL GetFileAttributesExW(LPCWstr lpFileName, GET_FILE_EX_INFO_LEVELS fInfoLevelId, LPVOID lpFileInformation)`
 pub extern "win64" fn get_file_attributes_ex_w(
-    _path: *const u16,
+    path: *const u16,
     _f_info_level_id: u32,
-    _lp_file_information: *mut u8,
+    lp_file_information: *mut u8,
 ) -> i32 {
-    0
+    if lp_file_information.is_null() {
+        return 0;
+    }
+    let Some(s) = wide_to_string(path) else {
+        return 0;
+    };
+    let Ok(m) = std::fs::metadata(&s) else {
+        return 0;
+    };
+    let attrs = if m.is_dir() {
+        FILE_ATTRIBUTE_DIRECTORY
+    } else {
+        FILE_ATTRIBUTE_NORMAL
+    };
+    let size = m.len();
+    let ft = (m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos() as u64).unwrap_or(0));
+    // Convert Unix nanos to Windows FILETIME (100ns since 1601). Approximate.
+    let filetime = ft / 100 + 116444736000000000u64;
+    unsafe {
+        let out = lp_file_information as *mut Win32FileAttributeData;
+        (*out).dwFileAttributes = attrs;
+        (*out).ftCreationTime = filetime;
+        (*out).ftLastAccessTime = filetime;
+        (*out).ftLastWriteTime = filetime;
+        (*out).nFileSizeHigh = (size >> 32) as u32;
+        (*out).nFileSizeLow = size as u32;
+    }
+    1
 }
 
 /// `BOOL GetDiskFreeSpaceExW(LPCWstr lpDirectoryName, PULARGE_INTEGER lpFreeBytesAvailable,`
 /// `PULARGE_INTEGER lpTotalNumberOfBytes, PULARGE_INTEGER lpTotalNumberOfFreeBytes)`
+#[repr(C)]
+struct LinuxStatFs {
+    f_type: u64,
+    f_bsize: u64,
+    f_blocks: u64,
+    f_bfree: u64,
+    f_bavail: u64,
+    f_files: u64,
+    f_ffree: u64,
+    f_fsid: [u32; 2],
+    f_namelen: u64,
+    f_frsize: u64,
+    f_flags: u64,
+    f_spare: [u64; 4],
+}
+
+fn path_to_cstr_wide(path: *const u16) -> Option<Vec<u8>> {
+    if path.is_null() {
+        return None;
+    }
+    let mut len = 0usize;
+    unsafe {
+        while *path.add(len) != 0 {
+            len += 1;
+        }
+    }
+    let wide = unsafe { std::slice::from_raw_parts(path, len) };
+    let s = String::from_utf16_lossy(wide);
+    let mut bytes = s.into_bytes();
+    bytes.push(0);
+    Some(bytes)
+}
+
+fn statfs_for(path: *const u16) -> Option<LinuxStatFs> {
+    let bytes = path_to_cstr_wide(path)?;
+    let mut buf = LinuxStatFs {
+        f_type: 0,
+        f_bsize: 0,
+        f_blocks: 0,
+        f_bfree: 0,
+        f_bavail: 0,
+        f_files: 0,
+        f_ffree: 0,
+        f_fsid: [0; 2],
+        f_namelen: 0,
+        f_frsize: 0,
+        f_flags: 0,
+        f_spare: [0; 4],
+    };
+    // SYS_statfs = 137 on x86_64.
+    let rc: isize;
+    unsafe {
+        core::arch::asm!(
+            "syscall",
+            inlateout("rax") 137usize => rc,
+            in("rdi") bytes.as_ptr(),
+            in("rsi") &mut buf as *mut LinuxStatFs,
+            lateout("rcx") _,
+            lateout("r11") _,
+        );
+    }
+    if rc != 0 {
+        return None;
+    }
+    Some(buf)
+}
+
 pub extern "win64" fn get_disk_free_space_ex_w(
-    _directory: *const u16,
-    _free_bytes_available: *mut u64,
-    _total_number_of_bytes: *mut u64,
-    _total_number_of_free_bytes: *mut u64,
+    directory: *const u16,
+    free_bytes_available: *mut u64,
+    total_number_of_bytes: *mut u64,
+    total_number_of_free_bytes: *mut u64,
 ) -> i32 {
+    let Some(st) = statfs_for(directory) else {
+        return 0;
+    };
+    let cluster = if st.f_bsize == 0 { 1 } else { st.f_bsize };
+    let total = st.f_blocks.saturating_mul(cluster);
+    let free = st.f_bfree.saturating_mul(cluster);
+    let avail = st.f_bavail.saturating_mul(cluster);
+    unsafe {
+        if !free_bytes_available.is_null() {
+            *free_bytes_available = avail;
+        }
+        if !total_number_of_bytes.is_null() {
+            *total_number_of_bytes = total;
+        }
+        if !total_number_of_free_bytes.is_null() {
+            *total_number_of_free_bytes = free;
+        }
+    }
+    1
+}
+
+/// `BOOL GetDiskFreeSpaceW(LPCWSTR lpRootPathName, LPDWORD lpSectorsPerCluster,
+/// LPDWORD lpBytesPerSector, LPDWORD lpNumberOfFreeClusters,
+/// LPDWORD lpTotalNumberOfClusters)`
+pub extern "win64" fn get_disk_free_space_w(
+    root_path: *const u16,
+    sectors_per_cluster: *mut u32,
+    bytes_per_sector: *mut u32,
+    number_of_free_clusters: *mut u32,
+    total_number_of_clusters: *mut u32,
+) -> i32 {
+    let Some(st) = statfs_for(root_path) else {
+        return 0;
+    };
+    // Use 512-byte sectors and derive clusters from the filesystem block size.
+    const BYTES_PER_SECTOR: u32 = 512;
+    let spc = if st.f_bsize >= BYTES_PER_SECTOR as u64 {
+        (st.f_bsize / BYTES_PER_SECTOR as u64) as u32
+    } else {
+        1
+    };
+    unsafe {
+        if !sectors_per_cluster.is_null() {
+            *sectors_per_cluster = if spc == 0 { 1 } else { spc };
+        }
+        if !bytes_per_sector.is_null() {
+            *bytes_per_sector = BYTES_PER_SECTOR;
+        }
+        if !number_of_free_clusters.is_null() {
+            *number_of_free_clusters = st.f_bfree.min(u32::MAX as u64) as u32;
+        }
+        if !total_number_of_clusters.is_null() {
+            *total_number_of_clusters = st.f_blocks.min(u32::MAX as u64) as u32;
+        }
+    }
     1
 }
 
@@ -142,18 +461,18 @@ mod tests {
     #[test]
     fn file_stub_basic() {
         // All create/delete/find functions return success/stub values.
-        assert_eq!(create_directory_w(std::ptr::null(), std::ptr::null()), 1);
-        assert_eq!(create_directory_a(std::ptr::null(), std::ptr::null()), 1);
-        assert_eq!(delete_file_w(std::ptr::null()), 1);
-        assert_eq!(delete_file_a(std::ptr::null()), 1);
+        assert_eq!(create_directory_w(std::ptr::null(), std::ptr::null_mut()), 0);
+        assert_eq!(create_directory_a(std::ptr::null(), std::ptr::null_mut()), 0);
+        assert_eq!(delete_file_w(std::ptr::null()), 0);
+        assert_eq!(delete_file_a(std::ptr::null()), 0);
         assert_eq!(find_close(0), 1);
         let mut data = Win32FindData::default();
-        assert_eq!(find_first_file_w(std::ptr::null(), &mut data), 1);
+        assert_eq!(find_first_file_w(std::ptr::null(), &mut data), 0);
         assert_eq!(find_next_file(1, &mut data), 0);
-        assert_eq!(get_file_attributes_w(std::ptr::null()), 0x80);
-        assert_eq!(get_file_attributes_ex_w(std::ptr::null(), 0, std::ptr::null()), 0);
-        assert_eq!(get_disk_free_space_ex_w(std::ptr::null(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()), 1);
-        assert_eq!(get_file_information_by_handle(0, std::ptr::null()), 0);
+        assert_eq!(get_file_attributes_w(std::ptr::null()), -1);
+        assert_eq!(get_file_attributes_ex_w(std::ptr::null(), 0, std::ptr::null_mut()), 0);
+        assert_eq!(get_disk_free_space_ex_w(std::ptr::null(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()), 0);
+        assert_eq!(get_file_information_by_handle(0, std::ptr::null_mut()), 0);
         assert_eq!(get_file_size_ex(0, std::ptr::null_mut()), 0);
         assert_eq!(read_file(0, std::ptr::null_mut(), 0, std::ptr::null_mut(), std::ptr::null_mut()), 0);
         assert_eq!(set_file_attributes_w(std::ptr::null(), 0), 1);

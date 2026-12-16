@@ -59,6 +59,9 @@ pub extern "win64" fn memchr(buffer: *const u8, value: i32, count: usize) -> *co
 
 /// `size_t strlen(const char *text)`
 pub extern "win64" fn strlen(text: *const i8) -> usize {
+    if text.is_null() {
+        return 0;
+    }
     let mut length = 0;
     unsafe {
         while *text.add(length) != 0 {
@@ -127,6 +130,9 @@ pub extern "win64" fn wcsstr(haystack: *const u16, needle: *const u16) -> *const
 }
 /// `size_t wcslen(const wchar_t *text)`
 pub extern "win64" fn wcslen(text: *const u16) -> usize {
+    if text.is_null() {
+        return 0;
+    }
     let mut length = 0;
     unsafe {
         while *text.add(length) != 0 {

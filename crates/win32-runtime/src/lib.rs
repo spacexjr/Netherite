@@ -61,6 +61,8 @@ pub mod tls;
 pub mod unwind;
 pub mod vcruntime;
 pub mod win32_process;
+pub mod win32_file;
+pub mod win32_registry;
 pub mod win32_time;
 pub mod winappruntime;
 pub mod winsock;
@@ -1435,6 +1437,8 @@ const SYMBOLS: &[&str] = &[
     "ShellExecuteExW",
     "CoTaskMemAlloc",
     "CoTaskMemFree",
+    "CoInitializeEx",
+    "CoCreateGuid",
     "GetCurrentPackageFamilyName",
 ];
 
@@ -1466,6 +1470,11 @@ pub fn implementation_address(symbol: &str) -> Option<u64> {
         "Sleep" => address_of!(sleep),
         "IsDebuggerPresent" => address_of!(is_debugger_present),
         "IsProcessorFeaturePresent" => address_of!(is_processor_feature_present),
+        "WerRegisterCustomMetadata" => address_of!(crate::win32_process::wer_register_custom_metadata),
+        "TlsAlloc" => address_of!(crate::win32_process::tls_alloc),
+        "TlsFree" => address_of!(crate::win32_process::tls_free),
+        "TlsGetValue" => address_of!(crate::win32_process::tls_get_value),
+        "TlsSetValue" => address_of!(crate::win32_process::tls_set_value),
         "_initterm_e" => address_of!(initterm_e),
         "_initterm" => address_of!(initterm),
         "_set_app_type" => address_of!(set_app_type),
@@ -1955,11 +1964,37 @@ pub fn implementation_address(symbol: &str) -> Option<u64> {
         "GetModuleFileNameW" => address_of!(crate::win32_process::get_module_file_name_w),
         "GetModuleFileNameA" => address_of!(crate::win32_process::get_module_file_name_a),
         "GetCurrentPackageFamilyName" => address_of!(crate::win32_process::get_current_package_family_name),
+        "GetFileAttributesExW" => address_of!(crate::win32_file::get_file_attributes_ex_w),
+        "RegCloseKey" => address_of!(crate::win32_registry::reg_close_key),
+        "RegCreateKeyExA" => address_of!(crate::win32_registry::reg_create_key_ex_a),
+        "RegOpenKeyExA" => address_of!(crate::win32_registry::reg_open_key_ex_a),
+        "RegOpenKeyExW" => address_of!(crate::win32_registry::reg_open_key_ex_w),
+        "RegOpenKeyW" => address_of!(crate::win32_registry::reg_open_key_w),
+        "RegQueryValueExA" => address_of!(crate::win32_registry::reg_query_value_ex_a),
+        "RegQueryValueExW" => address_of!(crate::win32_registry::reg_query_value_ex_w),
+        "RegSetValueExA" => address_of!(crate::win32_registry::reg_set_value_ex_a),
+        "GetFileAttributesW" => address_of!(crate::win32_file::get_file_attributes_w),
+        "CreateDirectoryW" => address_of!(crate::win32_file::create_directory_w),
+        "CreateDirectoryA" => address_of!(crate::win32_file::create_directory_a),
+        "DeleteFileW" => address_of!(crate::win32_file::delete_file_w),
+        "DeleteFileA" => address_of!(crate::win32_file::delete_file_a),
+        "FindClose" => address_of!(crate::win32_file::find_close),
+        "FindFirstFileW" => address_of!(crate::win32_file::find_first_file_w),
+        "FindNextFileW" => address_of!(crate::win32_file::find_next_file),
+        "GetDiskFreeSpaceExW" => address_of!(crate::win32_file::get_disk_free_space_ex_w),
+    "GetDiskFreeSpaceW" => address_of!(crate::win32_file::get_disk_free_space_w),
+        "GetFileInformationByHandle" => address_of!(crate::win32_file::get_file_information_by_handle),
+        "GetFileSizeEx" => address_of!(crate::win32_file::get_file_size_ex),
+        "ReadFile" => address_of!(crate::win32_file::read_file),
+        "SetFileAttributesW" => address_of!(crate::win32_file::set_file_attributes_w),
+        "SetFileTime" => address_of!(crate::win32_file::set_file_time),
+        "WriteFile" => address_of!(crate::win32_file::write_file),
         "SHGetKnownFolderPath" => address_of!(crate::shell::sh_get_known_folder_path),
         "ShellExecuteExW" => address_of!(crate::shell::shell_execute_ex_w),
         "CoTaskMemAlloc" => address_of!(crate::com::co_task_mem_alloc),
         "CoTaskMemFree" => address_of!(crate::com::co_task_mem_free),
         "CoInitializeEx" => address_of!(crate::com::co_initialize_ex),
+        "CoCreateGuid" => address_of!(crate::com::co_create_guid),
         "MddBootstrapInitialize2" => {
             address_of!(crate::winappruntime::mdd_bootstrap_initialize2)
         }
