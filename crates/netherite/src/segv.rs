@@ -63,6 +63,26 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
         "[netherite] signal {signal}: rip=0x{rip:x} (image+0x{rva:x}) \
          rsp=0x{rsp:x} rbp=0x{rbp:x} fault=0x{fault:x}"
     );
+    // Walk the frame-pointer chain so the caller can be identified.
+    let mut frame = rbp;
+    for depth in 0..16 {
+        if frame == 0 || frame < 0x1000 {
+            break;
+        }
+        // SAFETY: best-effort stack walk; stop on obviously bad frames.
+        let ret = unsafe { *(frame as *const u64).add(1) };
+        let prev = unsafe { *(frame as *const u64) };
+        let rva = ret.wrapping_sub(base);
+        eprintln!("[netherite]   frame {depth}: rbp=0x{frame:x} ret=0x{ret:x} (image+0x{rva:x})");
+        if ret == 0 {
+            break;
+        }
+        frame = prev;
+        if frame <= rbp {
+            // Avoid infinite loops on corrupted chains.
+            // (rbp should strictly decrease toward lower addresses.)
+        }
+    }
     eprintln!("[netherite] no signal handler is faked; aborting");
     std::process::abort();
 }
