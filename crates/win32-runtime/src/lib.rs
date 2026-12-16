@@ -912,6 +912,7 @@ fn is_win32_family(library: &str) -> bool {
         || l.starts_with("imm32")
         || l.starts_with("dwmapi")
         || l.starts_with("werhandler")
+        || l.starts_with("shcore")
 }
 
 /// Table of the implemented symbols.
@@ -1968,6 +1969,7 @@ pub fn implementation_address(symbol: &str) -> Option<u64> {
         "GetCurrentPackageFamilyName" => address_of!(crate::win32_process::get_current_package_family_name),
         "initWERHandler" => address_of!(crate::errors::init_wer_handler),
         "GetCommandLineW" => address_of!(crate::win32_process::get_command_line_w),
+        "CommandLineToArgvW" => address_of!(crate::argv::command_line_to_argv_w),
         "GetFileAttributesExW" => address_of!(crate::win32_file::get_file_attributes_ex_w),
         "RegCloseKey" => address_of!(crate::win32_registry::reg_close_key),
         "RegCreateKeyExA" => address_of!(crate::win32_registry::reg_create_key_ex_a),

@@ -39,7 +39,7 @@ pub extern "win64" fn set_new_mode(new_mode: i32) -> i32 {
 }
 
 /// `HEAP_ZERO_MEMORY` / `GMEM_ZEROINIT` / `LMEM_ZEROINIT` — zero the block.
-const MEM_ZEROINIT: u32 = 0x0000_0040;
+pub const MEM_ZEROINIT: u32 = 0x0000_0040;
 /// `HEAP_ZERO_MEMORY`.
 const HEAP_ZERO_MEMORY: u32 = 0x0000_0008;
 

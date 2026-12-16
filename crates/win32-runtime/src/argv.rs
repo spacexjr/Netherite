@@ -143,6 +143,100 @@ pub fn argc() -> i32 {
     ARGC.load(Ordering::Relaxed)
 }
 
+/// `LPWSTR *CommandLineToArgvW(LPCWSTR lpCmdLine, int *pNumArgs)`
+///
+/// Parses a Win32 command line into an argument vector, allocating both the
+/// pointer array and each null-terminated wide string with `LocalAlloc`
+/// (`LMEM_FIXED | LMEM_ZEROINIT`). The caller frees the result with
+/// `LocalFree`.
+///
+/// Returns null when `lpCmdLine` is null; otherwise returns a pointer to a
+/// null-terminated array of wide-string pointers and writes the argument
+/// count to `*pNumArgs`.
+///
+/// provenance: reimplemented — evidence: Win32 CommandLineToArgvW semantics
+/// and the existing `parse()` in this module.
+pub extern "win64" fn command_line_to_argv_w(
+    lp_cmd_line: *const u16,
+    p_num_args: *mut i32,
+) -> *mut *mut u16 {
+    if lp_cmd_line.is_null() {
+        if !p_num_args.is_null() {
+            // SAFETY: caller-provided output pointer.
+            unsafe { *p_num_args = 0; }
+        }
+        return std::ptr::null_mut();
+    }
+
+    // Read the wide string up to the null terminator.
+    let mut len = 0usize;
+    // SAFETY: lp_cmd_line points to a null-terminated wide string by contract.
+    unsafe {
+        while *lp_cmd_line.add(len) != 0 {
+            len += 1;
+        }
+    }
+    let slice = unsafe { std::slice::from_raw_parts(lp_cmd_line, len) };
+    let args = parse(slice);
+
+    let argc = args.len() as i32;
+    if !p_num_args.is_null() {
+        // SAFETY: caller-provided output pointer.
+        unsafe { *p_num_args = argc; }
+    }
+
+    if argc == 0 {
+        // Allocate an array with just the null terminator.
+        let array_size = std::mem::size_of::<*mut u16>();
+        let array = crate::heap::local_alloc(crate::heap::MEM_ZEROINIT, array_size);
+        return array as *mut *mut u16;
+    }
+
+    // Allocate the pointer array (argc + 1 entries, last is null).
+    let array_size = (argc as usize + 1) * std::mem::size_of::<*mut u16>();
+    let array = crate::heap::local_alloc(crate::heap::MEM_ZEROINIT, array_size);
+    if array.is_null() {
+        if !p_num_args.is_null() {
+            // SAFETY: caller-provided output pointer.
+            unsafe { *p_num_args = 0; }
+        }
+        return std::ptr::null_mut();
+    }
+    let array = array as *mut *mut u16;
+
+    for (i, arg) in args.iter().enumerate() {
+        // Allocate null-terminated wide string: (len + 1) * 2 bytes.
+        let str_size = (arg.len() + 1) * std::mem::size_of::<u16>();
+        let str_buf = crate::heap::local_alloc(crate::heap::MEM_ZEROINIT, str_size);
+        if str_buf.is_null() {
+            // Free already allocated strings and the array.
+            for j in 0..i {
+                // SAFETY: array[j] was allocated by local_alloc.
+                unsafe { crate::heap::local_free(*array.add(j) as *mut u8); }
+            }
+            crate::heap::local_free(array as *mut u8);
+            if !p_num_args.is_null() {
+                // SAFETY: caller-provided output pointer.
+                unsafe { *p_num_args = 0; }
+            }
+            return std::ptr::null_mut();
+        }
+        let str_buf = str_buf as *mut u16;
+        // Copy wide chars.
+        // SAFETY: str_buf has room for arg.len() + 1 u16s.
+        unsafe {
+            for (k, &ch) in arg.iter().enumerate() {
+                *str_buf.add(k) = ch;
+            }
+            *str_buf.add(arg.len()) = 0;
+            *array.add(i) = str_buf;
+        }
+    }
+    // Last entry is already null (zero-initialized).
+
+    array
+}
+
 /// Current `__wargv` (null when not configured).
 pub fn wide_argv() -> *mut *mut u16 {
     WIDE_ARGV.load(Ordering::Relaxed)
