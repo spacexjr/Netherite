@@ -103,10 +103,22 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
                 hex.push_str(&format!("{:02x} ", unsafe { data_ptr.add(i).read_unaligned() }));
             }
             eprintln!("[netherite]   caller [rbp+0x80] (16 bytes): {hex}");
-            // Print the hash state (at caller rsi = first param). We don't have rsi easily,
-            // but rsi was saved on the stack. Print rbp+0x120 which holds a pointer.
-            let ptr120 = unsafe { (saved_caller_rbp as *const u64).add(0x120 / 8).read_unaligned() };
-            eprintln!("[netherite]   caller [rbp+0x120]=0x{ptr120:x}");
+            // edi = caller rbp - 0x80 (stored in 0x140ad6b50 as rbp=edi+0x80)
+            let edi = saved_caller_rbp as usize - 0x80;
+            eprintln!("[netherite]   inferred edi = 0x{edi:x}");
+            // [edi+0x3e8] = COM interface pointer
+            let com_ptr = unsafe { (edi as *const u64).add(0x3e8 / 8).read_unaligned() };
+            eprintln!("[netherite]   [edi+0x3e8] = 0x{com_ptr:x}");
+            if com_ptr != 0 {
+                let vtable = unsafe { (com_ptr as *const u64).read_unaligned() };
+                eprintln!("[netherite]   vtable = 0x{vtable:x}");
+                if vtable > 0x140000000 && vtable < 0x150000000 {
+                    for i in 0..4 {
+                        let method = unsafe { (vtable as *const u64).add(i).read_unaligned() };
+                        eprintln!("[netherite]     vtable[{i}] = 0x{method:x}");
+                    }
+                }
+            }
         }
     }
     eprintln!("[netherite]   [rsp]=0x{ret_on_stack:x} (image+0x{:x})", ret_on_stack.wrapping_sub(base));
