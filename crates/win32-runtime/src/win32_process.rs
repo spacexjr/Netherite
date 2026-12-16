@@ -50,6 +50,234 @@ fn write_wide(buffer: *mut u16, capacity: u32, text: &str) -> u32 {
     units.len() as u32
 }
 
+/// `BOOL ImmDisableLegacyIME(void)` — disables legacy IME.
+///
+/// No-op on Linux; returns TRUE (1) so callers continue.
+/// provenance: reimplemented — evidence: IMM32.dll export.
+pub extern "win64" fn imm_disable_legacy_ime() -> i32 {
+    1
+}
+
+/// `HWND GetDesktopWindow(void)` — returns a synthetic desktop window handle.
+///
+/// No real desktop window exists on Linux; return a non-null sentinel so
+/// callers that only compare against NULL proceed.
+/// provenance: reimplemented — evidence: USER32.dll export.
+pub extern "win64" fn get_desktop_window() -> *mut std::ffi::c_void {
+    0x1 as *mut std::ffi::c_void
+}
+
+/// `BOOL GetWindowRect(HWND hWnd, LPRECT lpRect)`
+///
+/// Fills the rect with zeros and returns TRUE (1).
+/// provenance: reimplemented — evidence: USER32.dll export.
+pub extern "win64" fn get_window_rect(_h_wnd: *mut std::ffi::c_void, lp_rect: *mut i32) -> i32 {
+    if !lp_rect.is_null() {
+        // SAFETY: caller-provided RECT (4 i32s).
+        unsafe {
+            for i in 0..4 {
+                *lp_rect.add(i) = 0;
+            }
+        }
+    }
+    1
+}
+
+/// `BOOL AdjustWindowRectEx(LPRECT lpRect, DWORD dwStyle, BOOL bMenu, DWORD dwExStyle)`
+///
+/// No-op on Linux; returns TRUE (1).
+/// provenance: reimplemented — evidence: USER32.dll export.
+pub extern "win64" fn adjust_window_rect_ex(
+    _lp_rect: *mut i32,
+    _dw_style: u32,
+    _b_menu: i32,
+    _dw_ex_style: u32,
+) -> i32 {
+    1
+}
+
+/// `HMONITOR MonitorFromPoint(POINT pt, DWORD dwFlags)`
+///
+/// Returns a synthetic monitor handle.
+/// provenance: reimplemented — evidence: USER32.dll export.
+pub extern "win64" fn monitor_from_point(_pt: i64, _dw_flags: u32) -> *mut std::ffi::c_void {
+    0x1 as *mut std::ffi::c_void
+}
+
+/// `BOOL GetMonitorInfoW(HMONITOR hMonitor, LPMONITORINFO lpmi)`
+///
+/// Fills the monitor info with a 1920x1080 primary monitor and returns TRUE.
+/// provenance: reimplemented — evidence: USER32.dll / api-ms-win-ntuser-sysparams export.
+/// `BOOL OffsetRect(LPRECT lprc, int dx, int dy)`
+///
+/// Offsets the rectangle and returns TRUE.
+/// provenance: reimplemented — evidence: USER32.dll export.
+/// `HICON LoadIconW(HINSTANCE hInstance, LPCWSTR lpIconName)`
+///
+/// Returns a synthetic icon handle.
+/// provenance: reimplemented — evidence: USER32.dll export.
+pub extern "win64" fn load_icon_w(
+    _h_instance: *mut std::ffi::c_void,
+    _lp_icon_name: *const u16,
+) -> *mut std::ffi::c_void {
+    0x1 as *mut std::ffi::c_void
+}
+
+/// `ATOM RegisterClassExW(const WNDCLASSEXW *lpwcx)`
+///
+/// Returns a synthetic class atom.
+/// provenance: reimplemented — evidence: USER32.dll export.
+pub extern "win64" fn register_class_ex_w(_lpwcx: *const u8) -> u16 {
+    0xc001
+}
+
+/// `HWND CreateWindowExW(...)`
+///
+/// Returns a synthetic window handle.
+/// provenance: reimplemented — evidence: USER32.dll export.
+/// `HRESULT RoGetActivationFactory(HSTRING activatableClassId, REFIID iid, void **factory)`
+///
+/// Returns REGDB_E_CLASSNOTREG (0x80040154) — no WinRT classes are registered
+/// on Linux. This is an explicit failure, not a silent stub.
+/// provenance: reimplemented — evidence: api-ms-win-core-winrt export.
+pub extern "win64" fn ro_get_activation_factory(
+    _activatable_class_id: *mut std::ffi::c_void,
+    _iid: *const u8,
+    factory: *mut *mut std::ffi::c_void,
+) -> i32 {
+    if !factory.is_null() {
+        // SAFETY: caller-provided output pointer.
+        unsafe { *factory = std::ptr::null_mut(); }
+    }
+    0x80040154u32 as i32 // REGDB_E_CLASSNOTREG
+}
+
+/// `HRESULT RoInitialize(RO_INIT_TYPE init_type)`
+///
+/// Returns S_OK (0) — no-op on Linux.
+/// provenance: reimplemented — evidence: api-ms-win-core-winrt export.
+pub extern "win64" fn ro_initialize(_init_type: i32) -> i32 {
+    0 // S_OK
+}
+
+/// `void RoUninitialize(void)`
+///
+/// No-op on Linux.
+/// provenance: reimplemented — evidence: api-ms-win-core-winrt export.
+pub extern "win64" fn ro_uninitialize() {
+}
+
+/// `HRESULT RoOriginateLanguageException(HRESULT error, HSTRING message, IUnknown *languageException)`
+///
+/// No-op on Linux; returns S_OK (0).
+/// provenance: reimplemented — evidence: api-ms-win-core-winrt-error export.
+pub extern "win64" fn ro_originate_language_exception(
+    _error: i32,
+    _message: *mut std::ffi::c_void,
+    _language_exception: *mut std::ffi::c_void,
+) -> i32 {
+    0 // S_OK
+}
+
+/// `HRESULT GetErrorInfo(ULONG dwReserved, IErrorInfo **pperrinfo)`
+///
+/// No error info available on Linux; sets *pperrinfo = NULL and returns
+/// S_FALSE (1).
+/// provenance: reimplemented — evidence: OLEAUT32.dll ordinal 200 export.
+pub extern "win64" fn get_error_info(
+    _dw_reserved: u32,
+    pperrinfo: *mut *mut std::ffi::c_void,
+) -> i32 {
+    if !pperrinfo.is_null() {
+        // SAFETY: caller-provided output pointer.
+        unsafe { *pperrinfo = std::ptr::null_mut(); }
+    }
+    1 // S_FALSE
+}
+
+/// `HRESULT SetErrorInfo(ULONG dwReserved, IErrorInfo *perrinfo)`
+///
+/// No-op on Linux; returns S_OK (0).
+/// provenance: reimplemented — evidence: OLEAUT32.dll ordinal 201 export.
+pub extern "win64" fn set_error_info(_dw_reserved: u32, _perrinfo: *mut std::ffi::c_void) -> i32 {
+    0 // S_OK
+}
+
+pub extern "win64" fn create_window_ex_w(
+    _dw_ex_style: u32,
+    _lp_class_name: *const u16,
+    _lp_window_name: *const u16,
+    _dw_style: u32,
+    _x: i32,
+    _y: i32,
+    _n_width: i32,
+    _n_height: i32,
+    _h_wnd_parent: *mut std::ffi::c_void,
+    _h_menu: *mut std::ffi::c_void,
+    _h_instance: *mut std::ffi::c_void,
+    _lp_param: *mut std::ffi::c_void,
+) -> *mut std::ffi::c_void {
+    0x2 as *mut std::ffi::c_void
+}
+
+pub extern "win64" fn offset_rect(lprc: *mut i32, dx: i32, dy: i32) -> i32 {
+    if !lprc.is_null() {
+        // SAFETY: caller-provided RECT (4 i32s).
+        unsafe {
+            *lprc = *lprc + dx;
+            *lprc.add(1) = *lprc.add(1) + dy;
+            *lprc.add(2) = *lprc.add(2) + dx;
+            *lprc.add(3) = *lprc.add(3) + dy;
+        }
+    }
+    1
+}
+
+pub extern "win64" fn get_monitor_info_w(_h_monitor: *mut std::ffi::c_void, lpmi: *mut u8) -> i32 {
+    if !lpmi.is_null() {
+        // SAFETY: caller-provided MONITORINFO. cbSize is at offset 0,
+        // rcMonitor at offset 4 (4 i32s), rcWork at offset 20 (4 i32s),
+        // dwFlags at offset 36.
+        unsafe {
+            // cbSize = size of MONITORINFO (40 bytes)
+            *(lpmi as *mut u32) = 40;
+            // rcMonitor: left=0, top=0, right=1920, bottom=1080
+            let rc = lpmi.add(4) as *mut i32;
+            *rc = 0;
+            *rc.add(1) = 0;
+            *rc.add(2) = 1920;
+            *rc.add(3) = 1080;
+            // rcWork: same as rcMonitor
+            let rw = lpmi.add(20) as *mut i32;
+            *rw = 0;
+            *rw.add(1) = 0;
+            *rw.add(2) = 1920;
+            *rw.add(3) = 1080;
+            // dwFlags = MONITORINFOF_PRIMARY (1)
+            *(lpmi.add(36) as *mut u32) = 1;
+        }
+    }
+    1
+}
+
+/// `int GetSystemMetrics(int nIndex)`
+///
+/// Returns common system metrics. Unknown indices return 0.
+/// provenance: reimplemented — evidence: USER32.dll / api-ms-win-ntuser-sysparams export.
+pub extern "win64" fn get_system_metrics(n_index: i32) -> i32 {
+    match n_index {
+        0 => 1920,  // SM_CXSCREEN
+        1 => 1080,  // SM_CYSCREEN
+        16 => 1,    // SM_MOUSEPRESENT
+        17 => 3,    // SM_DEBUG
+        43 => 1,    // SM_SWAPBUTTON
+        70 => 1,    // SM_REMOTESESSION (pretend local)
+        71 => 0,    // SM_SHUTTINGDOWN
+        8193 => 1,  // SM_DIGITIZER (touch)
+        _ => 0,
+    }
+}
+
 /// `LPWSTR GetCommandLineW(void)` — the process command line.
 pub extern "win64" fn get_command_line_w() -> *const u16 {
     crate::crt_runtime::get_wide_winmain_command_line()

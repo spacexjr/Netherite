@@ -912,7 +912,8 @@ fn is_win32_family(library: &str) -> bool {
         || l.starts_with("imm32")
         || l.starts_with("dwmapi")
         || l.starts_with("werhandler")
-        || l.starts_with("shcore")
+        || l.contains("shcore")
+        || l.contains("ntuser")
 }
 
 /// Table of the implemented symbols.
@@ -1970,6 +1971,24 @@ pub fn implementation_address(symbol: &str) -> Option<u64> {
         "initWERHandler" => address_of!(crate::errors::init_wer_handler),
         "GetCommandLineW" => address_of!(crate::win32_process::get_command_line_w),
         "CommandLineToArgvW" => address_of!(crate::argv::command_line_to_argv_w),
+        "SetCurrentDirectoryA" => address_of!(crate::win32_process::set_current_directory_a),
+        "ImmDisableLegacyIME" => address_of!(crate::win32_process::imm_disable_legacy_ime),
+        "GetDesktopWindow" => address_of!(crate::win32_process::get_desktop_window),
+        "GetWindowRect" => address_of!(crate::win32_process::get_window_rect),
+        "GetSystemMetrics" => address_of!(crate::win32_process::get_system_metrics),
+        "AdjustWindowRectEx" => address_of!(crate::win32_process::adjust_window_rect_ex),
+        "MonitorFromPoint" => address_of!(crate::win32_process::monitor_from_point),
+        "GetMonitorInfoW" => address_of!(crate::win32_process::get_monitor_info_w),
+        "OffsetRect" => address_of!(crate::win32_process::offset_rect),
+        "LoadIconW" => address_of!(crate::win32_process::load_icon_w),
+        "RegisterClassExW" => address_of!(crate::win32_process::register_class_ex_w),
+        "CreateWindowExW" => address_of!(crate::win32_process::create_window_ex_w),
+        "RoGetActivationFactory" => address_of!(crate::win32_process::ro_get_activation_factory),
+        "RoInitialize" => address_of!(crate::win32_process::ro_initialize),
+        "RoUninitialize" => address_of!(crate::win32_process::ro_uninitialize),
+        "RoOriginateLanguageException" => address_of!(crate::win32_process::ro_originate_language_exception),
+        "GetErrorInfo" => address_of!(crate::win32_process::get_error_info),
+        "SetErrorInfo" => address_of!(crate::win32_process::set_error_info),
         "GetFileAttributesExW" => address_of!(crate::win32_file::get_file_attributes_ex_w),
         "RegCloseKey" => address_of!(crate::win32_registry::reg_close_key),
         "RegCreateKeyExA" => address_of!(crate::win32_registry::reg_create_key_ex_a),
@@ -2362,6 +2381,14 @@ impl NativeImports {
     pub fn resolve_ordinal(&self, library: &str, ordinal: u16) -> Option<u64> {
         if library.eq_ignore_ascii_case("ws2_32.dll") {
             return crate::winsock::ordinal_address(ordinal);
+        }
+        if library.eq_ignore_ascii_case("oleaut32.dll") {
+            if ordinal == 200 {
+                return implementation_address("GetErrorInfo");
+            }
+            if ordinal == 201 {
+                return implementation_address("SetErrorInfo");
+            }
         }
         None
     }
