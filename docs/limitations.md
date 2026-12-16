@@ -83,7 +83,7 @@ implementação ainda não existe).
 - `netherite-run --enter`: instala um reporter de `SIGSEGV`/`SIGILL`/`SIGBUS`
   (RIP/RSP/fault), instala TEB/PEB e TLS, e chama o entry point; no primeiro
   import sem implementação o stub imprime o símbolo e aborta.
-- `stubs`: 537 imports usam stub x86-64 de falha explícita, com log
+- `stubs`: 484 imports usam stub x86-64 de falha explícita, com log
   `UNIMPLEMENTED import <lib>!<sym>` e `SIGABRT` na primeira chamada.
 - O scaffold genérico do `MSVCP140` foi removido: todo import dessa DLL tem
   handler próprio (implementado ou com desvio documentado).
@@ -95,7 +95,7 @@ implementação ainda não existe).
 **Estado da camada de imports**
 
 - No manifesto de 1012 imports: **475 têm implementação direta** (os 174 do
-  `MSVCP140` incluídos) e **537 permanecem em stub de falha explícita**
+  `MSVCP140` incluídos) e **484 permanecem em stub de falha explícita**
   (medido com `netherite-run --enter --release`).
 - UCRT (`api-ms-win-crt-*`): **199/199** imports com handlers; `_beginthreadex`
   cria threads nativas com TEB/GS individual e handle aguardável. Os 18 imports de `MallocRedirect.dll` estão implementados.

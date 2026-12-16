@@ -651,6 +651,49 @@ fn hidden_vtable_ptr() -> *const c_void {
     *HIDDEN_VTABLE_PTR.get_or_init(|| build_hidden_vtable() as usize) as *const c_void
 }
 
+// ---------------------------------------------------------------------------
+// Interface instances
+//
+// The EXE treats the pointer returned by `QueryApiImpl` as an interface
+// instance whose first field is the vtable pointer (COM-like model). Handing
+// out the vtable itself made `*rcx` read the first vtable slot as a vtable and
+// crash in the guard-dispatch thunk (image+0xeea64f0). Return a persistent
+// instance instead.
+// ---------------------------------------------------------------------------
+
+#[repr(C)]
+struct XUserInstance {
+    vtable: *const c_void,
+}
+
+#[repr(C)]
+struct HiddenInstance {
+    vtable: *const c_void,
+}
+
+static XUSER_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+static HIDDEN_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+
+fn xuser_instance_ptr() -> *mut c_void {
+    *XUSER_INSTANCE_PTR
+        .get_or_init(|| {
+            let b = Box::new(XUserInstance {
+                vtable: xuser_vtable_ptr(),
+            });
+            Box::leak(b) as *mut XUserInstance as *mut c_void as usize
+        }) as *mut c_void
+}
+
+fn hidden_instance_ptr() -> *mut c_void {
+    *HIDDEN_INSTANCE_PTR
+        .get_or_init(|| {
+            let b = Box::new(HiddenInstance {
+                vtable: hidden_vtable_ptr(),
+            });
+            Box::leak(b) as *mut HiddenInstance as *mut c_void as usize
+        }) as *mut c_void
+}
+
 const IMPLEMENTED_VTABLES: &[(Guid, *const c_void)] = &[];
 
 /// Look up an implemented vtable pointer for `iid`.
@@ -966,13 +1009,26 @@ pub unsafe extern "system" fn QueryApiImpl(
     // So the GUIDs are not interchangeable: the second one selects the
     // interface for that thunk. We accept either and prefer `iid2`; with no
     // vtable registered both paths still answer `REGDB_E_CLASSNOTREG`.
-    let table = vtable_for(&iid2).or_else(|| vtable_for(&iid));
+    // The EXE treats the returned pointer as an interface instance whose
+    // first field is the vtable pointer. Return a persistent instance instead
+    // of the vtable itself.
+    let instance = if iid2 == IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0
+        || iid == IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0
+    {
+        Some(xuser_instance_ptr())
+    } else if iid2 == IID_CEF4FAC0_7676_4A94_A119_4C43F9EB5B74
+        || iid == IID_CEF4FAC0_7676_4A94_A119_4C43F9EB5B74
+    {
+        Some(hidden_instance_ptr())
+    } else {
+        None
+    };
 
-    match table {
-        Some(table) => {
+    match instance {
+        Some(p) => {
             // SAFETY: `out` is non-null and the caller provides storage for one
             // interface pointer, per the recovered signature.
-            unsafe { *out = table.cast_mut() };
+            unsafe { *out = p };
             S_OK
         }
         // Interface not implemented by this runtime. This is the honest,
@@ -1072,6 +1128,40 @@ mod tests {
         // Must not hand out a bogus interface pointer.
         assert!(out.is_null());
         assert_eq!(hresult_name(hr), "REGDB_E_CLASSNOTREG");
+    }
+
+    #[test]
+    fn xuser_iid_returns_instance() {
+        let mut out: *mut c_void = std::ptr::null_mut();
+        let hr = unsafe { QueryApiImpl(&IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0, &IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0, &mut out) };
+        assert_eq!(hr, S_OK);
+        assert!(!out.is_null());
+        // ABI: returned pointer is an interface instance whose first field
+        // is the vtable pointer (not the vtable itself).
+        let first = unsafe { *(out as *const *const c_void) };
+        assert_eq!(first, xuser_vtable_ptr());
+        assert_ne!(out as usize, xuser_vtable_ptr() as usize);
+    }
+
+    #[test]
+    fn hidden_iid_returns_instance() {
+        let mut out: *mut c_void = std::ptr::null_mut();
+        let hr = unsafe { QueryApiImpl(&IID_CEF4FAC0_7676_4A94_A119_4C43F9EB5B74, &IID_CEF4FAC0_7676_4A94_A119_4C43F9EB5B74, &mut out) };
+        assert_eq!(hr, S_OK);
+        assert!(!out.is_null());
+        let first = unsafe { *(out as *const *const c_void) };
+        assert_eq!(first, hidden_vtable_ptr());
+        assert_ne!(out as usize, hidden_vtable_ptr() as usize);
+    }
+
+    #[test]
+    fn instance_ptr_is_stable_across_calls() {
+        let p1 = xuser_instance_ptr();
+        let p2 = xuser_instance_ptr();
+        assert_eq!(p1, p2);
+        let h1 = hidden_instance_ptr();
+        let h2 = hidden_instance_ptr();
+        assert_eq!(h1, h2);
     }
 
     #[test]

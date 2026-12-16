@@ -411,6 +411,7 @@ pub extern "win64" fn get_file_information_by_handle(
 
 /// `BOOL GetFileSizeEx(HANDLE hFile, PLARGE_INTEGER lpFileSize)`
 pub extern "win64" fn get_file_size_ex(_hfile: usize, _lp_file_size: *mut u64) -> i32 {
+    // Handle-to-file mapping is not implemented; report failure honestly.
     0
 }
 
@@ -427,8 +428,17 @@ pub extern "win64" fn read_file(
 }
 
 /// `BOOL SetFileAttributesW(LPCWstr lpFileName, DWORD dwFileAttributes)`
-pub extern "win64" fn set_file_attributes_w(_path: *const u16, _dw_file_attributes: u32) -> i32 {
-    1
+pub extern "win64" fn set_file_attributes_w(path: *const u16, _dw_file_attributes: u32) -> i32 {
+    let Some(s) = wide_to_string(path) else {
+        return 0;
+    };
+    // We can't easily set all Windows attributes on Linux; report success if
+    // the file exists, failure otherwise (honest about existence).
+    if std::fs::metadata(&s).is_ok() {
+        1
+    } else {
+        0
+    }
 }
 
 /// `BOOL SetFileTime(HANDLE hFile, const FILETIME *lpCreationTime,`
@@ -475,7 +485,7 @@ mod tests {
         assert_eq!(get_file_information_by_handle(0, std::ptr::null_mut()), 0);
         assert_eq!(get_file_size_ex(0, std::ptr::null_mut()), 0);
         assert_eq!(read_file(0, std::ptr::null_mut(), 0, std::ptr::null_mut(), std::ptr::null_mut()), 0);
-        assert_eq!(set_file_attributes_w(std::ptr::null(), 0), 1);
+        assert_eq!(set_file_attributes_w(std::ptr::null(), 0), 0);
         assert_eq!(set_file_time(0, std::ptr::null(), std::ptr::null(), std::ptr::null()), 0);
         assert_eq!(write_file(0, std::ptr::null(), 0, std::ptr::null_mut(), std::ptr::null_mut()), 0);
     }

@@ -82,7 +82,46 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
         "[netherite]   rax=0x{rax:x} rcx=0x{rcx:x} rdx=0x{rdx:x} \
          rsi=0x{rsi:x} rdi=0x{rdi:x} r8=0x{r8:x} r9=0x{r9:x}"
     );
+    // The crash is inside 0x1403b1130 whose rbp is an interior pointer.
+    // Walk one frame to the caller (0x140ae2270) and print its locals.
+    // 0x1403b1130: push rbp; push r14; push rsi; push rdi; push rbx;
+    //   sub rsp,0x50; lea rbp,[rsp+0x50]
+    // saved caller rbp is at (rbp - 0x50) + 0x50 + 0x28 - 0x8 = rbp + 0x20? No.
+    // Compute: rsp_after_sub = rbp-0x50; pushes occupy 0x28; entry_rsp = rbp-0x50+0x28+0x50 = rbp+0x28;
+    // saved rbp = entry_rsp - 0x8 = rbp+0x20.
+    if rbp > 0x1000 {
+        let saved_caller_rbp = unsafe { (rbp as *const u64).add(4).read_unaligned() };
+        eprintln!("[netherite]   saved caller rbp = 0x{saved_caller_rbp:x}");
+        if saved_caller_rbp > 0x1000 {
+            let b70 = unsafe { (saved_caller_rbp as *const u8).add(0x70).read_unaligned() };
+            let bc0 = unsafe { (saved_caller_rbp as *const u8).add(0xc0).read_unaligned() };
+            eprintln!("[netherite]   caller [rbp+0x70]={b70:#x} [rbp+0xc0]={bc0:#x}");
+            // Print the 16 bytes being hashed (at caller rbp+0x80)
+            let data_ptr = (saved_caller_rbp as usize + 0x80) as *const u8;
+            let mut hex = String::new();
+            for i in 0..16 {
+                hex.push_str(&format!("{:02x} ", unsafe { data_ptr.add(i).read_unaligned() }));
+            }
+            eprintln!("[netherite]   caller [rbp+0x80] (16 bytes): {hex}");
+            // Print the hash state (at caller rsi = first param). We don't have rsi easily,
+            // but rsi was saved on the stack. Print rbp+0x120 which holds a pointer.
+            let ptr120 = unsafe { (saved_caller_rbp as *const u64).add(0x120 / 8).read_unaligned() };
+            eprintln!("[netherite]   caller [rbp+0x120]=0x{ptr120:x}");
+        }
+    }
     eprintln!("[netherite]   [rsp]=0x{ret_on_stack:x} (image+0x{:x})", ret_on_stack.wrapping_sub(base));
+    // Scan the stack for values that look like return addresses into the image.
+    eprintln!("[netherite]   stack scan (rsp..rsp+0x200): values in image range");
+    let mut addr = rsp;
+    while addr < rsp + 0x200 {
+        // SAFETY: best-effort read; stop if unreadable.
+        let val = unsafe { (addr as *const u64).read_unaligned() };
+        let rva = val.wrapping_sub(base);
+        if rva < 0x10000000 && val > base && val < base + 0x10000000 {
+            eprintln!("[netherite]     rsp+0x{:x}: 0x{val:x} (image+0x{rva:x})", addr - rsp);
+        }
+        addr += 8;
+    }
     // Walk the frame-pointer chain so the caller can be identified.
     let mut frame = rbp;
     for depth in 0..16 {

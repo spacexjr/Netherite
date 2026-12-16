@@ -253,7 +253,7 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 | `crates/pe-loader` — image builder em memória + `exec::MappedImage` (mmap/relocação/IAT/proteções) | ✅ Concluído (9 testes, 3 ignored) |
 | `netherite-run` — mapeia o PE e para no entry point, relata imports | ✅ Concluído (1012 stubs; `--enter`) |
 | `pe-loader::stubs` — falha explícita por import (log + abort) | ✅ Concluído (teste de abort em filho) |
-| `win32-runtime` — TEB/PEB + `gs` base + TLS estática + runtime Win32/CRT (475 imports diretos no total do runtime) | Implementação em evolução; validar testes no estado atual |
+| `win32-runtime` — TEB/PEB + `gs` base + TLS estática + runtime Win32/CRT (528 imports diretos no total do runtime) | Implementação em evolução; validar testes no estado atual |
 | Entry point + TLS callbacks executam até `LoadLibraryA` | ✅ Concluído (`analysis/reports/entry-execution.md`) |
 | `crates/gdk-runtime` — 14 IIDs, 82 thunks, `SLOT_ABI`/`KNOWN_METHODS`/`CANDIDATE_METHODS` e duas vtables XUser | Implementado; slots não confirmados retornam `E_NOTIMPL` |
 | `crates/netherite` — CLI completa | ⚠️ comandos de auth ampliados; sem validação de build nesta execução |
