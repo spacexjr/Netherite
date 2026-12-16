@@ -82,6 +82,15 @@ pub extern "win64" fn output_debug_string_a(text: *const i8) {
     eprintln!("[output-debug-string] {message}");
 }
 
+/// `int initWERHandler(void)` — Windows Error Reporting handler initialization.
+///
+/// No-op on Linux: WER is not available. Returns 0 (success) so callers
+/// continue the boot path. provenance: reimplemented — evidence: WERHandler.dll
+/// export.
+pub extern "win64" fn init_wer_handler() -> i32 {
+    0
+}
+
 /// `void OutputDebugStringW(const wchar_t *text)` — delivered to stderr.
 pub extern "win64" fn output_debug_string_w(text: *const u16) {
     if text.is_null() {

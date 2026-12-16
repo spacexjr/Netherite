@@ -911,6 +911,7 @@ fn is_win32_family(library: &str) -> bool {
         || l.starts_with("wtsapi32")
         || l.starts_with("imm32")
         || l.starts_with("dwmapi")
+        || l.starts_with("werhandler")
 }
 
 /// Table of the implemented symbols.
@@ -1475,6 +1476,7 @@ pub fn implementation_address(symbol: &str) -> Option<u64> {
         "TlsFree" => address_of!(crate::win32_process::tls_free),
         "TlsGetValue" => address_of!(crate::win32_process::tls_get_value),
         "TlsSetValue" => address_of!(crate::win32_process::tls_set_value),
+        "BCryptGenRandom" => address_of!(crate::win32_process::bcrypt_gen_random),
         "_initterm_e" => address_of!(initterm_e),
         "_initterm" => address_of!(initterm),
         "_set_app_type" => address_of!(set_app_type),
@@ -1964,6 +1966,8 @@ pub fn implementation_address(symbol: &str) -> Option<u64> {
         "GetModuleFileNameW" => address_of!(crate::win32_process::get_module_file_name_w),
         "GetModuleFileNameA" => address_of!(crate::win32_process::get_module_file_name_a),
         "GetCurrentPackageFamilyName" => address_of!(crate::win32_process::get_current_package_family_name),
+        "initWERHandler" => address_of!(crate::errors::init_wer_handler),
+        "GetCommandLineW" => address_of!(crate::win32_process::get_command_line_w),
         "GetFileAttributesExW" => address_of!(crate::win32_file::get_file_attributes_ex_w),
         "RegCloseKey" => address_of!(crate::win32_registry::reg_close_key),
         "RegCreateKeyExA" => address_of!(crate::win32_registry::reg_create_key_ex_a),

@@ -109,6 +109,23 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
             // [edi+0x3e8] = COM interface pointer
             let com_ptr = unsafe { (edi as *const u64).add(0x3e8 / 8).read_unaligned() };
             eprintln!("[netherite]   [edi+0x3e8] = 0x{com_ptr:x}");
+            // Read init globals
+            let global_block = unsafe { (0x152881638usize as *const u64).read_unaligned() };
+            let success_flag = unsafe { (0x152881654usize as *const u32).read_unaligned() };
+            eprintln!("[netherite]   global 0x152881638 = 0x{global_block:x}  success_flag(0x152881654) = {success_flag}");
+            if global_block != 0 {
+                let dispatch_fn = unsafe { (global_block as *const u64).add(1).read_unaligned() };
+                eprintln!("[netherite]   [global_block+0x8] = 0x{dispatch_fn:x}");
+            }
+            // Read 0x14ea3a150 globals
+            let guard2 = unsafe { (0x1528acee0usize as *const u32).read_unaligned() };
+            let flag2 = unsafe { (0x1528acee8usize as *const u32).read_unaligned() };
+            eprintln!("[netherite]   guard2(0x1528acee0) = {guard2}  flag2(0x1528acee8) = {flag2}");
+            let g152881560 = unsafe { (0x152881560usize as *const u32).read_unaligned() };
+            eprintln!("[netherite]   0x152881560 = {g152881560}");
+            let guard3 = unsafe { (0x152881564usize as *const u32).read_unaligned() };
+            let flag3 = unsafe { (0x15288157cusize as *const u32).read_unaligned() };
+            eprintln!("[netherite]   guard3(0x152881564) = {guard3}  flag3(0x15288157c) = {flag3}");
             if com_ptr != 0 {
                 let vtable = unsafe { (com_ptr as *const u64).read_unaligned() };
                 eprintln!("[netherite]   vtable = 0x{vtable:x}");

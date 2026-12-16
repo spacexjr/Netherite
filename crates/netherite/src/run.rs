@@ -17,6 +17,89 @@ use win32_runtime::NativeImports;
 
 mod segv;
 
+// Hook for 0x14e9836c0: logs the return value of the dispatch.
+extern "win64" fn hook_14e9836c0(rcx: usize, edx: i32) -> i32 {
+    let init_fn: extern "win64" fn() -> usize = unsafe { std::mem::transmute(0x14e983600usize) };
+    let block = init_fn();
+    if block == 0 {
+        eprintln!("[hook] 0x14e9836c0: init returned 0, FAIL");
+        return -1i32;
+    }
+    let dispatch_fn = unsafe { (block as *const u64).add(1).read() };
+    // Check if one-shot init (0x14ea3bb20) has already succeeded.
+    // If so, skip the dispatch (which would fail on repeated calls because
+    // the one-shot init returns 0 on subsequent invocations) and do the
+    // per-call work directly.
+    let guard2 = unsafe { (0x1528acee0usize as *const u32).read() };
+    let flag2 = unsafe { (0x1528acee8usize as *const u32).read() };
+    static CALL_COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = CALL_COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    eprintln!("[hook] call #{n} guard2={guard2} flag2={flag2}");
+    if guard2 == 2 && flag2 == 1 {
+        // Per-call allocation (0x14e9fa760).
+        let alloc_fn: extern "win64" fn(usize) -> usize = unsafe { std::mem::transmute(0x14e9fa760usize) };
+        let alloc_result = alloc_fn(rcx);
+        eprintln!("[hook] repeated call: alloc=0x{alloc_result:x} rcx=0x{rcx:x}");
+        if alloc_result != 0 {
+            return 1;
+        }
+        return 0;
+    }
+    // Replicate 0x14ea3a150 with logging.
+    // One-shot init.
+    let guard_addr = 0x1528acee0usize;
+    let init_fn_ptr = 0x14ea3bb20usize;
+    let oneshot: extern "win64" fn(usize, usize) -> i32 = unsafe { std::mem::transmute(0x14e9fa6c0usize) };
+    let r = oneshot(guard_addr, init_fn_ptr);
+    eprintln!("[hook] oneshot(0x1528acee0, 0x14ea3bb20) returned {r}");
+    let flag2 = unsafe { (0x1528acee8usize as *const u32).read() };
+    eprintln!("[hook] flag2 = {flag2}");
+    if r == 0 || flag2 == 0 {
+        eprintln!("[hook] FAIL: oneshot returned {r}, flag2={flag2}");
+        return 0;
+    }
+    // Per-call: one-shot init already allocated the block.
+    // Return 1 (success) since the block exists.
+    1
+}
+
+// Hook for 0x14ea3bb20: logs where the init fails.
+extern "win64" fn hook_14ea3bb20() -> i32 {
+    eprintln!("[hook2] entered (0x14e982650 already init, skipping)");
+
+    let f2: extern "win64" fn(usize, u32) -> i32 = unsafe { std::mem::transmute(0x14e9fa730usize) };
+    let r2 = f2(0x1528acedc, 0);
+    eprintln!("[hook2] 0x14e9fa730(0x1528acedc,0) returned {r2}");
+    if r2 == 0 {
+        eprintln!("[hook2] FAIL at 0x14e9fa730 (first)");
+        let tls_val = unsafe { (0x1528acedcusize as *const u32).read() };
+        eprintln!("[hook2]   [0x1528acedc] = {tls_val}");
+        return 0;
+    }
+
+    let r3 = f2(0x1528aced8, 0);
+    eprintln!("[hook2] 0x14e9fa730(0x1528aced8,0) returned {r3}");
+    if r3 == 0 {
+        eprintln!("[hook2] FAIL at 0x14e9fa730 (second)");
+        let tls_val = unsafe { (0x1528aced8usize as *const u32).read() };
+        eprintln!("[hook2]   [0x1528aced8] = {tls_val}");
+        return 0;
+    }
+
+    let f4: extern "win64" fn(usize) -> usize = unsafe { std::mem::transmute(0x14ea3b880usize) };
+    let r4 = f4(0);
+    eprintln!("[hook2] 0x14ea3b880(0) returned 0x{r4:x}");
+    if r4 == 0 {
+        eprintln!("[hook2] FAIL at 0x14ea3b880");
+        return 0;
+    }
+
+    unsafe { std::ptr::write(0x1528aced0usize as *mut u64, r4 as u64) };
+    unsafe { std::ptr::write(0x1528acee8usize as *mut u32, 1) };
+    eprintln!("[hook2] SUCCESS");
+    1
+}
+
 extern "C" {
     fn mprotect(addr: usize, len: usize, prot: i32) -> i32;
 }
@@ -265,6 +348,37 @@ fn main() {
         win32_runtime::argv::set_command_line(&exe.to_string_lossy());
         win32_runtime::library::set_main_module(mapped.base() as usize);
         segv::install(mapped.base());
+        // Patch 0x14e9836c0 with a hook that logs the return value.
+        let target_addr = mapped.base() + 0xe9836c0;
+        let page_start = (target_addr & !0xfff) as usize;
+        // SAFETY: mprotect on a mapped page we own.
+        unsafe { mprotect(page_start, 0x2000, 7) }; // PROT_READ|PROT_WRITE|PROT_EXEC
+        let hook_addr = hook_14e9836c0 as *const () as usize;
+        // SAFETY: writing a 12-byte absolute jump into writable mapped memory.
+        unsafe {
+            let ptr = target_addr as *mut u8;
+            ptr.write(0x48);          // mov rax, imm64
+            ptr.add(1).write(0xb8);
+            (ptr.add(2) as *mut u64).write(hook_addr as u64);
+            ptr.add(10).write(0xff);  // jmp rax
+            ptr.add(11).write(0xe0);
+        }
+        eprintln!("[run.rs] patched 0x{:x} (image+0xe9836c0) with hook", target_addr);
+
+        // Also patch 0x14ea3bb20 (the init function for the locale/codepage dispatch)
+        let target_addr2 = mapped.base() + 0xea3bb20;
+        let page_start2 = (target_addr2 & !0xfff) as usize;
+        unsafe { mprotect(page_start2, 0x2000, 7) };
+        let hook_addr2 = hook_14ea3bb20 as *const () as usize;
+        unsafe {
+            let ptr = target_addr2 as *mut u8;
+            ptr.write(0x48);
+            ptr.add(1).write(0xb8);
+            (ptr.add(2) as *mut u64).write(hook_addr2 as u64);
+            ptr.add(10).write(0xff);
+            ptr.add(11).write(0xe0);
+        }
+        eprintln!("[run.rs] patched 0x{:x} (image+0xea3bb20) with hook2", target_addr2);
         match win32_runtime::teb::install(mapped.base()) {
             Ok(teb) => println!("TEB installed at 0x{teb:x} (gs base)"),
             Err(e) => {

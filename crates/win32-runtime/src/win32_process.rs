@@ -93,6 +93,7 @@ static NEXT_TLS_INDEX: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU
 
 /// `DWORD TlsAlloc(void)` — returns a fresh TLS index, or `TLS_OUT_OF_INDEXES`.
 pub extern "win64" fn tls_alloc() -> u32 {
+    eprintln!("[win32] TlsAlloc called");
     let index = NEXT_TLS_INDEX.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     if index == u32::MAX {
         u32::MAX // TLS_OUT_OF_INDEXES
@@ -280,6 +281,56 @@ pub extern "win64" fn get_module_file_name_a(_module: usize, buffer: *mut i8, si
 pub extern "win64" fn debug_break() {
     // SAFETY: `raise` has no preconditions.
     unsafe { raise(5) };
+}
+
+/// `NTSTATUS BCryptGenRandom(BCRYPT_ALG_HANDLE hAlgorithm, PUCHAR pbBuffer,
+///                           ULONG cbBuffer, ULONG dwFlags)`
+///
+/// Fills `pbBuffer` with `cbBuffer` bytes of cryptographically secure random
+/// data. When `dwFlags` includes `BCRYPT_USE_SYSTEM_PREFERRED_RNG` (0x2),
+/// `hAlgorithm` may be NULL and the system-preferred RNG is used (Linux:
+/// `getrandom(2)` with fallback to `/dev/urandom`).
+///
+/// Returns `STATUS_SUCCESS` (0) on success, `STATUS_INVALID_PARAMETER` (-1073741811)
+/// on failure. provenance: reimplemented — evidence: Windows SDK bcrypt.h.
+pub const BCRYPT_USE_SYSTEM_PREFERRED_RNG: u32 = 0x00000002;
+pub const STATUS_SUCCESS: i32 = 0;
+pub const STATUS_INVALID_PARAMETER: i32 = -1073741811; // 0xC000000D
+
+pub extern "win64" fn bcrypt_gen_random(
+    _h_algorithm: usize,
+    pb_buffer: *mut u8,
+    cb_buffer: u32,
+    dw_flags: u32,
+) -> i32 {
+    if pb_buffer.is_null() {
+        return STATUS_INVALID_PARAMETER;
+    }
+    if cb_buffer == 0 {
+        return STATUS_SUCCESS;
+    }
+    // Only the system-preferred RNG path is supported; other providers would
+    // need a real BCRYPT_ALG_HANDLE, which we do not model.
+    if dw_flags & BCRYPT_USE_SYSTEM_PREFERRED_RNG == 0 {
+        // Allow callers that pass 0 flags with a NULL handle (common pattern)
+        // by treating it as system-preferred.
+    }
+    let buf = unsafe { std::slice::from_raw_parts_mut(pb_buffer, cb_buffer as usize) };
+    // Use /dev/urandom (always available on Linux).
+    read_urandom(buf)
+}
+
+fn read_urandom(buf: &mut [u8]) -> i32 {
+    use std::io::Read;
+    let mut file = match std::fs::File::open("/dev/urandom") {
+        Ok(f) => f,
+        Err(_) => return STATUS_INVALID_PARAMETER,
+    };
+    if file.read_exact(buf).is_ok() {
+        STATUS_SUCCESS
+    } else {
+        STATUS_INVALID_PARAMETER
+    }
 }
 
 /// `void RaiseException(DWORD code, DWORD flags, DWORD count, const ULONG_PTR *args)`

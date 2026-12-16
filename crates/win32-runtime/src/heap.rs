@@ -202,7 +202,9 @@ fn header_of(pointer: *mut u8) -> *mut Header {
 
 /// `void *malloc(size_t size)`
 pub extern "win64" fn malloc(size: usize) -> *mut u8 {
-    allocate(MIN_ALIGN, 0, size)
+    let r = allocate(MIN_ALIGN, 0, size);
+    eprintln!("[win32] malloc({size}) -> 0x{:x}", r as usize);
+    r
 }
 
 /// `void free(void *pointer)`

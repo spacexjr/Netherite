@@ -153,6 +153,7 @@ pub extern "win64" fn initialize_critical_section(cs: usize) {
 
 /// `BOOL InitializeCriticalSectionAndSpinCount(CRITICAL_SECTION *cs, DWORD spin)`
 pub extern "win64" fn initialize_critical_section_and_spin_count(cs: usize, spin: u32) -> i32 {
+    eprintln!("[win32] InitializeCriticalSectionAndSpinCount(cs=0x{cs:x}, spin={spin})");
     initialize_critical_section(cs);
     if cs != 0 {
         // SAFETY: see initialize_critical_section.
@@ -161,6 +162,7 @@ pub extern "win64" fn initialize_critical_section_and_spin_count(cs: usize, spin
             base.add(4).write(spin as u64); // SpinCount (offset 0x20)
         }
     }
+    eprintln!("[win32] InitializeCriticalSectionAndSpinCount -> 1");
     1
 }
 
