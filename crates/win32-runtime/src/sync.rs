@@ -123,7 +123,25 @@ fn leave_cs(state: &CsState) {
 }
 
 /// `void InitializeCriticalSection(CRITICAL_SECTION *cs)`
+///
+/// Writes the documented in-situ layout (`DebugInfo`, `LockCount`,
+/// `RecursionCount`, `OwningThread`, `LockSemaphore`, `SpinCount`) so callers
+/// that read those fields see the Windows-initialized values instead of
+/// uninitialized memory. The Rust-side state lives in `CRITICAL_SECTIONS`.
 pub extern "win64" fn initialize_critical_section(cs: usize) {
+    if cs != 0 {
+        // SAFETY: `cs` points to a caller-owned CRITICAL_SECTION of at least
+        // 0x28 bytes; writing the documented fields is the contract of this API.
+        unsafe {
+            let base = cs as *mut u64;
+            base.add(0).write(0); // DebugInfo
+            (base as *mut i32).add(2).write(0); // LockCount (offset 0x08)
+            (base as *mut i32).add(3).write(0); // RecursionCount (offset 0x0c)
+            base.add(2).write(0); // OwningThread (offset 0x10)
+            base.add(3).write(0); // LockSemaphore (offset 0x18)
+            base.add(4).write(0); // SpinCount (offset 0x20)
+        }
+    }
     let state = Arc::new(CsState {
         inner: Mutex::new(CsInner::default()),
         released: Condvar::new(),
@@ -134,14 +152,21 @@ pub extern "win64" fn initialize_critical_section(cs: usize) {
 }
 
 /// `BOOL InitializeCriticalSectionAndSpinCount(CRITICAL_SECTION *cs, DWORD spin)`
-pub extern "win64" fn initialize_critical_section_and_spin_count(cs: usize, _spin: u32) -> i32 {
+pub extern "win64" fn initialize_critical_section_and_spin_count(cs: usize, spin: u32) -> i32 {
     initialize_critical_section(cs);
+    if cs != 0 {
+        // SAFETY: see initialize_critical_section.
+        unsafe {
+            let base = cs as *mut u64;
+            base.add(4).write(spin as u64); // SpinCount (offset 0x20)
+        }
+    }
     1
 }
 
 /// `BOOL InitializeCriticalSectionEx(CRITICAL_SECTION *cs, DWORD spin, DWORD flags)`
-pub extern "win64" fn initialize_critical_section_ex(cs: usize, _spin: u32, _flags: u32) -> i32 {
-    initialize_critical_section(cs);
+pub extern "win64" fn initialize_critical_section_ex(cs: usize, spin: u32, _flags: u32) -> i32 {
+    initialize_critical_section_and_spin_count(cs, spin);
     1
 }
 

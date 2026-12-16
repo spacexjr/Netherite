@@ -344,6 +344,7 @@ mod tests {
             tls_present: false,
             tls: None,
             exception_functions: Vec::new(),
+            exception_unwind: Vec::new(),
             tls_callbacks: Vec::new(),
             relocation_count: 0,
             relocations: Vec::new(),

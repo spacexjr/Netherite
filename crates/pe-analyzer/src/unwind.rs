@@ -244,16 +244,6 @@ pub struct ChainedRuntimeFunction {
     pub unwind_info_rva: u32,
 }
 
-fn u16_at(bytes: &[u8], offset: usize, what: &str) -> Result<u16, String> {
-    let end = offset
-        .checked_add(2)
-        .ok_or_else(|| format!("{what}: offset overflow"))?;
-    let b = bytes
-        .get(offset..end)
-        .ok_or_else(|| format!("{what}: truncated at {offset:#x}"))?;
-    Ok(u16::from_le_bytes([b[0], b[1]]))
-}
-
 fn u32_at(bytes: &[u8], offset: usize, what: &str) -> Result<u32, String> {
     let end = offset
         .checked_add(4)
