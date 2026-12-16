@@ -387,9 +387,11 @@ Nenhum desses pontos é declarado "concluído"; são bloqueios documentados.
 
 ## Bloqueio atual: crash em image+0x3b1176
 
-- **Natureza:** armadilha deliberada (`mov DWORD PTR ds:0, 0xdeadc0de`) em código original do jogo.
-- **Chamador:** `0x140ae2270` → `0x1403b1130` (trap).
-- **Validação que falha:** `0x140ad6b50` chama `0x140392840`, que executa chamada virtual (índice 2 da vtable) de um ponteiro COM em `[edi+0x3e8]`. Se a validação falhar (`[rbp+0xc0]=0`), o código entra no caminho de formatação com flags `0x1010008`, que contém a armadilha.
-- **Não é import não implementado:** nenhum stub é atingido antes do crash.
-- **Etapa 4 bloqueada** até que a causa da validação falha seja identificada.
-- **Próximo passo:** investigar a interface COM em `[edi+0x3e8]` e o que sua vtable[2] faz.
+- **Natureza:** armadilha deliberada (`mov DWORD PTR ds:0, 0xdeadc0de`) em código original do jogo, atingida em `0x1403b1176`.
+- **Chamador:** `0x140ae2270` → `0x1403b1130` (trap). O caminho de falha é tomado quando o byte de validação em `[rbp+0xc0]` (de `0x140ae2270`) é `0`.
+- **Validação que falha:** `0x140ae2270` chama `0x140ae14d0` com `r8 = &{0x10, ptr}` e `r9 = edi` (parâmetro 2). Se `r8[0] == 0` o byte vira `1` (sucesso); caso contrário um loop de 16 iterações chama `0x14e9836c0`, que dispara `0x14e983600` (inicialização one-shot via `0x14e9fa6c0`) e em seguida salta para o ponteiro em `[bloco+0x08]`. Se alguma iteração não devolver `1`, o byte permanece `0` e o caminho de falha dispara a armadilha.
+- **Cadeia de inicialização:** `0x14e983600` depende de globais em `0x152881620..0x152881654` preenchidos por `0x14e984470` (alloc de três blocos de `0x28` + `0x14e951cc0`), que por sua vez depende de `InitializeCriticalSectionAndSpinCount` (import `KERNEL32`) e do alocador `0x14e97d5f0`.
+- **Interface COM em `[edi+0x3e8]`:** vtable `0x14efcfb58`, com `vtable[0]=0x1401ffa90`, `vtable[1]=0x140079250` (destrutor/free de 8 bytes), `vtable[2]=0x140076920` (`xor eax,eax; ret` → `S_OK`). A chamada virtual de índice 2 sempre tem sucesso; a falha não vem dessa interface.
+- **Tentativa realizada (2026-12-16):** `InitializeCriticalSection`/`AndSpinCount`/`Ex` do `win32-runtime` agora escrevem os campos documentados do `CRITICAL_SECTION` in-situ (`DebugInfo`, `LockCount`, `RecursionCount`, `OwningThread`, `LockSemaphore`, `SpinCount`), em vez de deixar a memória não inicializada. A armadilha em `0x1403b1176` **continua ocorrendo**; portanto a causa não é a falta de inicialização do `CRITICAL_SECTION`.
+- **Não é import não implementado:** nenhum stub é atingido antes do crash (484 stubs permanecem, mas nenhum é chamado antes da armadilha).
+- **Etapa 4 segue bloqueada.** Próximo passo: instrumentar `0x14e9836c0`/`0x14e983600` em tempo de execução para capturar o valor de retorno do ponteiro `[bloco+0x08]` e identificar qual função de locale/codepage falha; ou comparar com execução sob Wine/Proton (ferramenta auxiliar permitida) para obter o comportamento esperado. Sem essa evidência não é possível implementar a inicialização faltante sem inventar comportamento.
