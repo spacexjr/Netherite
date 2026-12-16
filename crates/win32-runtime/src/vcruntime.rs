@@ -164,6 +164,14 @@ unsafe fn strcmp(a: *const i8, b: *const i8) -> i32 {
     }
 }
 
+unsafe fn strlen(s: *const i8) -> usize {
+    let mut n = 0usize;
+    while unsafe { *s.add(n) } != 0 {
+        n += 1;
+    }
+    n
+}
+
 unsafe fn malloc(size: usize) -> *mut u8 {
     use std::alloc::{alloc, Layout};
     if size == 0 {
