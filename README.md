@@ -235,7 +235,7 @@ A lista completa e priorizada está em [`MISSING.md`](MISSING.md). Veja também 
 ## Limitações conhecidas
 
 - O boot completo do jogo ainda não foi alcançado.
-- A camada gráfica Vulkan, áudio, entrada e ELF final de distribuição ainda não estão prontos.
+- A camada gráfica Vulkan tem bootstrap funcional (janela X11/Wayland, swapchain, present, clear color) e mapeamentos D3D->Vulkan, mas shaders/pipelines/memória ainda faltam; áudio tem parser WAV, mixer e saída via PipeWire/PulseAudio/ALSA (play_file/play_pcm) verificada em runtime; entrada e ELF final de distribuição ainda não estão prontos.
 - `gdk-runtime` expõe `QueryApiImpl`, mas ainda não implementa as vtables das interfaces; consultas retornam `REGDB_E_CLASSNOTREG`.
 - `task-queue` possui fila e worker thread, mas ainda não implementa dispatch ports nem `XTaskQueueDispatch`.
 - O PDB de `libHttpClient.GDK` não está disponível, limitando nomes e tipos.

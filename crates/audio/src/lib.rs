@@ -369,3 +369,59 @@ mod output_tests {
         let _ = detect_backend();
     }
 }
+
+impl AudioOutput {
+    /// Toca PCM (interleaved f32) gerando WAV em memória e enviando ao backend via stdin.
+    pub fn play_pcm(&self, channels: u16, sample_rate: u32, samples: &[f32]) -> Result<(), AudioError> {
+        // Converte f32 -> i16
+        let mut pcm: Vec<i16> = Vec::with_capacity(samples.len());
+        for &s in samples {
+            let v = (s.clamp(-1.0, 1.0) * 32767.0) as i16;
+            pcm.push(v);
+        }
+        // Gera WAV em memória
+        let mut wav: Vec<u8> = Vec::new();
+        wav.extend_from_slice(b"RIFF");
+        let data_size = pcm.len() * 2;
+        let file_size = 36 + data_size;
+        wav.extend_from_slice(&(file_size as u32).to_le_bytes());
+        wav.extend_from_slice(b"WAVE");
+        wav.extend_from_slice(b"fmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        wav.extend_from_slice(&channels.to_le_bytes());
+        wav.extend_from_slice(&sample_rate.to_le_bytes());
+        let byte_rate = sample_rate * channels as u32 * 2;
+        wav.extend_from_slice(&byte_rate.to_le_bytes());
+        let block_align = channels * 2;
+        wav.extend_from_slice(&block_align.to_le_bytes());
+        wav.extend_from_slice(&16u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&(data_size as u32).to_le_bytes());
+        for s in &pcm {
+            wav.extend_from_slice(&s.to_le_bytes());
+        }
+        // Envia via stdin
+        use std::io::Write;
+        let mut child = std::process::Command::new(self.backend.command())
+            .arg("-") // stdin
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map_err(AudioError::Io)?;
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin.write_all(&wav).map_err(AudioError::Io)?;
+            drop(stdin);
+        }
+        let status = child.wait().map_err(AudioError::Io)?;
+        if !status.success() {
+            return Err(AudioError::UnsupportedFormat(format!(
+                "backend {} exited with {:?}",
+                self.backend.command(),
+                status.code()
+            )));
+        }
+        Ok(())
+    }
+}

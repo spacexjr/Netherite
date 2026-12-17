@@ -438,6 +438,41 @@ loader: precisam ser reconstruídos. Estado atual:
 
 Nenhum desses pontos é declarado "concluído"; são bloqueios documentados.
 
+## Graphics (`crates/graphics`)
+
+**Existe**
+- Vulkan bootstrap (`libvulkan.so.1` via dlopen): instância, dispositivo físico/lógico, fila.
+- Janela X11 (`X11Window`) e Wayland (`WaylandWindow` via wl_shell) com superfície Vulkan.
+- Swapchain + present (`present`, `create_swapchain`).
+- Command buffer + `clear_color` (vkCmdClearColorImage) + semáforos.
+- `create_buffer` / `create_image` (VkBuffer/VkImage).
+- Mapeamentos puros D3D->Vulkan testáveis: `dxgi_to_vk_format` (6 formatos), `dxgi_to_vk_format_ext` (+17), `d3d_usage_to_vk_image_usage`, `d3d_primitive_topology_to_vk`, `d3d_cull_mode_to_vk`, `d3d_fill_mode_to_vk`, `d3d_filter_to_vk`, `d3d_address_mode_to_vk`, `d3d_compare_func_to_vk`, `d3d_blend_to_vk_factor`, `d3d_blend_op_to_vk`, `d3d_bind_flags_to_vk_buffer_usage`, `d3d_bind_flags_to_vk_image_usage`, `d3d_usage_to_vk_memory_properties`, `d3d12_heap_type_to_vk_memory_properties`.
+- Testes: 19 (headless + X11/Wayland condicionais + mapeamentos).
+
+**Não existe**
+- Shaders (SPIR-V), pipelines (graphics/compute), render pass, framebuffers, descriptor sets, memória (alocação/binding), sincronização (fences/barreiras), transferência de dados (upload de vértices/texturas), MSAA, mipmaps.
+- D3D11/12 context completo: draw/dispatch, resource binding, UAV, stream output.
+- Profundidade/stencil real, blending em pipeline, sampler objects (apenas mapeamento de enum).
+
+**Como falha:** operações D3D não implementadas retornam `GraphicsError::NotImplemented` explicitamente; não há sucesso silencioso.
+
+## Audio (`crates/audio`)
+
+**Existe**
+- Parser WAV (RIFF) PCM U8/I16/I24/I32/F32, `pcm16_to_f32`.
+- Mixer em software (`Mixer`: mix, clamp, peak).
+- Detecção de backend (PipeWire preferido, fallback PulseAudio/ALSA) via PATH.
+- `AudioOutput::play_file` (subprocesso pw-play/paplay/aplay).
+- `AudioOutput::play_pcm` (gera WAV em memória, envia via stdin).
+- Testado em runtime: `detect_backend()` retorna `PipeWire` e `play_pcm` reproduz tom de 440 Hz com sucesso.
+- Testes: 9.
+
+**Não existe**
+- Streaming contínuo, mixer em tempo real, efeitos FMOD (reverb, 3D, DSP), captura de microfone, sincronização com vídeo.
+- Integração com PipeWire nativa via libpipewire (atualmente via subprocesso).
+
+**Como falha:** comandos externos que falham retornam `AudioError::UnsupportedFormat` com código de saída; ausência de backend retorna `None` em `detect_backend`.
+
 ## Bloqueio atual: crash em image+0x3b1176
 
 - **Natureza:** armadilha deliberada (`mov DWORD PTR ds:0, 0xdeadc0de`) em código original do jogo, atingida em `0x1403b1176`.

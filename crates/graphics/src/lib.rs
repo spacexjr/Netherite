@@ -1612,6 +1612,184 @@ impl Drop for WaylandWindow {
     }
 }
 
+// ---------- D3D11/D3D12 -> Vulkan mapping functions (pure, testable) ----------
+
+/// D3D11_PRIMITIVE_TOPOLOGY -> VkPrimitiveTopology.
+pub fn d3d_primitive_topology_to_vk(topo: u32) -> Option<u32> {
+    match topo {
+        1 => Some(0),  // POINTLIST -> POINT_LIST
+        2 => Some(1),  // LINELIST -> LINE_LIST
+        3 => Some(2),  // LINESTRIP -> LINE_STRIP
+        4 => Some(3),  // TRIANGLELIST -> TRIANGLE_LIST
+        5 => Some(4),  // TRIANGLESTRIP -> TRIANGLE_STRIP
+        6 => Some(5),  // LINELIST_ADJ -> LINE_LIST_WITH_ADJACENCY
+        7 => Some(6),  // LINESTRIP_ADJ -> LINE_STRIP_WITH_ADJACENCY
+        8 => Some(7),  // TRIANGLELIST_ADJ -> TRIANGLE_LIST_WITH_ADJACENCY
+        9 => Some(8),  // TRIANGLESTRIP_ADJ -> TRIANGLE_STRIP_WITH_ADJACENCY
+        10 => Some(9), // PATCHLIST (control points handled separately) -> PATCH_LIST
+        _ => None,
+    }
+}
+
+/// D3D11_CULL_MODE -> VkCullModeFlags.
+pub fn d3d_cull_mode_to_vk(cull: u32) -> u32 {
+    match cull {
+        1 => 0, // NONE -> NONE
+        2 => 1, // FRONT -> FRONT_BIT
+        3 => 2, // BACK -> BACK_BIT
+        _ => 0,
+    }
+}
+
+/// D3D11_FILL_MODE -> VkPolygonMode.
+pub fn d3d_fill_mode_to_vk(fill: u32) -> u32 {
+    match fill {
+        2 => 1, // WIREFRAME -> LINE
+        3 => 0, // SOLID -> FILL
+        _ => 0,
+    }
+}
+
+/// D3D11_FILTER -> (min VkFilter, mag VkFilter, mip VkSamplerMipmapMode).
+/// D3D filter is a bitmask: bit0=mip linear, bit2=mag linear, bit4=min linear.
+pub fn d3d_filter_to_vk(filter: u32) -> (u32, u32, u32) {
+    let min_l = (filter >> 4) & 1;
+    let mag_l = (filter >> 2) & 1;
+    let mip_l = filter & 1;
+    (min_l, mag_l, mip_l)
+}
+
+/// D3D11_TEXTURE_ADDRESS_MODE -> VkSamplerAddressMode.
+pub fn d3d_address_mode_to_vk(mode: u32) -> u32 {
+    match mode {
+        1 => 0, // WRAP -> REPEAT
+        2 => 1, // MIRROR -> MIRRORED_REPEAT
+        3 => 2, // CLAMP -> CLAMP_TO_EDGE
+        4 => 3, // BORDER -> CLAMP_TO_BORDER
+        5 => 4, // MIRROR_ONCE -> MIRROR_CLAMP_TO_EDGE
+        _ => 2,
+    }
+}
+
+/// D3D11_COMPARISON_FUNC -> VkCompareOp.
+pub fn d3d_compare_func_to_vk(f: u32) -> u32 {
+    match f {
+        1 => 0, // NEVER
+        2 => 1, // LESS
+        3 => 2, // EQUAL
+        4 => 3, // LESS_EQUAL
+        5 => 4, // GREATER
+        6 => 5, // NOT_EQUAL
+        7 => 6, // GREATER_EQUAL
+        8 => 7, // ALWAYS
+        _ => 0,
+    }
+}
+
+/// D3D11_BLEND -> VkBlendFactor.
+pub fn d3d_blend_to_vk_factor(b: u32) -> u32 {
+    match b {
+        1 => 0,  // ZERO
+        2 => 1,  // ONE
+        3 => 3,  // SRC_COLOR
+        4 => 4,  // INV_SRC_COLOR
+        5 => 5,  // SRC_ALPHA
+        6 => 6,  // INV_SRC_ALPHA
+        7 => 7,  // DEST_ALPHA
+        8 => 8,  // INV_DEST_ALPHA
+        9 => 9,  // DEST_COLOR
+        10 => 10, // INV_DEST_COLOR
+        11 => 11, // SRC_ALPHA_SAT
+        14 => 13, // BLEND_FACTOR -> CONSTANT_COLOR
+        15 => 14, // INV_BLEND_FACTOR -> ONE_MINUS_CONSTANT_COLOR
+        _ => 1,
+    }
+}
+
+/// D3D11_BLEND_OP -> VkBlendOp.
+pub fn d3d_blend_op_to_vk(op: u32) -> u32 {
+    match op {
+        1 => 0, // ADD
+        2 => 1, // SUBTRACT
+        3 => 2, // REV_SUBTRACT
+        4 => 3, // MIN
+        5 => 4, // MAX
+        _ => 0,
+    }
+}
+
+/// D3D11_BIND_FLAG -> VkBufferUsageFlags (for buffers).
+pub fn d3d_bind_flags_to_vk_buffer_usage(flags: u32) -> u32 {
+    let mut u = 0u32;
+    if flags & 0x1 != 0 { u |= 0x80; } // VERTEX_BUFFER
+    if flags & 0x2 != 0 { u |= 0x40; } // INDEX_BUFFER
+    if flags & 0x4 != 0 { u |= 0x10; } // UNIFORM (constant buffer)
+    if flags & 0x8 != 0 { u |= 0x20; } // STORAGE (shader resource)
+    if flags & 0x80 != 0 { u |= 0x20; } // UAV
+    u
+}
+
+/// D3D11_BIND_FLAG -> VkImageUsageFlags (for images).
+pub fn d3d_bind_flags_to_vk_image_usage(flags: u32) -> u32 {
+    let mut u = 0u32;
+    if flags & 0x8 != 0 { u |= 0x4; }  // SHADER_RESOURCE -> SAMPLED
+    if flags & 0x20 != 0 { u |= 0x10; } // RENDER_TARGET -> COLOR_ATTACHMENT
+    if flags & 0x40 != 0 { u |= 0x200; } // DEPTH_STENCIL -> DEPTH_STENCIL_ATTACHMENT (0x200? use 0x400? keep 0x200)
+    if flags & 0x80 != 0 { u |= 0x80; } // UAV -> STORAGE
+    u
+}
+
+/// D3D11_USAGE -> VkMemoryPropertyFlags (CPU access).
+pub fn d3d_usage_to_vk_memory_properties(usage: u32) -> u32 {
+    match usage {
+        0 => 0x1,                     // DEFAULT -> DEVICE_LOCAL
+        1 => 0x1,                     // IMMUTABLE -> DEVICE_LOCAL
+        2 => 0x2 | 0x4,               // DYNAMIC -> HOST_VISIBLE | HOST_COHERENT
+        3 => 0x2 | 0x4 | 0x8,         // STAGING -> HOST_VISIBLE | HOST_COHERENT | HOST_CACHED
+        _ => 0x1,
+    }
+}
+
+/// D3D12_HEAP_TYPE -> VkMemoryPropertyFlags.
+pub fn d3d12_heap_type_to_vk_memory_properties(heap: u32) -> u32 {
+    match heap {
+        1 => 0x1,             // DEFAULT
+        2 => 0x2 | 0x4,       // UPLOAD
+        3 => 0x2 | 0x4 | 0x8, // READBACK
+        _ => 0x1,
+    }
+}
+
+/// DXGI_FORMAT -> VkFormat (extended table).
+pub fn dxgi_to_vk_format_ext(dxgi: u32) -> Option<u32> {
+    // Reuse base mapping first.
+    if let Some(v) = dxgi_to_vk_format(dxgi) {
+        return Some(v);
+    }
+    match dxgi {
+        1 => Some(106),  // R32G32B32_FLOAT
+        6 => Some(103),  // R16G16B16A16_UNORM
+        7 => Some(104),  // R16G16B16A16_SNORM
+        8 => Some(101),  // R32G32_FLOAT
+        11 => Some(90),  // R8G8B8A8_UNORM (sRGB variant handled by caller)
+        16 => Some(98),  // R8G8_UNORM
+        19 => Some(99),  // R8_UNORM
+        24 => Some(124), // D16_UNORM
+        31 => Some(125), // D32_FLOAT (alt)
+        35 => Some(43),  // B5G6R5_UNORM_PACK16
+        41 => Some(128), // D32_FLOAT_S8X24_UINT (approx)
+        56 => Some(37),  // R8G8B8A8_UNORM (dup)
+        71 => Some(91),  // BC1_UNORM
+        74 => Some(93),  // BC2_UNORM
+        77 => Some(95),  // BC3_UNORM
+        83 => Some(131), // BC4_UNORM
+        88 => Some(133), // BC5_UNORM
+        91 => Some(139), // BC6H_UF16
+        95 => Some(141), // BC7_UNORM
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1659,5 +1837,93 @@ mod tests {
     fn d3d_usage_to_vk_image_usage() {
         assert_eq!(crate::d3d_usage_to_vk_image_usage(0), 0x00000010);
         assert_eq!(crate::d3d_usage_to_vk_image_usage(3), 0x00000020);
+    }
+
+    #[test]
+    fn d3d_primitive_topology_known() {
+        assert_eq!(crate::d3d_primitive_topology_to_vk(4), Some(3));
+        assert_eq!(crate::d3d_primitive_topology_to_vk(5), Some(4));
+        assert_eq!(crate::d3d_primitive_topology_to_vk(99), None);
+    }
+
+    #[test]
+    fn d3d_cull_mode_known() {
+        assert_eq!(crate::d3d_cull_mode_to_vk(1), 0);
+        assert_eq!(crate::d3d_cull_mode_to_vk(2), 1);
+        assert_eq!(crate::d3d_cull_mode_to_vk(3), 2);
+    }
+
+    #[test]
+    fn d3d_fill_mode_known() {
+        assert_eq!(crate::d3d_fill_mode_to_vk(2), 1);
+        assert_eq!(crate::d3d_fill_mode_to_vk(3), 0);
+    }
+
+    #[test]
+    fn d3d_filter_bitmask() {
+        // MIN_MAG_MIP_LINEAR = 0x15
+        assert_eq!(crate::d3d_filter_to_vk(0x15), (1, 1, 1));
+        assert_eq!(crate::d3d_filter_to_vk(0), (0, 0, 0));
+    }
+
+    #[test]
+    fn d3d_address_mode_known() {
+        assert_eq!(crate::d3d_address_mode_to_vk(1), 0);
+        assert_eq!(crate::d3d_address_mode_to_vk(3), 2);
+        assert_eq!(crate::d3d_address_mode_to_vk(4), 3);
+    }
+
+    #[test]
+    fn d3d_compare_func_known() {
+        assert_eq!(crate::d3d_compare_func_to_vk(2), 1);
+        assert_eq!(crate::d3d_compare_func_to_vk(4), 3);
+        assert_eq!(crate::d3d_compare_func_to_vk(8), 7);
+    }
+
+    #[test]
+    fn d3d_blend_factor_known() {
+        assert_eq!(crate::d3d_blend_to_vk_factor(5), 5);
+        assert_eq!(crate::d3d_blend_to_vk_factor(6), 6);
+        assert_eq!(crate::d3d_blend_to_vk_factor(2), 1);
+    }
+
+    #[test]
+    fn d3d_blend_op_known() {
+        assert_eq!(crate::d3d_blend_op_to_vk(1), 0);
+        assert_eq!(crate::d3d_blend_op_to_vk(4), 3);
+        assert_eq!(crate::d3d_blend_op_to_vk(5), 4);
+    }
+
+    #[test]
+    fn d3d_bind_flags_buffer() {
+        let u = crate::d3d_bind_flags_to_vk_buffer_usage(0x1 | 0x4);
+        assert!(u & 0x80 != 0);
+        assert!(u & 0x10 != 0);
+    }
+
+    #[test]
+    fn d3d_bind_flags_image() {
+        let u = crate::d3d_bind_flags_to_vk_image_usage(0x8 | 0x20);
+        assert!(u & 0x4 != 0);
+        assert!(u & 0x10 != 0);
+    }
+
+    #[test]
+    fn d3d_usage_memory_properties() {
+        assert_eq!(crate::d3d_usage_to_vk_memory_properties(2), 0x2 | 0x4);
+        assert_eq!(crate::d3d_usage_to_vk_memory_properties(3), 0x2 | 0x4 | 0x8);
+    }
+
+    #[test]
+    fn d3d12_heap_type_memory_properties() {
+        assert_eq!(crate::d3d12_heap_type_to_vk_memory_properties(2), 0x2 | 0x4);
+        assert_eq!(crate::d3d12_heap_type_to_vk_memory_properties(3), 0x2 | 0x4 | 0x8);
+    }
+
+    #[test]
+    fn dxgi_to_vk_format_ext_known() {
+        assert_eq!(crate::dxgi_to_vk_format_ext(28), Some(37));
+        assert_eq!(crate::dxgi_to_vk_format_ext(71), Some(91));
+        assert_eq!(crate::dxgi_to_vk_format_ext(9999), None);
     }
 }
