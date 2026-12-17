@@ -23,17 +23,25 @@ evidência. "Arquivo criado" não conta como implementação (AGENTS.md §6).
   `HRESULT QueryApiImpl(const GUID*, const GUID*, void**)`.
 - Testes de GUID, tabela, validação de argumentos e caminho de falha.
 
+**Existe (atualizado)**
+
+- `QueryApiImpl` entrega vtables para duas interfaces recuperadas: XUser
+  (`01ACD177…`) e a oculta (`CEF4FAC0…`). Slots confirmados implementados;
+  demais slots retornam `E_NOTIMPL` (sem sucesso silencioso). IIDs
+  desconhecidos continuam retornando `REGDB_E_CLASSNOTREG`.
+- Slots XUser implementados: 0x20 `XUserCloseHandle`, 0x38 `XUserAddAsync`,
+  0x40 `XUserAddResult`, 0x58 `XUserGetId`/`XUserGetGamertag`, 0xc8, além
+  de 0x108/0x110 `Register/UnregisterForChangeEvent` (com dispatch port).
+- RTTI recuperou 14 nomes de métodos (XalApiWrapper).
+- Client ID próprio validado (perfil Xbox, XUID, perfil Minecraft e
+  entitlements obtidos).
+
 **Não existe**
 
-- Nenhuma vtable de interface. `QueryApiImpl` retorna
-  `REGDB_E_CLASSNOTREG` para toda interface conhecida (e `E_POINTER` para
-  argumentos nulos). Pares de GUIDs diferentes (`API set` + `interface`) são
-  aceitos, não rejeitados. É a falha que o EXE já trata chamando
-  `XErrorReport(0x89240107, ...)`.
 - Os outros 5 exports do shim (`InitializeApiImpl`, `InitializeApiImplEx`,
   `InitializeApiImplEx2`, `XErrorReport`, `UninitializeApiImpl`).
-- A implementação real de `XUser*` / `XStore*`. As assinaturas inventadas
-  anteriores (`XUserGetHandle`, `XStoreInitialize`, ...) foram **removidas**.
+- `XStore*` e multiplayer/conquistas/sessões GDK.
+- IIDs adicionais além das duas recuperadas.
 
 **Localizado (evidência, ainda não implementado)**
 
@@ -472,6 +480,25 @@ Nenhum desses pontos é declarado "concluído"; são bloqueios documentados.
 - Integração com PipeWire nativa via libpipewire (atualmente via subprocesso).
 
 **Como falha:** comandos externos que falham retornam `AudioError::UnsupportedFormat` com código de saída; ausência de backend retorna `None` em `detect_backend`.
+
+## Input (`crates/input`)
+
+**Existe**
+- Parser de `input_event` (Linux evdev), mapeamento de keycode e estado
+  (InputState com apply). 9 testes.
+
+**Não existe**
+- Abertura de `/dev/input/event*`, hotplug, gamepad Xbox/genérico, remapeamento.
+- Integração com o jogo (ainda não consumido pelo run).
+
+## ELF builder (`crates/elf-builder`)
+
+**Existe**
+- `link_args`, `validate_rpath`, `is_elf64_le`, `read_soname`. 6 testes.
+
+**Não existe**
+- ELF final de distribuição não é produzido; `netherite build` ainda não
+  disponível.
 
 ## Bloqueio atual: crash em image+0x3b1176
 

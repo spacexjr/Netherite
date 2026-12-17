@@ -217,7 +217,7 @@ netherite logout
 - `logout` remove a conta ativa localmente; não revoga tokens remotamente.
 - O script legado `loginxbox.sh` foi removido. O CLI Rust é a interface de autenticação.
 
-**Limitações:** browser/PKCE não está implementado. A integração das APIs XUser/Xbl com o jogo, conquistas, multiplayer e sessões ainda depende do runtime GDK. O login real foi validado com Client ID alternativo; o Client ID próprio do Netherite recebeu HTTP 403 na etapa Minecraft Services launcher login, e essa validação continua pendente.
+**Limitações:** browser/PKCE não está implementado. A integração das APIs XUser/Xbl com o jogo, conquistas, multiplayer e sessões ainda depende do runtime GDK. O login real foi validado com Client ID próprio do Netherite (perfil Xbox, XUID, perfil Minecraft e entitlements obtidos); a integração com as APIs XUser/Xbl do jogo continua como validação separada.
 
 Detalhes: [validação da autenticação](docs/auth-validation.md) · [ADR 0007 — Microsoft auth em Rust](docs/adr/0007-microsoft-auth-rust.md).
 
@@ -236,8 +236,8 @@ A lista completa e priorizada está em [`MISSING.md`](MISSING.md). Veja também 
 
 - O boot completo do jogo ainda não foi alcançado.
 - A camada gráfica Vulkan tem bootstrap funcional (janela X11/Wayland, swapchain, present, clear color) e mapeamentos D3D->Vulkan, mas shaders/pipelines/memória ainda faltam; áudio tem parser WAV, mixer e saída via PipeWire/PulseAudio/ALSA (play_file/play_pcm) verificada em runtime; entrada e ELF final de distribuição ainda não estão prontos.
-- `gdk-runtime` expõe `QueryApiImpl`, mas ainda não implementa as vtables das interfaces; consultas retornam `REGDB_E_CLASSNOTREG`.
-- `task-queue` possui fila e worker thread, mas ainda não implementa dispatch ports nem `XTaskQueueDispatch`.
+- `gdk-runtime` expõe `QueryApiImpl` e entrega vtables para duas interfaces (XUser e a oculta); slots não implementados retornam `E_NOTIMPL`. IIDs desconhecidos retornam `REGDB_E_CLASSNOTREG`.
+- `task-queue` possui fila, worker thread e dispatch ports (`create_dispatch_port`, `submit_to_port`, `dispatch_port`); a integração com XTaskQueueDispatch do jogo segue pendente.
 - O PDB de `libHttpClient.GDK` não está disponível, limitando nomes e tipos.
 - A versão do jogo deverá ser validada durante o boot; versões desconhecidas devem falhar explicitamente.
 
