@@ -70,8 +70,25 @@ evidência. "Arquivo criado" não conta como implementação (AGENTS.md §6).
   `XAsyncBlock` é lido no offset `0x18` (0x38 bytes no total); se for null,
   a chamada ainda retorna `S_OK`. O layout completo do `XAsyncBlock` não foi
   confirmado — ver `analysis/reports/xuser-addasync.md`.
-- Slots sem nome confiável: `0x28`, `0x48`, `0x60`, `0x68`, `0x98`, `0xa0`,
-  `0xc0` (a aridade não distingue as APIs).
+- Nomes recuperados via RTTI (`XalApiWrapper`): `userCloseHandle`,
+  `userDuplicateHandle`, `userGetAgeGroup`, `userGetGamertagSize`,
+  `userGetGamertag`, `userGetId`, `userGetLocalId`,
+  `userGetTokenAndSignatureSilentlyAsync`,
+  `userGetTokenAndSignatureSilentlyResult`,
+  `userGetTokenAndSignatureSilentlyResultSize`, `userIsGuest`,
+  `userCheckPrivilege`, `userRegisterChangeEventHandler`,
+  `userUnregisterChangeEventHandler`.
+  Mapeamento por aridade + RTTI: `0x18`→`userDuplicateHandle` (implementado),
+  `0xb8`→`userGetTokenAndSignatureSilentlyAsync` (9 args),
+  `0xa0`/`0xc8` ambíguos entre `userGetTokenAndSignatureSilentlyResult`
+  (5 args) e `userGetGamertag` (5 args).
+  `userGetAgeGroup`, `userIsGuest`, `userCheckPrivilege`, `userGetLocalId`,
+  `userGetGamertagSize`, `userGetTokenAndSignatureSilentlyResultSize` têm
+  aridade compatível com vários slots de 2 args (`0x28`/`0x48`/`0x58`/
+  `0x60`/`0x68`/`0x98`/`0xc0`) e não puderam ser atribuídos sem evidência
+  de call site — permanecem stubs `E_NOTIMPL`.
+- Slots sem nome confiável: `0x28`, `0x48`, `0x60`, `0x68`, `0x98`, `0xc0`
+  (a aridade não distingue as APIs; RTTI não dá xref direto).
 - Ainda **não** confirmados: o nome da interface `01ACD177…` ("XUser" é
   inferência a partir das strings/RTTI) e quaisquer tabelas de vtable.
 

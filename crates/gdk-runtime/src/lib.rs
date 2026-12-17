@@ -593,14 +593,26 @@ pub const CANDIDATE_METHODS: &[CandidateMethod] = &[
         "XUserDuplicateHandle",
         Confidence::Medium,
         "2-arg HRESULT called after XUserAddResult in the add-result path; \
-         the 'Failed to duplicate XUserHandle!' string lives in this flow",
+         the 'Failed to duplicate XUserHandle!' string lives in this flow; \
+         RTTI confirms XalApiWrapper::userDuplicateHandle",
+    ),
+    candidate(
+        IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0,
+        0xa0,
+        "XUserGetTokenAndSignatureSilentlyResult (RTTI) / XUserGetGamertag",
+        Confidence::Low,
+        "5 args; RTTI confirms userGetTokenAndSignatureSilentlyResult and \
+         userGetGamertag both have 5 args. Slot cannot be distinguished \
+         without a call-site xref",
     ),
     candidate(
         IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0,
         0x58,
-        "XUserGetLocalId / XUserGetId",
+        "XUserGetId (RTTI: XalApiWrapper::userGetId)",
         Confidence::Medium,
-        "2-arg HRESULT writing an 8-byte id immediately after XUserAddResult",
+        "2-arg HRESULT writing an 8-byte id; RTTI confirms userGetId. \
+         userGetLocalId (also 2 args) cannot be distinguished without a \
+         call-site xref",
     ),
     candidate(
         IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0,
@@ -621,10 +633,13 @@ pub const CANDIDATE_METHODS: &[CandidateMethod] = &[
     candidate(
         IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0,
         0xc8,
-        "XUserGetTokenAndSignatureResult",
+        "XUserGetGamertag (RTTI: XalApiWrapper::userGetGamertag) / \
+         XUserGetTokenAndSignatureSilentlyResult (5 args)",
         Confidence::Medium,
-        "5 args (async, size_t, buffer, data**, used*), matching the \
-         documented token/signature result signature exactly",
+        "5 args: RTTI confirms userGetGamertag (XUser*, enum, size_t, char*, \
+         size_t*). userGetTokenAndSignatureSilentlyResult (async, size_t, \
+         buffer, data**, used*) also has 5 args; cannot distinguish without \
+         call-site xref",
     ),
     candidate(
         IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0,
@@ -748,14 +763,35 @@ unsafe extern "system" fn xuser_release(_this: *mut c_void) -> u32 {
     0
 }
 
-// slot 0x18 — candidate XUserDuplicateHandle (unconfirmed): honest stub.
+// slot 0x18 — XUserDuplicateHandle (RTTI: XalApiWrapper::userDuplicateHandle).
+/// Duplicates the global handle: allocates a new XUserHandle with the same
+/// xuid/gamertag. Returns E_NOTIMPL if no active account.
 unsafe extern "system" fn xuser_slot_0x18(
     _this: *mut c_void,
-    _a: *mut c_void,
-    _b: *mut c_void,
+    in_handle: *mut XUserHandle,
+    out_handle: *mut *mut XUserHandle,
 ) -> HRESULT {
-    eprintln!("[netherite] GDK XUser vtable 0x18 called — not implemented");
-    E_NOTIMPL
+    if out_handle.is_null() {
+        return E_INVALIDARG;
+    }
+    // Prefer the passed-in handle; fall back to the global one.
+    let src = if !in_handle.is_null() && !is_closed(in_handle as *mut c_void) {
+        in_handle
+    } else {
+        match xuser_handle() {
+            Some(h) => h,
+            None => {
+                eprintln!("[netherite] GDK XUserDuplicateHandle: no active account");
+                return E_NOTIMPL;
+            }
+        }
+    };
+    let dup = Box::new(XUserHandle {
+        xuid: unsafe { (*src).xuid },
+        gamertag: unsafe { (*src).gamertag },
+    });
+    unsafe { *out_handle = Box::leak(dup) };
+    0 // S_OK
 }
 
 // slot 0x20 — confirmed XUserCloseHandle (void).
