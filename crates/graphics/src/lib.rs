@@ -274,6 +274,13 @@ struct VulkanFns {
         unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut VkSemaphore) -> VkResult,
     >,
     destroy_semaphore: Option<unsafe extern "C" fn(VkDevice, VkSemaphore, *const c_void)>,
+    create_command_pool: Option<unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult>,
+    allocate_command_buffers: Option<unsafe extern "C" fn(VkDevice, *const c_void, *mut u64) -> VkResult>,
+    begin_command_buffer: Option<unsafe extern "C" fn(u64, *const c_void) -> VkResult>,
+    end_command_buffer: Option<unsafe extern "C" fn(u64) -> VkResult>,
+    cmd_clear_color_image: Option<unsafe extern "C" fn(u64, VkImage, u32, *const c_void, u32, *const c_void) -> ()>,
+    queue_submit: Option<unsafe extern "C" fn(VkQueue, u32, *const c_void, VkFence) -> VkResult>,
+    queue_wait_idle: Option<unsafe extern "C" fn(VkQueue) -> VkResult>,
 }
 
 impl VulkanFns {
@@ -423,6 +430,34 @@ impl VulkanFns {
                 "vkDestroySemaphore",
                 unsafe extern "C" fn(VkDevice, VkSemaphore, *const c_void)
             ),
+            create_command_pool: vsym_opt!(
+                "vkCreateCommandPool",
+                unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult
+            ),
+            allocate_command_buffers: vsym_opt!(
+                "vkAllocateCommandBuffers",
+                unsafe extern "C" fn(VkDevice, *const c_void, *mut u64) -> VkResult
+            ),
+            begin_command_buffer: vsym_opt!(
+                "vkBeginCommandBuffer",
+                unsafe extern "C" fn(u64, *const c_void) -> VkResult
+            ),
+            end_command_buffer: vsym_opt!(
+                "vkEndCommandBuffer",
+                unsafe extern "C" fn(u64) -> VkResult
+            ),
+            cmd_clear_color_image: vsym_opt!(
+                "vkCmdClearColorImage",
+                unsafe extern "C" fn(u64, VkImage, u32, *const c_void, u32, *const c_void) -> ()
+            ),
+            queue_submit: vsym_opt!(
+                "vkQueueSubmit",
+                unsafe extern "C" fn(VkQueue, u32, *const c_void, VkFence) -> VkResult
+            ),
+            queue_wait_idle: vsym_opt!(
+                "vkQueueWaitIdle",
+                unsafe extern "C" fn(VkQueue) -> VkResult
+            ),
         })
     }
 }
@@ -451,6 +486,9 @@ pub struct GraphicsContext {
     swap_images: Vec<VkImage>,
     image_available: Option<VkSemaphore>,
     render_finished: Option<VkSemaphore>,
+    command_pool: Option<u64>,
+    command_buffer: Option<u64>,
+    clear_color: [f32; 4],
 }
 
 impl GraphicsContext {
@@ -729,6 +767,9 @@ impl GraphicsContext {
             swap_images: Vec::new(),
             image_available,
             render_finished,
+            command_pool: None,
+            command_buffer: None,
+            clear_color: [0.0, 0.0, 0.0, 1.0],
         })
     }
 
@@ -889,6 +930,215 @@ impl GraphicsContext {
             return Err(GraphicsError::VulkanCallFailed(r));
         }
         self.swap_images = imgs;
+        Ok(())
+    }
+
+    /// Define a cor de clear (RGBA).
+    pub fn set_clear_color(&mut self, r: f32, g: f32, b: f32, a: f32) {
+        self.clear_color = [r, g, b, a];
+    }
+
+    /// Executa um clear color na imagem atual do swapchain usando command buffer.
+    /// Retorna NotImplemented se os símbolos necessários não estiverem disponíveis.
+    pub fn clear_color(&mut self) -> Result<(), GraphicsError> {
+        // Garantir swapchain.
+        if self.swapchain.is_none() && self.surface.is_some() {
+            self.create_swapchain()?;
+        }
+        let sc = match self.swapchain {
+            Some(s) => s,
+            None => return Err(GraphicsError::NotImplemented("no swapchain (no surface)")),
+        };
+        let create_pool = match self.fns.create_command_pool {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkCreateCommandPool")),
+        };
+        let alloc = match self.fns.allocate_command_buffers {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkAllocateCommandBuffers")),
+        };
+        let begin = match self.fns.begin_command_buffer {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkBeginCommandBuffer")),
+        };
+        let clear_fn = match self.fns.cmd_clear_color_image {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkCmdClearColorImage")),
+        };
+        let end = match self.fns.end_command_buffer {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkEndCommandBuffer")),
+        };
+        let submit = match self.fns.queue_submit {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkQueueSubmit")),
+        };
+        let wait_idle = match self.fns.queue_wait_idle {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkQueueWaitIdle")),
+        };
+        // Criar command pool se necessário.
+        if self.command_pool.is_none() {
+            #[repr(C)]
+            struct VkCommandPoolCreateInfo {
+                s_type: i32,
+                p_next: *const c_void,
+                flags: u32,
+                queue_family_index: u32,
+            }
+            let cpci = VkCommandPoolCreateInfo {
+                s_type: 39, // VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO
+                p_next: std::ptr::null(),
+                flags: 0,
+                queue_family_index: 0,
+            };
+            let mut pool: u64 = 0;
+            let r = unsafe {
+                create_pool(self.device, &cpci as *const _ as *const c_void, std::ptr::null(), &mut pool)
+            };
+            if r != VK_SUCCESS {
+                return Err(GraphicsError::VulkanCallFailed(r));
+            }
+            self.command_pool = Some(pool);
+        }
+        let pool = self.command_pool.unwrap();
+        // Alocar command buffer se necessário.
+        if self.command_buffer.is_none() {
+            #[repr(C)]
+            struct VkCommandBufferAllocateInfo {
+                s_type: i32,
+                p_next: *const c_void,
+                command_pool: u64,
+                level: i32,
+                command_buffer_count: u32,
+            }
+            let cbai = VkCommandBufferAllocateInfo {
+                s_type: 40, // VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO
+                p_next: std::ptr::null(),
+                command_pool: pool,
+                level: 0, // PRIMARY
+                command_buffer_count: 1,
+            };
+            let mut cb: u64 = 0;
+            let r = unsafe { alloc(self.device, &cbai as *const _ as *const c_void, &mut cb) };
+            if r != VK_SUCCESS {
+                return Err(GraphicsError::VulkanCallFailed(r));
+            }
+            self.command_buffer = Some(cb);
+        }
+        let cb = self.command_buffer.unwrap();
+        // Begin.
+        #[repr(C)]
+        struct VkCommandBufferBeginInfo {
+            s_type: i32,
+            p_next: *const c_void,
+            flags: u32,
+            p_inheritance_info: *const c_void,
+        }
+        let cbbi = VkCommandBufferBeginInfo {
+            s_type: 42, // VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO
+            p_next: std::ptr::null(),
+            flags: 1, // ONE_TIME_SUBMIT
+            p_inheritance_info: std::ptr::null(),
+        };
+        let r = unsafe { begin(cb, &cbbi as *const _ as *const c_void) };
+        if r != VK_SUCCESS {
+            return Err(GraphicsError::VulkanCallFailed(r));
+        }
+        // Acquire image.
+        let acquire = match self.fns.acquire_next_image {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkAcquireNextImageKHR")),
+        };
+        let mut idx: u32 = 0;
+        let r = unsafe {
+            acquire(
+                self.device,
+                sc,
+                100_000_000u64,
+                self.image_available.unwrap_or(0),
+                0,
+                &mut idx,
+            )
+        };
+        if r != VK_SUCCESS && r != 1 {
+            return Err(GraphicsError::VulkanCallFailed(r));
+        }
+        let image = match self.swap_images.get(idx as usize) {
+            Some(&img) => img,
+            None => return Err(GraphicsError::NotImplemented("swap image index out of range")),
+        };
+        // Clear color image.
+        #[repr(C)]
+        struct VkClearColorValue {
+            float32: [f32; 4],
+        }
+        let ccv = VkClearColorValue {
+            float32: self.clear_color,
+        };
+        #[repr(C)]
+        struct VkImageSubresourceRange {
+            aspect_mask: u32,
+            base_mip_level: u32,
+            level_count: u32,
+            base_array_layer: u32,
+            layer_count: u32,
+        }
+        let range = VkImageSubresourceRange {
+            aspect_mask: 0x0000000F, // COLOR_BIT
+            base_mip_level: 0,
+            level_count: 1,
+            base_array_layer: 0,
+            layer_count: 1,
+        };
+        // VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL = 7
+        unsafe {
+            clear_fn(
+                cb,
+                image,
+                7,
+                &ccv as *const _ as *const c_void,
+                1,
+                &range as *const _ as *const c_void,
+            );
+        }
+        // End.
+        let r = unsafe { end(cb) };
+        if r != VK_SUCCESS {
+            return Err(GraphicsError::VulkanCallFailed(r));
+        }
+        // Submit.
+        #[repr(C)]
+        struct VkSubmitInfo {
+            s_type: i32,
+            p_next: *const c_void,
+            wait_semaphore_count: u32,
+            p_wait_semaphores: *const u64,
+            p_wait_dst_stage_mask: *const u32,
+            command_buffer_count: u32,
+            p_command_buffers: *const u64,
+            signal_semaphore_count: u32,
+            p_signal_semaphores: *const u64,
+        }
+        let si = VkSubmitInfo {
+            s_type: 4, // VK_STRUCTURE_TYPE_SUBMIT_INFO
+            p_next: std::ptr::null(),
+            wait_semaphore_count: 0,
+            p_wait_semaphores: std::ptr::null(),
+            p_wait_dst_stage_mask: std::ptr::null(),
+            command_buffer_count: 1,
+            p_command_buffers: &cb,
+            signal_semaphore_count: 0,
+            p_signal_semaphores: std::ptr::null(),
+        };
+        let r = unsafe { submit(self.queue, 1, &si as *const _ as *const c_void, 0) };
+        if r != VK_SUCCESS {
+            return Err(GraphicsError::VulkanCallFailed(r));
+        }
+        let r = unsafe { wait_idle(self.queue) };
+        if r != VK_SUCCESS {
+            return Err(GraphicsError::VulkanCallFailed(r));
+        }
         Ok(())
     }
 
