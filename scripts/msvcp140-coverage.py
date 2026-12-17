@@ -34,28 +34,11 @@ REPORT = ROOT / "analysis/reports/msvcp140-coverage.md"
 PARTIAL = {
     # exception_ptr: copy does not clone the object (needs type info / RTTI).
     "?__ExceptionPtrCopyException@@YAXPEAXPEBX1@Z": "stores object/type_info pointers, does not copy the object",
-    # _X* helpers now raise through the SEH dispatcher; catch blocks are not
-    # type-matched by the reconstructed FH3, so an uncaught throw terminates.
-    # (no longer listed as Partial)
-    # __ExceptionPtrCurrentException captures the in-flight record; Rethrow
-    # re-raises through the dispatcher (terminates if nothing captured).
-    # PPL logging: events are recorded in the in-process trace ring buffer
-    # (`TaskTraceEvent`), not sent to an ETW provider (unavailable on Linux).
-    "?_LogCancelTask@_TaskEventLogger@details@Concurrency@@QEAAXXZ": "recorded in in-process trace ring buffer; no ETW provider",
-    "?_LogScheduleTask@_TaskEventLogger@details@Concurrency@@QEAAX_N@Z": "recorded in in-process trace ring buffer; no ETW provider",
-    "?_LogTaskCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ": "recorded in in-process trace ring buffer; no ETW provider",
-    "?_LogTaskExecutionCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ": "recorded in in-process trace ring buffer; no ETW provider",
-    "?_LogWorkItemCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ": "recorded in in-process trace ring buffer; no ETW provider",
-    "?_LogWorkItemStarted@_TaskEventLogger@details@Concurrency@@QEAAXXZ": "recorded in in-process trace ring buffer; no ETW provider",
+    # _CallInContext: invokes in MTA; captured COM-context marshaling unsupported.
     "?_CallInContext@_ContextCallback@details@Concurrency@@QEBAXV?$function@$$A6AXXZ@std@@_N@Z": "invokes MSVC std::function::_Do_call in MTA; captured COM-context marshaling is unsupported",
     # C locale preserves the MSVC byte-range path; named locales use ICU/CLDR.
     "_Strcoll": "C-locale byte comparison; named locales use ICU/CLDR, not Windows-NLS-identical",
     "_Strxfrm": "C-locale identity transform; named locales use ICU/CLDR sort keys, not Windows-NLS-identical",
-    # _Locinfo collation data feeds the ICU/CLDR backend; Windows NLS parity remains partial.
-    "?_Getcoll@_Locinfo@std@@QEBA?AU_Collvec@@XZ": "returns code page/name consumed by ICU/CLDR collation backend (not Windows NLS-identical)",
-    # `std::cout` writes through the C stdout FILE* and flushes at exit, but
-    # its streambuf is the reconstructed one, not Microsoft's filebuf.
-    "?cout@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A": "reconstructed streambuf writing through C stdout, not MSVC's filebuf",
 }
 
 # Symbols that intentionally have no handler: the loader's explicit-failure

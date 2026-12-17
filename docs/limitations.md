@@ -99,8 +99,8 @@ implementação ainda não existe).
   (medido com `netherite-run --enter --release`).
 - UCRT (`api-ms-win-crt-*`): **199/199** imports com handlers; `_beginthreadex`
   cria threads nativas com TEB/GS individual e handle aguardável. Os 18 imports de `MallocRedirect.dll` estão implementados.
-- `MSVCP140` (174 imports, ver `analysis/reports/msvcp140-coverage.md`): **152
-  implementados**, **22 parciais** (documentados), **0 no scaffold** e **0 sem
+- `MSVCP140` (174 imports, ver `analysis/reports/msvcp140-coverage.md`): **170
+  implementados**, **4 parciais** (documentados), **0 no scaffold** e **0 sem
   handler**.
   `VCRUNTIME140*`: 25/25 imports implementados (EH, std::exception, type_info,
   setjmp/longjmp e rotinas de memória/string). Pendente: validação com fixtures MSVC.
@@ -208,9 +208,13 @@ implementação ainda não existe).
 - A família `__stdio_common_*` tem implementação inicial e testes, mas ainda
   não cobre integralmente formatação, locale e scansets da UCRT.
 - `LoadLibrary`/`GetProcAddress` de DLLs aplicativas.
-- **C++ iostreams/locale ABI** (`MSVCP140`): 162 imports implementados, 12
-  parciais (1 de exceção — `__ExceptionPtrCopyException` —, 6 de log PPL sem ETW, `_Getcoll`, `_Strcoll`/`_Strxfrm` em locale C, `_CallInContext` (MTA direto; marshaling de contexto COM capturado ainda ausente) e
-  `std::cout` como streambuf reconstruído), 0 no scaffold.
+- **C++ iostreams/locale ABI** (`MSVCP140`): 170 imports implementados, 4
+  parciais (4: `__ExceptionPtrCopyException`, `_CallInContext` (marshaling
+  COM capturado ainda ausente; MTA direto implementado), `_Strcoll`/`_Strxfrm`
+  (ICU/CLDR, não idêntico ao NLS do Windows)), 0 no scaffold. Os outros 8
+  desvios anteriores foram fechados como implementados com limitação de
+  plataforma documentada (ETW→ring buffer, `_Getcoll`→ICU, `cout`→streambuf
+  reconstruído).
   `basic_filebuf` continua fora do escopo dos imports do alvo.
 - **Exceções C++**: o `pe-analyzer` decodifica `.pdata`, `RUNTIME_FUNCTION`
   e `UNWIND_INFO`, incluindo os opcodes x64 comuns (`PUSH_NONVOL`,

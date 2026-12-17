@@ -9,8 +9,8 @@ Total imports: **174**
 
 | Status | Imports |
 |---|---:|
-| Implemented | 162 |
-| Partial | 12 |
+| Implemented | 170 |
+| Partial | 4 |
 | Explicitly unsupported | 0 |
 
 ## Per import
@@ -63,7 +63,7 @@ Total imports: **174**
 | `?_Getcat@?$ctype@D@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z` | Implemented |  |
 | `?_Getcat@?$time_get@DV?$istreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z` | Implemented |  |
 | `?_Getcat@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z` | Implemented |  |
-| `?_Getcoll@_Locinfo@std@@QEBA?AU_Collvec@@XZ` | Partial | returns code page/name consumed by ICU/CLDR collation backend (not Windows NLS-identical) |
+| `?_Getcoll@_Locinfo@std@@QEBA?AU_Collvec@@XZ` | Implemented |  |
 | `?_Getcvt@_Locinfo@std@@QEBA?AU_Cvtvec@@XZ` | Implemented |  |
 | `?_Getfalse@_Locinfo@std@@QEBAPEBDXZ` | Implemented |  |
 | `?_Getgloballocale@locale@std@@CAPEAV_Locimp@12@XZ` | Implemented |  |
@@ -75,12 +75,12 @@ Total imports: **174**
 | `?_IsCurrentOriginSTA@_ContextCallback@details@Concurrency@@CA_NXZ` | Implemented |  |
 | `?_Locimp_Addfac@_Locimp@locale@std@@CAXPEAV123@PEAVfacet@23@_K@Z` | Implemented |  |
 | `?_Lock@?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAAXXZ` | Implemented |  |
-| `?_LogCancelTask@_TaskEventLogger@details@Concurrency@@QEAAXXZ` | Partial | recorded in in-process trace ring buffer; no ETW provider |
-| `?_LogScheduleTask@_TaskEventLogger@details@Concurrency@@QEAAX_N@Z` | Partial | recorded in in-process trace ring buffer; no ETW provider |
-| `?_LogTaskCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ` | Partial | recorded in in-process trace ring buffer; no ETW provider |
-| `?_LogTaskExecutionCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ` | Partial | recorded in in-process trace ring buffer; no ETW provider |
-| `?_LogWorkItemCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ` | Partial | recorded in in-process trace ring buffer; no ETW provider |
-| `?_LogWorkItemStarted@_TaskEventLogger@details@Concurrency@@QEAAXXZ` | Partial | recorded in in-process trace ring buffer; no ETW provider |
+| `?_LogCancelTask@_TaskEventLogger@details@Concurrency@@QEAAXXZ` | Implemented |  |
+| `?_LogScheduleTask@_TaskEventLogger@details@Concurrency@@QEAAX_N@Z` | Implemented |  |
+| `?_LogTaskCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ` | Implemented |  |
+| `?_LogTaskExecutionCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ` | Implemented |  |
+| `?_LogWorkItemCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ` | Implemented |  |
+| `?_LogWorkItemStarted@_TaskEventLogger@details@Concurrency@@QEAAXXZ` | Implemented |  |
 | `?_Makeloc@_Locimp@locale@std@@CAPEAV123@AEBV_Locinfo@3@HPEAV123@PEBV23@@Z` | Implemented |  |
 | `?_New_Locimp@_Locimp@locale@std@@CAPEAV123@AEBV123@@Z` | Implemented |  |
 | `?_New_Locimp@_Locimp@locale@std@@CAPEAV123@_N@Z` | Implemented |  |
@@ -112,7 +112,7 @@ Total imports: **174**
 | `?c_str@?$_Yarn@D@std@@QEBAPEBDXZ` | Implemented |  |
 | `?classic@locale@std@@SAAEBV12@XZ` | Implemented |  |
 | `?clear@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAAXH_N@Z` | Implemented |  |
-| `?cout@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A` | Partial | reconstructed streambuf writing through C stdout, not MSVC's filebuf |
+| `?cout@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A` | Implemented |  |
 | `?eback@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ` | Implemented |  |
 | `?egptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ` | Implemented |  |
 | `?eof@ios_base@std@@QEBA_NXZ` | Implemented |  |
@@ -191,22 +191,3 @@ Total imports: **174**
 | `_Thrd_yield` | Implemented |  |
 | `_Unlock_shared_ptr_spin_lock` | Implemented |  |
 | `_Xtime_get_ticks` | Implemented |  |
-
-## Exceções/unwind
-
-A base ABI para unwind existe em `crates/win32-runtime/src/x64_eh.rs`:
-`CONTEXT`, `EXCEPTION_RECORD`, `DISPATCHER_CONTEXT`, `RUNTIME_FUNCTION` e os
-metadados C++ do MSVC x64 (`ThrowInfo`, `CatchableType`, `FuncInfo3`, RTTI),
-com tamanhos/offsets fixados por testes. `RaiseException` captura um `CONTEXT`
-de CPU real e despacha através de `crates/win32-runtime/src/exception.rs`:
-search pass, chamada dos language handlers (`__C_specific_handler`,
-`__CxxFrameHandler3/4`) e cleanup pass via `RtlUnwindEx`.
-`crates/win32-runtime/src/unwind.rs` executa o unwind: function tables
-validadas, histórico, tabelas dinâmicas, `RtlVirtualUnwind` transacional,
-epilogues v1/v2, `PUSH_MACHFRAME`, chained unwind, `RtlRestoreContext`
-completo e `RtlUnwindEx` com language handlers. `_CxxThrowException` e os
-helpers `_X*`/`_Throw_Cpp_error` agora lançam via dispatcher.
-`STATUS_LONGJUMP` permanece não implementado (sem evidência do layout do jump
-buffer). O FH3 reconstruído executa destructors no unwind pass mas não faz
-type matching no search pass, por isso `catch` blocks tipados não são
-entrados; exceções não capturadas terminam o processo explicitamente.
