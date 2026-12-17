@@ -286,3 +286,86 @@ mod tests {
         assert!((h.duration_secs() - 1.0).abs() < 1e-6);
     }
 }
+
+// ---------------------------------------------------------------------------
+// Saída de áudio (PipeWire / PulseAudio / ALSA) via comandos externos.
+// ---------------------------------------------------------------------------
+
+use std::process::Command;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AudioBackend {
+    PipeWire,
+    PulseAudio,
+    Alsa,
+}
+
+impl AudioBackend {
+    pub fn command(&self) -> &'static str {
+        match self {
+            AudioBackend::PipeWire => "pw-play",
+            AudioBackend::PulseAudio => "paplay",
+            AudioBackend::Alsa => "aplay",
+        }
+    }
+}
+
+/// Detecta backend disponível no PATH (PipeWire preferido).
+pub fn detect_backend() -> Option<AudioBackend> {
+    [AudioBackend::PipeWire, AudioBackend::PulseAudio, AudioBackend::Alsa]
+        .into_iter()
+        .find(|b| command_exists(b.command()))
+}
+
+fn command_exists(name: &str) -> bool {
+    Command::new("which")
+        .arg(name)
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+#[derive(Debug)]
+pub struct AudioOutput {
+    pub backend: AudioBackend,
+}
+
+impl AudioOutput {
+    pub fn new(backend: AudioBackend) -> Self {
+        Self { backend }
+    }
+
+    /// Toca um arquivo WAV via backend. Falha explicitamente se o comando falhar.
+    pub fn play_file(&self, path: &std::path::Path) -> Result<(), AudioError> {
+        let status = Command::new(self.backend.command())
+            .arg(path)
+            .status()
+            .map_err(AudioError::Io)?;
+        if !status.success() {
+            return Err(AudioError::UnsupportedFormat(format!(
+                "backend {} exited with {:?}",
+                self.backend.command(),
+                status.code()
+            )));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod output_tests {
+    use super::*;
+
+    #[test]
+    fn backend_command_names() {
+        assert_eq!(AudioBackend::PipeWire.command(), "pw-play");
+        assert_eq!(AudioBackend::PulseAudio.command(), "paplay");
+        assert_eq!(AudioBackend::Alsa.command(), "aplay");
+    }
+
+    #[test]
+    fn detect_backend_returns_option() {
+        // Apenas verifica que não panica; resultado depende do ambiente.
+        let _ = detect_backend();
+    }
+}
