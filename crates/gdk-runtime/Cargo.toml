@@ -8,3 +8,4 @@ authors.workspace = true
 description = "GDK runtime Linux: recovered IIDs, vtable slots and the QueryApiImpl export"
 
 [dependencies]
+xbox-auth = { workspace = true }

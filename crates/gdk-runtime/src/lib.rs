@@ -803,13 +803,41 @@ unsafe extern "system" fn xuser_slot_0x48(
 }
 
 // slot 0x58 — candidate XUserGetLocalId / XUserGetId.
+/// XUserGetId / XUserGetLocalId (slot 0x58).
+///
+/// Returns the XUID of the active account loaded from GAME_DIR (env
+/// `NETHERITE_GAME_DIR` or current dir). The game calls this as
+/// `XUserGetId(handle, &xuid)`. Returns `E_INVALIDARG` if either pointer
+/// is null and `E_NOTIMPL` when no account is available — never a fake id.
 unsafe extern "system" fn xuser_slot_0x58(
     _this: *mut c_void,
-    _a: *mut c_void,
-    _b: *mut c_void,
+    handle: *mut c_void,
+    out_xuid: *mut u64,
 ) -> HRESULT {
-    eprintln!("[netherite] GDK XUser vtable 0x58 called — not implemented");
-    E_NOTIMPL
+    if handle.is_null() || out_xuid.is_null() {
+        eprintln!("[netherite] GDK XUser 0x58: null argument");
+        return -2147024809; // E_INVALIDARG
+    }
+    match active_xuid() {
+        Some(xuid) => {
+            unsafe { *out_xuid = xuid };
+            0 // S_OK
+        }
+        None => {
+            eprintln!("[netherite] GDK XUser 0x58: no active account (run `netherite login`)");
+            E_NOTIMPL
+        }
+    }
+}
+
+/// Load the XUID of the active account, if any.
+fn active_xuid() -> Option<u64> {
+    let dir = std::env::var("NETHERITE_GAME_DIR")
+        .map(std::path::PathBuf::from)
+        .or_else(|_| std::env::current_dir())
+        .ok()?;
+    let account = xbox_auth::active_account(&dir).ok()?;
+    account.xuid.parse::<u64>().ok()
 }
 
 // slot 0x60 — unnamed.

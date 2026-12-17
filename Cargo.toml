@@ -26,6 +26,7 @@ dependency-analyzer = { path = "crates/dependency-analyzer" }
 win32-runtime = { path = "crates/win32-runtime" }
 gdk-runtime = { path = "crates/gdk-runtime" }
 task-queue = { path = "crates/task-queue" }
+xbox-auth = { path = "crates/xbox-auth" }
 
 [profile.release]
 lto = "thin"
