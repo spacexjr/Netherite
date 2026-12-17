@@ -381,10 +381,11 @@ loader: precisam ser reconstruídos. Estado atual:
   `scripts/vcruntime-msvc-fixture.*`): `__std_type_info_data` tem cached name
   em +0, marcador '.' em +8 e nome decorado em +9; hash é FNV-1a 64-bit
   (`0xcbf29ce484222325`/`0x100000001b3`) sobre +9 com fold
-  `hash ^ (hash >> 32)`; compare é strcmp sobre +9. `__std_type_info_name`
+  `hash ^ (hash >> 32)`; compare é strcmp sobre +9.   `__std_type_info_name`
   aceita 2 args (`_Data`, `_RootNode`) por ABI; demangling via `__unDName`
-  **não** implementado — retorna o nome decorado quando não há cached name,
-  portanto `type_info::name()` devolve o nome decorado, não o demangled.
+  implementado para primitivos e nomes RTTI (`?AV`/`?AU`/`?AW`/`?AT`) e
+  nomes qualificados simples (`?Foo@Bar@@`); casos complexos (templates,
+  funções, operadores) podem cair no fallback do nome decorado.
   `TypeDescriptor` (RTTI) mantém nome em +16 e usa helper separado
   `type_descriptor_name`.
 - **`basic_ostream`/`basic_istream` e `std::cout`** (`msvcpp_iostream.rs`):

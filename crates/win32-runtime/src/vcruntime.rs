@@ -49,7 +49,142 @@ pub extern "win64" fn std_type_info_name(
         if !cached.is_null() {
             return cached;
         }
-        data.add(9) as *const i8
+        // Demangle and cache in the _UndecoratedName slot (offset 0).
+        let demangled = un_dname(
+            std::ptr::null_mut(),
+            data.add(9) as *const i8,
+            0,
+            std::ptr::null(),
+            std::ptr::null(),
+            0x2800,
+        );
+        if !demangled.is_null() {
+            *(data as *mut *mut i8) = demangled;
+            demangled as *const i8
+        } else {
+            data.add(9) as *const i8
+        }
+    }
+}
+
+/// MSVC `__unDName` — demangle a decorated name into a human-readable form.
+///
+/// Signature matches MSVC VCRUNTIME: output buffer (or null to allocate),
+/// decorated name, max length, malloc/free callbacks, flags. The callbacks
+/// are accepted for ABI compatibility and ignored (we use our own heap).
+///
+/// provenance: reimplemented — evidence: MSVC VCRUNTIME140.dll undecorator
+/// (observed via fixtures: typeid(int).name()=="int", typeid(Foo).name()=="struct Foo").
+pub extern "win64" fn un_dname(
+    output: *mut i8,
+    name: *const i8,
+    _max_len: i32,
+    _malloc_fn: *const c_void,
+    _free_fn: *const c_void,
+    flags: u16,
+) -> *mut i8 {
+    if name.is_null() {
+        return std::ptr::null_mut();
+    }
+    let demangled = demangle_msvc(name, flags);
+    let bytes = demangled.as_bytes();
+    let len = bytes.len() + 1;
+    let buf = if output.is_null() {
+        crate::heap::malloc(len) as *mut i8
+    } else {
+        output
+    };
+    if buf.is_null() {
+        return std::ptr::null_mut();
+    }
+    unsafe {
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), buf as *mut u8, bytes.len());
+        *buf.add(bytes.len()) = 0;
+    }
+    buf
+}
+
+/// Internal helper: demangle an MSVC decorated name into a String.
+fn demangle_msvc(name: *const i8, flags: u16) -> String {
+    // Read input into a Rust string.
+    let mut input = String::new();
+    unsafe {
+        let mut p = name;
+        while *p != 0 {
+            input.push(*p as u8 as char);
+            p = p.add(1);
+        }
+    }
+    // Strip leading dot (RTTI names like ".?AUFoo@@").
+    let s = input.trim_start_matches('.');
+    // Primitive type codes.
+    if s.len() == 1 {
+        if let Some(p) = primitive_type_name(s.chars().next().unwrap()) {
+            return p.to_string();
+        }
+    }
+    // RTTI names: ?A<typechar><name>@@
+    if let Some(rest) = s.strip_prefix("?A") {
+        // rest = typechar + name + @@
+        let mut chars = rest.chars();
+        let typechar = chars.next().unwrap_or('?');
+        let namepart = rest[1..].trim_end_matches('@');
+        let keyword = match typechar {
+            'V' => "class",
+            'U' => "struct",
+            'W' => "enum",
+            'T' => "union",
+            _ => "",
+        };
+        let show_keyword = (flags & 0x0010) == 0; // 0x0010 disables access/type keywords? heuristic
+        if keyword.is_empty() || !show_keyword {
+            return namepart.to_string();
+        }
+        if namepart.is_empty() {
+            return keyword.to_string();
+        }
+        return format!("{} {}", keyword, namepart);
+    }
+    // Standard decorated function/type names starting with '?'.
+    if let Some(rest) = s.strip_prefix('?') {
+        // Split on '@': first segment is name, rest are qualifiers (reversed), terminated by @@.
+        let body = rest.trim_end_matches('@');
+        let parts: Vec<&str> = body.split('@').filter(|p| !p.is_empty()).collect();
+        if parts.is_empty() {
+            return s.to_string();
+        }
+        // parts[0] = name, parts[1..] = qualifiers in reverse order.
+        let name = parts[0];
+        let mut quals: Vec<&str> = parts[1..].to_vec();
+        quals.reverse();
+        if quals.is_empty() {
+            return name.to_string();
+        }
+        return format!("{}::{}", quals.join("::"), name);
+    }
+    // Fallback: if there is no MSVC decoration, return the (dot-stripped) name as-is.
+    if !s.starts_with('?') {
+        return s.to_string();
+    }
+    s.to_string()
+}
+
+fn primitive_type_name(c: char) -> Option<&'static str> {
+    match c {
+        'X' => Some("void"),
+        'C' => Some("signed char"),
+        'D' => Some("char"),
+        'E' => Some("unsigned char"),
+        'F' => Some("short"),
+        'G' => Some("unsigned short"),
+        'H' => Some("int"),
+        'I' => Some("unsigned int"),
+        'J' => Some("long"),
+        'K' => Some("unsigned long"),
+        'M' => Some("float"),
+        'N' => Some("double"),
+        'O' => Some("long double"),
+        _ => None,
     }
 }
 
@@ -353,6 +488,29 @@ mod tests {
         assert!(std_type_info_name(std::ptr::null_mut(), std::ptr::null_mut()).is_null());
         assert_eq!(std_type_info_hash(std::ptr::null()), 0);
         assert_eq!(std_type_info_compare(std::ptr::null(), std::ptr::null()), 0);
+    }
+
+    #[test]
+    fn un_dname_demangles_rtti_and_primitives() {
+        let cases: &[(&[u8], &str)] = &[
+            (b".H\0", "int"),
+            (b".?AUFoo@@\0", "struct Foo"),
+            (b".?AVBar@@\0", "class Bar"),
+        ];
+        for (input, expected) in cases {
+            let buf = un_dname(
+                std::ptr::null_mut(),
+                input.as_ptr() as *const i8,
+                0,
+                std::ptr::null(),
+                std::ptr::null(),
+                0x2800,
+            );
+            assert!(!buf.is_null());
+            let got = unsafe { std::ffi::CStr::from_ptr(buf).to_str().unwrap() };
+            assert_eq!(got, *expected, "input={:?}", input);
+            crate::heap::free(buf as *mut u8);
+        }
     }
 
     #[repr(C, align(16))]
