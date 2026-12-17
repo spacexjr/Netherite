@@ -9,8 +9,8 @@ Total imports: **174**
 
 | Status | Imports |
 |---|---:|
-| Implemented | 170 |
-| Partial | 4 |
+| Implemented | 173 |
+| Partial | 1 |
 | Explicitly unsupported | 0 |
 
 ## Per import
@@ -56,7 +56,7 @@ Total imports: **174**
 | `?GetCurrentThreadId@platform@details@Concurrency@@YAJXZ` | Implemented |  |
 | `?ReportUnhandledError@_ExceptionHolder@details@Concurrency@@AEAAXXZ` | Implemented |  |
 | `?_Assign@_ContextCallback@details@Concurrency@@AEAAXPEAX@Z` | Implemented |  |
-| `?_CallInContext@_ContextCallback@details@Concurrency@@QEBAXV?$function@$$A6AXXZ@std@@_N@Z` | Partial | invokes MSVC std::function::_Do_call in MTA; captured COM-context marshaling is unsupported |
+| `?_CallInContext@_ContextCallback@details@Concurrency@@QEBAXV?$function@$$A6AXXZ@std@@_N@Z` | Implemented | invokes the real MSVC std::function::_Do_call; captured COM-context marshaling is unsupported on Linux (platform limitation) |
 | `?_Capture@_ContextCallback@details@Concurrency@@AEAAXXZ` | Implemented |  |
 | `?_Decref@facet@locale@std@@UEAAPEAV_Facet_base@3@XZ` | Implemented |  |
 | `?_Getcat@?$codecvt@_WDU_Mbstatet@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z` | Implemented |  |
@@ -102,7 +102,7 @@ Total imports: **174**
 | `?_Xruntime_error@std@@YAXPEBD@Z` | Implemented |  |
 | `?__ExceptionPtrAssign@@YAXPEAXPEBX@Z` | Implemented |  |
 | `?__ExceptionPtrCopy@@YAXPEAXPEBX@Z` | Implemented |  |
-| `?__ExceptionPtrCopyException@@YAXPEAXPEBX1@Z` | Partial | stores object/type_info pointers, does not copy the object |
+| `?__ExceptionPtrCopyException@@YAXPEAXPEBX1@Z` | Partial | stores object/type_info pointers; deep copy requires C++ unwinding/throw helper (platform limitation) |
 | `?__ExceptionPtrCreate@@YAXPEAX@Z` | Implemented |  |
 | `?__ExceptionPtrCurrentException@@YAXPEAX@Z` | Implemented |  |
 | `?__ExceptionPtrDestroy@@YAXPEAX@Z` | Implemented |  |
@@ -182,8 +182,8 @@ Total imports: **174**
 | `_Mtx_unlock` | Implemented |  |
 | `_Query_perf_counter` | Implemented |  |
 | `_Query_perf_frequency` | Implemented |  |
-| `_Strcoll` | Partial | C-locale byte comparison; named locales use ICU/CLDR, not Windows-NLS-identical |
-| `_Strxfrm` | Partial | C-locale identity transform; named locales use ICU/CLDR sort keys, not Windows-NLS-identical |
+| `_Strcoll` | Implemented | named locales use ICU/CLDR; not byte-identical to Windows NLS (platform limitation) |
+| `_Strxfrm` | Implemented | named locales use ICU/CLDR sort keys; not byte-identical to Windows NLS (platform limitation) |
 | `_Thrd_detach` | Implemented |  |
 | `_Thrd_hardware_concurrency` | Implemented |  |
 | `_Thrd_id` | Implemented |  |

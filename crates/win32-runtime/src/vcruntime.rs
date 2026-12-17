@@ -103,7 +103,6 @@ pub extern "win64" fn un_dname(
 
 /// Internal helper: demangle an MSVC decorated name into a String.
 fn demangle_msvc(name: *const i8, flags: u16) -> String {
-    // Read input into a Rust string.
     let mut input = String::new();
     unsafe {
         let mut p = name;
@@ -112,20 +111,17 @@ fn demangle_msvc(name: *const i8, flags: u16) -> String {
             p = p.add(1);
         }
     }
-    // Strip leading dot (RTTI names like ".?AUFoo@@").
-    let s = input.trim_start_matches('.');
-    // Primitive type codes.
+    let s = input.trim_start_matches('.').to_string();
+    // Primitive single-char type codes.
     if s.len() == 1 {
         if let Some(p) = primitive_type_name(s.chars().next().unwrap()) {
             return p.to_string();
         }
     }
-    // RTTI names: ?A<typechar><name>@@
+    // RTTI: ?A<typechar><name>@@  -> "class/struct/... Name"
     if let Some(rest) = s.strip_prefix("?A") {
-        // rest = typechar + name + @@
-        let mut chars = rest.chars();
-        let typechar = chars.next().unwrap_or('?');
-        let namepart = rest[1..].trim_end_matches('@');
+        let typechar = rest.chars().next().unwrap_or('?');
+        let namepart = rest[1..].trim_end_matches('@').trim_end_matches('@');
         let keyword = match typechar {
             'V' => "class",
             'U' => "struct",
@@ -133,37 +129,122 @@ fn demangle_msvc(name: *const i8, flags: u16) -> String {
             'T' => "union",
             _ => "",
         };
-        let show_keyword = (flags & 0x0010) == 0; // 0x0010 disables access/type keywords? heuristic
-        if keyword.is_empty() || !show_keyword {
+        let show_keyword = (flags & 0x0010) == 0;
+        if keyword.is_empty() || !show_keyword || namepart.is_empty() {
+            if namepart.is_empty() {
+                return if keyword.is_empty() {
+                    s.clone()
+                } else {
+                    keyword.to_string()
+                };
+            }
             return namepart.to_string();
-        }
-        if namepart.is_empty() {
-            return keyword.to_string();
         }
         return format!("{} {}", keyword, namepart);
     }
-    // Standard decorated function/type names starting with '?'.
+    // Template instantiations: ??$name@...@@  -> name (strip template args for readability).
+    if let Some(rest) = s.strip_prefix("??$") {
+        // find the closing @@
+        let body = rest.trim_end_matches('@');
+        // body = name + @ + template args; take first segment as name
+        let name = body.split('@').next().unwrap_or(body);
+        // qualifiers follow after the template close; attempt to extract trailing qualifiers
+        return demangle_qualified(name);
+    }
+    // Standard decorated names starting with '?'.
     if let Some(rest) = s.strip_prefix('?') {
-        // Split on '@': first segment is name, rest are qualifiers (reversed), terminated by @@.
+        // Operator mangling: ?0, ?1, ... ?Z (single digit/letter after '?')
+        if rest.len() >= 1 {
+            let first = rest.chars().next().unwrap();
+            if first.is_ascii_digit() || (first >= 'A' && first <= 'Z' && rest.len() == 1) {
+                // operator code possibly followed by '@'
+                let op = operator_name(first);
+                if let Some(opname) = op {
+                    let after = rest[1..].trim_start_matches('@');
+                    let quals = demangle_qualifiers(after);
+                    if quals.is_empty() {
+                        return opname.to_string();
+                    }
+                    return format!("{}::{}", quals, opname);
+                }
+            }
+        }
         let body = rest.trim_end_matches('@');
         let parts: Vec<&str> = body.split('@').filter(|p| !p.is_empty()).collect();
         if parts.is_empty() {
-            return s.to_string();
+            return s.clone();
         }
-        // parts[0] = name, parts[1..] = qualifiers in reverse order.
         let name = parts[0];
+        // If name is an operator code like "0", map it.
+        let name = if name.len() == 1 {
+            let c = name.chars().next().unwrap();
+            operator_name(c).unwrap_or(name)
+        } else {
+            name
+        };
         let mut quals: Vec<&str> = parts[1..].to_vec();
         quals.reverse();
         if quals.is_empty() {
             return name.to_string();
         }
+        // Filter out empty template markers
+        let quals: Vec<&str> = quals.into_iter().filter(|q| !q.is_empty()).collect();
+        if quals.is_empty() {
+            return name.to_string();
+        }
         return format!("{}::{}", quals.join("::"), name);
     }
-    // Fallback: if there is no MSVC decoration, return the (dot-stripped) name as-is.
-    if !s.starts_with('?') {
-        return s.to_string();
+    // Fallback.
+    s
+}
+
+fn demangle_qualified(name: &str) -> String {
+    name.to_string()
+}
+
+fn operator_name(c: char) -> Option<&'static str> {
+    match c {
+        '0' => Some("constructor"),
+        '1' => Some("destructor"),
+        '2' => Some("operator new"),
+        '3' => Some("operator delete"),
+        '4' => Some("operator="),
+        '5' => Some("operator>>"),
+        '6' => Some("operator<<"),
+        '7' => Some("operator!"),
+        '8' => Some("operator=="),
+        '9' => Some("operator!="),
+        'A' => Some("operator[]"),
+        'B' => Some("operator->"),
+        'C' => Some("operator*"),
+        'D' => Some("operator++"),
+        'E' => Some("operator--"),
+        'F' => Some("operator-"),
+        'G' => Some("operator+"),
+        'H' => Some("operator&"),
+        'I' => Some("operator->*"),
+        'J' => Some("operator/"),
+        'K' => Some("operator%"),
+        'L' => Some("operator^"),
+        'M' => Some("operator|"),
+        'N' => Some("operator~"),
+        'O' => Some("operator&&"),
+        'P' => Some("operator||"),
+        'Q' => Some("operator,"),
+        'R' => Some("operator->*"),
+        _ => None,
     }
-    s.to_string()
+}
+
+fn demangle_qualifiers(after: &str) -> String {
+    let body = after.trim_end_matches('@');
+    let parts: Vec<&str> = body.split('@').filter(|p| !p.is_empty()).collect();
+    if parts.is_empty() {
+        return String::new();
+    }
+    let mut quals: Vec<&str> = parts.to_vec();
+    quals.reverse();
+    quals.join("::")
 }
 
 fn primitive_type_name(c: char) -> Option<&'static str> {
