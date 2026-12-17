@@ -9,6 +9,7 @@
 //!
 //! Usage: `netherite-run [--game-dir DIR] [--all-imports]`
 
+use audio::AudioOutput;
 use pe_loader::{ImportStubs, MappedImage};
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -146,6 +147,7 @@ fn main() {
     let all_imports = args.iter().any(|a| a == "--all-imports");
     let no_stubs = args.iter().any(|a| a == "--no-stubs");
     let enter = args.iter().any(|a| a == "--enter");
+    let audio_test = args.iter().any(|a| a == "--audio-test");
     let explicit = flag_value(&args, "--game-dir");
 
     let Some(dir) = resolve_game_dir(explicit.as_deref()) else {
@@ -164,6 +166,26 @@ fn main() {
 
     println!("netherite-run — map the original PE, stop before execution\n");
     println!("target: {}", exe.display());
+
+    // Audio backend (PipeWire/PulseAudio/ALSA) detection.
+    match audio::detect_backend() {
+        Some(be) => {
+            println!("audio backend: {:?} ({})", be, be.command());
+            if audio_test {
+                let out = AudioOutput::new(be);
+                let n = 4410usize;
+                let mut samples = Vec::with_capacity(n);
+                for i in 0..n {
+                    samples.push((2.0 * std::f32::consts::PI * 440.0 * i as f32 / 44100.0).sin() * 0.3);
+                }
+                match out.play_pcm(1, 44100, &samples) {
+                    Ok(()) => println!("audio test: OK"),
+                    Err(e) => println!("audio test: FAILED ({e})"),
+                }
+            }
+        }
+        None => println!("audio backend: none (no pw-play/paplay/aplay on PATH)"),
+    }
 
     let info = match pe_analyzer::parse_file(&exe) {
         Ok(info) => info,
@@ -559,7 +581,7 @@ fn resolve_game_dir(explicit: Option<&str>) -> Option<PathBuf> {
 fn usage() {
     println!(
         "netherite-run — map the original Minecraft PE and stop at the entry point\n\n\
-         USAGE:\n  netherite-run [--game-dir DIR] [--all-imports] [--no-stubs] [--enter]\n\n\
+         USAGE:\n           netherite-run [--game-dir DIR] [--all-imports] [--no-stubs] [--enter] [--audio-test]\n\n\
          OPTIONS:\n\
            --game-dir DIR   Folder containing {GAME_MARKER}\n\
            --all-imports    List every unresolved symbol instead of the first 3\n\

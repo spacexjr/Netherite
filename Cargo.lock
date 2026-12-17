@@ -590,6 +590,7 @@ name = "netherite"
 version = "0.1.0"
 dependencies = [
  "api-database",
+ "audio",
  "dependency-analyzer",
  "gdk-runtime",
  "pe-analyzer",
