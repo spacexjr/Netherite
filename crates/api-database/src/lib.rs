@@ -311,6 +311,63 @@ pub fn bundled_catalog() -> ApiDatabase {
         "analysis/reports/exe-gdk-surface.tsv (RTTI XalApiWrapper)",
         "callback registrado por userRegisterChangeEventHandler",
     ));
+    // XUser slots implemented in gdk-runtime (code exists; dedicated tests pending).
+    for (name, slot, note) in [
+        (
+            "XUserDuplicateHandle",
+            "0x18",
+            "RTTI: userDuplicateHandle; slot implementado clonando handle",
+        ),
+        (
+            "XUserGetId",
+            "0x58",
+            "RTTI: userGetId; slot implementado lendo XUID da conta ativa",
+        ),
+        (
+            "XUserGetGamertag",
+            "0xc8",
+            "RTTI: userGetGamertag; slot implementado lendo handle",
+        ),
+        (
+            "XUserRegisterForChangeEvent",
+            "0x108",
+            "RTTI: userRegisterChangeEventHandler; slot implementado",
+        ),
+        (
+            "XUserUnregisterForChangeEvent",
+            "0x110",
+            "RTTI: userUnregisterChangeEventHandler; slot implementado",
+        ),
+    ] {
+        db.add(entry(
+            name,
+            Some("01ACD177-91F9-4763-A38E-CCBB55CE32E0"),
+            ApiStatus::Documentada,
+            DllClass::D,
+            "analysis/reports/xuser-rtti-names.md",
+            &format!("thunk slot {}; {}", slot, note),
+        ));
+    }
+    // XUser slots not yet implemented (RTTI names recovered, no slot mapping).
+    for name in [
+        "XUserGetAgeGroup",
+        "XUserIsGuest",
+        "XUserCheckPrivilege",
+        "XUserGetLocalId",
+        "XUserGetGamertagSize",
+        "XUserGetTokenAndSignatureSilentlyAsync",
+        "XUserGetTokenAndSignatureSilentlyResult",
+        "XUserGetTokenAndSignatureSilentlyResultSize",
+    ] {
+        db.add(entry(
+            name,
+            Some("01ACD177-91F9-4763-A38E-CCBB55CE32E0"),
+            ApiStatus::Analisada,
+            DllClass::D,
+            "analysis/reports/xuser-rtti-names.md",
+            "RTTI: nome recuperado de XalApiWrapper; slot não mapeado (sem xref de call site)",
+        ));
+    }
     db.add(entry(
         "XStoreContextHandle",
         None,
