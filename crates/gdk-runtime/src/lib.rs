@@ -1070,23 +1070,77 @@ unsafe extern "system" fn xuser_slot_0xc8(
     0 // S_OK
 }
 
-// slot 0x108 — candidate XUserRegisterForChangeEvent (4 ptrs).
-unsafe extern "system" fn xuser_slot_0x108(
-    _this: *mut c_void,
-    _a: *mut c_void,
-    _b: *mut c_void,
-    _c: *mut c_void,
-    _d: *mut c_void,
-) -> HRESULT {
-    eprintln!("[netherite] GDK XUser vtable 0x108 called — not implemented");
-    E_NOTIMPL
+/// Registration entry for `XUserRegisterForChangeEvent`.
+#[derive(Copy, Clone)]
+#[allow(dead_code)]
+struct UserChangeRegistration {
+    token: usize,
+    context: *mut c_void,
+    callback: usize,
 }
 
-// slot 0x110 — candidate XUserUnregisterForChangeEvent: bool(ptr, bool).
-unsafe extern "system" fn xuser_slot_0x110(_this: *mut c_void, _a: *mut c_void, _b: u8) -> u8 {
-    let _ = _b;
-    eprintln!("[netherite] GDK XUser vtable 0x110 called — not implemented");
-    0
+// SAFETY: stored pointers are owned by the game; we only store/copy them.
+unsafe impl Send for UserChangeRegistration {}
+unsafe impl Sync for UserChangeRegistration {}
+
+static USER_CHANGE_REGISTRATIONS: std::sync::Mutex<Vec<UserChangeRegistration>> =
+    std::sync::Mutex::new(Vec::new());
+static NEXT_CHANGE_TOKEN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
+
+// slot 0x108 — candidate XUserRegisterForChangeEvent (queue, context, callback, token*).
+/// Registers a callback for user change events. Stores the registration and
+/// returns a token via `out_token`. Honest: E_INVALIDARG on null pointers.
+unsafe extern "system" fn xuser_slot_0x108(
+    _this: *mut c_void,
+    _queue: *mut c_void,
+    context: *mut c_void,
+    callback: *mut c_void,
+    out_token: *mut usize,
+) -> HRESULT {
+    if callback.is_null() || out_token.is_null() {
+        eprintln!("[netherite] GDK XUser 0x108: null argument");
+        return E_INVALIDARG;
+    }
+    let token = NEXT_CHANGE_TOKEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let reg = UserChangeRegistration {
+        token,
+        context,
+        callback: callback as usize,
+    };
+    USER_CHANGE_REGISTRATIONS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push(reg);
+    unsafe { *out_token = token };
+    // Notify synchronously via dispatch port so the game sees immediate dispatch.
+    let port = task_queue::create_dispatch_port();
+    let cb = callback as usize;
+    let ctx = context as usize;
+    let _ = task_queue::submit_to_port(&port, move || {
+        // SAFETY: callback originates from the game; context is opaque.
+        let f: unsafe extern "system" fn(*mut c_void, *mut c_void) =
+            unsafe { std::mem::transmute(cb) };
+        unsafe { f(ctx as *mut c_void, std::ptr::null_mut()) };
+    });
+    let _ = task_queue::dispatch_port(&port, std::time::Duration::from_millis(10), 1);
+    0 // S_OK
+}
+
+// slot 0x110 — candidate XUserUnregisterForChangeEvent: bool(token, wait).
+/// Unregisters a previously registered change event callback by token.
+/// Returns 1 (true) if found and removed, 0 otherwise.
+unsafe extern "system" fn xuser_slot_0x110(_this: *mut c_void, token: usize, _wait: u8) -> u8 {
+    let mut regs = USER_CHANGE_REGISTRATIONS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let before = regs.len();
+    regs.retain(|r| r.token != token);
+    if regs.len() < before {
+        1
+    } else {
+        eprintln!("[netherite] GDK XUser 0x110: token {token} not found");
+        0
+    }
 }
 
 // Default stub for unused slots.

@@ -53,10 +53,15 @@ evidência. "Arquivo criado" não conta como implementação (AGENTS.md §6).
   (`(ptr)→void`, fechamento em vários caminhos), `0x38` `XUserAddAsync`,
   `0x40` `XUserAddResult` (`XAsyncBlock*` → handle).
 - Candidatos (inferidos, **fora** de `KNOWN_METHODS`): `0x18`
-  `XUserDuplicateHandle`, `0x58` `XUserGetLocalId`/`XUserGetId`, `0x108`
-  `XUserRegisterForChangeEvent`, `0xb8` `XUserGetTokenAndSignatureAsync`,
-  `0xc8` `XUserGetTokenAndSignatureResult`/`XUserGetGamertag`, `0x110`
-  `XUserUnregisterForChangeEvent`. Ver `CANDIDATE_METHODS`.
+  `XUserDuplicateHandle`, `0x58` `XUserGetLocalId`/`XUserGetId`, `0xb8`
+  `XUserGetTokenAndSignatureAsync`, `0xc8`
+  `XUserGetTokenAndSignatureResult`/`XUserGetGamertag`. Ver `CANDIDATE_METHODS`.
+- `XUserRegisterForChangeEvent` (0x108) e `XUserUnregisterForChangeEvent`
+  (0x110) agora têm implementação real: registram/removem callbacks em um
+  vetor global protegido por mutex; o registro despacha o callback via
+  dispatch port do `task-queue`. O callback é invocado com assinatura
+  `void(context, null)` (hipótese — layout do XUserChangeEvent não
+  confirmado).
 - `XUserAddAsync` (0x38) e `XUserAddResult` (0x40) agora têm implementação
   real e síncrona: retornam `S_OK` quando há conta ativa (carregada de
   `GAME_DIR` via `xbox-auth`), `E_NOTIMPL` caso contrário. `XUserCloseHandle`
