@@ -36,10 +36,7 @@ pub extern "win64" fn purecall() -> ! {
 /// ignored.
 /// provenance: reconstructed — evidence: VCRUNTIME140.dll `exp___std_type_info_name`
 /// (Hopper decompilation, offset rcx+9, cached ptr at rcx+0).
-pub extern "win64" fn std_type_info_name(
-    data: *mut u8,
-    _root: *mut c_void,
-) -> *const i8 {
+pub extern "win64" fn std_type_info_name(data: *mut u8, _root: *mut c_void) -> *const i8 {
     if data.is_null() {
         return std::ptr::null();
     }
@@ -461,8 +458,12 @@ mod tests {
         let p1 = d1.as_mut_ptr();
         let p2 = d2.as_mut_ptr();
         // name returns the decorated name (offset 9) when not cached
-        assert_eq!(unsafe { std::ffi::CStr::from_ptr(std_type_info_name(p1, std::ptr::null_mut())) }
-            .to_str().unwrap(), "Foo");
+        assert_eq!(
+            unsafe { std::ffi::CStr::from_ptr(std_type_info_name(p1, std::ptr::null_mut())) }
+                .to_str()
+                .unwrap(),
+            "Foo"
+        );
         // compare returns nonzero for different names
         assert_ne!(std_type_info_compare(p1, p2), 0);
         assert_eq!(std_type_info_compare(p1, p1), 0);
@@ -471,11 +472,19 @@ mod tests {
         assert_ne!(std_type_info_hash(p1), std_type_info_hash(p2));
         // cached-name path: set offset 0 to a cached pointer and verify it's returned
         let cached = b"cached\0".as_ptr() as *const i8;
-        unsafe { *(p1 as *mut *const i8) = cached; }
-        assert_eq!(unsafe { std::ffi::CStr::from_ptr(std_type_info_name(p1, std::ptr::null_mut())) }
-            .to_str().unwrap(), "cached");
+        unsafe {
+            *(p1 as *mut *const i8) = cached;
+        }
+        assert_eq!(
+            unsafe { std::ffi::CStr::from_ptr(std_type_info_name(p1, std::ptr::null_mut())) }
+                .to_str()
+                .unwrap(),
+            "cached"
+        );
         // restore for hash check
-        unsafe { *(p1 as *mut *const i8) = std::ptr::null(); }
+        unsafe {
+            *(p1 as *mut *const i8) = std::ptr::null();
+        }
         // Known MSVC value: decorated name ".H" -> hash over "H" == 12638232278978672507
         let mut dh = [0u8; 32];
         unsafe {

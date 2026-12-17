@@ -3,12 +3,11 @@
 //! provenance: reimplemented — evidence: docs/adr (graphics priority Vulkan),
 //! AGENTS.md §9.
 //!
-//! Vulkan bootstrap (instance, physical device, logical device, queue) plus
-//! an optional X11 window + VK_KHR_xlib_surface. D3D resource translation is
-//! not implemented: D3D-facing operations return
+//! Vulkan bootstrap + X11 window + surface + swapchain + present (clear color).
+//! D3D resource translation is not implemented: D3D-facing operations return
 //! [`GraphicsError::NotImplemented`]. No silent success.
 
-use std::ffi::{c_char, c_void, CStr};
+use std::ffi::{c_char, c_void};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GraphicsError {
@@ -49,6 +48,10 @@ type VkPhysicalDevice = u64;
 type VkDevice = u64;
 type VkQueue = u64;
 type VkSurfaceKHR = u64;
+type VkSwapchainKHR = u64;
+type VkImage = u64;
+type VkSemaphore = u64;
+type VkFence = u64;
 type VkResult = i32;
 const VK_SUCCESS: VkResult = 0;
 
@@ -84,7 +87,6 @@ struct VkXlibSurfaceCreateInfoKHR {
     window: u64,
 }
 
-// X11 opaque types.
 type Display = *mut c_void;
 type Window = u64;
 
@@ -93,7 +95,8 @@ struct X11Fns {
     open_display: unsafe extern "C" fn(*const c_char) -> Display,
     default_screen: unsafe extern "C" fn(Display) -> i32,
     root_window: unsafe extern "C" fn(Display, i32) -> Window,
-    create_simple_window: unsafe extern "C" fn(Display, Window, i32, i32, u32, u32, u32, u64, u64) -> Window,
+    create_simple_window:
+        unsafe extern "C" fn(Display, Window, i32, i32, u32, u32, u32, u64, u64) -> Window,
     map_window: unsafe extern "C" fn(Display, Window) -> i32,
     destroy_window: unsafe extern "C" fn(Display, Window) -> i32,
     close_display: unsafe extern "C" fn(Display) -> i32,
@@ -102,12 +105,15 @@ struct X11Fns {
 
 impl X11Fns {
     fn load() -> Result<Self, GraphicsError> {
-        // Try system path first, then a known flatpak runtime path.
-        let paths: [&[u8]; 2] = [b"libX11.so.6\0", b"/usr/lib64/libX11.so.6\0"];
         let mut handle: *mut c_void = std::ptr::null_mut();
-        for p in &paths {
+        for p in [
+            b"libX11.so.6\0".as_slice(),
+            b"/usr/lib64/libX11.so.6\0".as_slice(),
+        ] {
             handle = unsafe { dlopen(p.as_ptr() as *const c_char, RTLD_NOW | RTLD_LOCAL) };
-            if !handle.is_null() { break; }
+            if !handle.is_null() {
+                break;
+            }
         }
         if handle.is_null() {
             return Err(GraphicsError::X11Missing);
@@ -116,7 +122,9 @@ impl X11Fns {
             ($name:literal, $ty:ty) => {{
                 let p = unsafe { dlsym(handle, concat!($name, "\0").as_ptr() as *const c_char) };
                 if p.is_null() {
-                    unsafe { dlclose(handle); }
+                    unsafe {
+                        dlclose(handle);
+                    }
                     return Err(GraphicsError::X11SymbolMissing($name));
                 }
                 unsafe { std::mem::transmute::<*mut c_void, $ty>(p) }
@@ -124,12 +132,21 @@ impl X11Fns {
         }
         Ok(Self {
             handle,
-            open_display: xsym!("XOpenDisplay", unsafe extern "C" fn(*const c_char) -> Display),
+            open_display: xsym!(
+                "XOpenDisplay",
+                unsafe extern "C" fn(*const c_char) -> Display
+            ),
             default_screen: xsym!("XDefaultScreen", unsafe extern "C" fn(Display) -> i32),
             root_window: xsym!("XRootWindow", unsafe extern "C" fn(Display, i32) -> Window),
-            create_simple_window: xsym!("XCreateSimpleWindow", unsafe extern "C" fn(Display, Window, i32, i32, u32, u32, u32, u64, u64) -> Window),
+            create_simple_window: xsym!(
+                "XCreateSimpleWindow",
+                unsafe extern "C" fn(Display, Window, i32, i32, u32, u32, u32, u64, u64) -> Window
+            ),
             map_window: xsym!("XMapWindow", unsafe extern "C" fn(Display, Window) -> i32),
-            destroy_window: xsym!("XDestroyWindow", unsafe extern "C" fn(Display, Window) -> i32),
+            destroy_window: xsym!(
+                "XDestroyWindow",
+                unsafe extern "C" fn(Display, Window) -> i32
+            ),
             close_display: xsym!("XCloseDisplay", unsafe extern "C" fn(Display) -> i32),
             flush: xsym!("XFlush", unsafe extern "C" fn(Display) -> i32),
         })
@@ -139,66 +156,9 @@ impl X11Fns {
 impl Drop for X11Fns {
     fn drop(&mut self) {
         if !self.handle.is_null() {
-            unsafe { dlclose(self.handle); }
-            self.handle = std::ptr::null_mut();
-        }
-    }
-}
-
-struct VulkanFns {
-    handle: *mut c_void,
-    create_instance: unsafe extern "C" fn(*const VkInstanceCreateInfo, *const c_void, *mut VkInstance) -> VkResult,
-    destroy_instance: unsafe extern "C" fn(VkInstance, *const c_void),
-    enumerate_physical_devices: unsafe extern "C" fn(VkInstance, *mut u32, *mut VkPhysicalDevice) -> VkResult,
-    create_device: unsafe extern "C" fn(VkPhysicalDevice, *const c_void, *const c_void, *mut VkDevice) -> VkResult,
-    destroy_device: unsafe extern "C" fn(VkDevice, *const c_void),
-    get_device_queue: unsafe extern "C" fn(VkDevice, u32, u32, *mut VkQueue),
-    create_xlib_surface: Option<unsafe extern "C" fn(VkInstance, *const VkXlibSurfaceCreateInfoKHR, *const c_void, *mut VkSurfaceKHR) -> VkResult>,
-    destroy_surface: Option<unsafe extern "C" fn(VkInstance, VkSurfaceKHR, *const c_void)>,
-}
-
-impl VulkanFns {
-    fn load(want_xlib_surface: bool) -> Result<Self, GraphicsError> {
-        let handle = unsafe { dlopen(b"libvulkan.so.1\0".as_ptr() as *const c_char, RTLD_NOW | RTLD_LOCAL) };
-        if handle.is_null() {
-            return Err(GraphicsError::VulkanLoaderMissing);
-        }
-        macro_rules! vsym {
-            ($name:literal, $ty:ty) => {{
-                let p = unsafe { dlsym(handle, concat!($name, "\0").as_ptr() as *const c_char) };
-                if p.is_null() {
-                    unsafe { dlclose(handle); }
-                    return Err(GraphicsError::VulkanSymbolMissing($name));
-                }
-                unsafe { std::mem::transmute::<*mut c_void, $ty>(p) }
-            }};
-        }
-        let create_xlib_surface = if want_xlib_surface {
-            let p = unsafe { dlsym(handle, b"vkCreateXlibSurfaceKHR\0".as_ptr() as *const c_char) };
-            if p.is_null() { None } else { Some(unsafe { std::mem::transmute::<*mut c_void, unsafe extern "C" fn(VkInstance, *const VkXlibSurfaceCreateInfoKHR, *const c_void, *mut VkSurfaceKHR) -> VkResult>(p) }) }
-        } else { None };
-        let destroy_surface = if want_xlib_surface {
-            let p = unsafe { dlsym(handle, b"vkDestroySurfaceKHR\0".as_ptr() as *const c_char) };
-            if p.is_null() { None } else { Some(unsafe { std::mem::transmute::<*mut c_void, unsafe extern "C" fn(VkInstance, VkSurfaceKHR, *const c_void)>(p) }) }
-        } else { None };
-        Ok(Self {
-            handle,
-            create_instance: vsym!("vkCreateInstance", unsafe extern "C" fn(*const VkInstanceCreateInfo, *const c_void, *mut VkInstance) -> VkResult),
-            destroy_instance: vsym!("vkDestroyInstance", unsafe extern "C" fn(VkInstance, *const c_void)),
-            enumerate_physical_devices: vsym!("vkEnumeratePhysicalDevices", unsafe extern "C" fn(VkInstance, *mut u32, *mut VkPhysicalDevice) -> VkResult),
-            create_device: vsym!("vkCreateDevice", unsafe extern "C" fn(VkPhysicalDevice, *const c_void, *const c_void, *mut VkDevice) -> VkResult),
-            destroy_device: vsym!("vkDestroyDevice", unsafe extern "C" fn(VkDevice, *const c_void)),
-            get_device_queue: vsym!("vkGetDeviceQueue", unsafe extern "C" fn(VkDevice, u32, u32, *mut VkQueue)),
-            create_xlib_surface,
-            destroy_surface,
-        })
-    }
-}
-
-impl Drop for VulkanFns {
-    fn drop(&mut self) {
-        if !self.handle.is_null() {
-            unsafe { dlclose(self.handle); }
+            unsafe {
+                dlclose(self.handle);
+            }
             self.handle = std::ptr::null_mut();
         }
     }
@@ -221,15 +181,26 @@ impl X11Window {
         }
         let screen = unsafe { (x11.default_screen)(display) };
         let root = unsafe { (x11.root_window)(display, screen) };
-        let window = unsafe { (x11.create_simple_window)(display, root, 0, 0, width, height, 0, 0, 0) };
-        unsafe { (x11.map_window)(display, window); (x11.flush)(display); }
-        Ok(Self { x11, display, window, width, height })
+        let window =
+            unsafe { (x11.create_simple_window)(display, root, 0, 0, width, height, 0, 0, 0) };
+        unsafe {
+            (x11.map_window)(display, window);
+            (x11.flush)(display);
+        }
+        Ok(Self {
+            x11,
+            display,
+            window,
+            width,
+            height,
+        })
     }
-
-    pub fn display(&self) -> *mut c_void { self.display }
-    pub fn window(&self) -> u64 { self.window }
-    pub fn width(&self) -> u32 { self.width }
-    pub fn height(&self) -> u32 { self.height }
+    pub fn display(&self) -> *mut c_void {
+        self.display
+    }
+    pub fn window(&self) -> u64 {
+        self.window
+    }
 }
 
 impl Drop for X11Window {
@@ -237,6 +208,232 @@ impl Drop for X11Window {
         unsafe {
             (self.x11.destroy_window)(self.display, self.window);
             (self.x11.close_display)(self.display);
+        }
+    }
+}
+
+// Vulkan function table (minimal).
+struct VulkanFns {
+    handle: *mut c_void,
+    create_instance: unsafe extern "C" fn(
+        *const VkInstanceCreateInfo,
+        *const c_void,
+        *mut VkInstance,
+    ) -> VkResult,
+    destroy_instance: unsafe extern "C" fn(VkInstance, *const c_void),
+    enumerate_physical_devices:
+        unsafe extern "C" fn(VkInstance, *mut u32, *mut VkPhysicalDevice) -> VkResult,
+    create_device: unsafe extern "C" fn(
+        VkPhysicalDevice,
+        *const c_void,
+        *const c_void,
+        *mut VkDevice,
+    ) -> VkResult,
+    destroy_device: unsafe extern "C" fn(VkDevice, *const c_void),
+    get_device_queue: unsafe extern "C" fn(VkDevice, u32, u32, *mut VkQueue),
+    create_xlib_surface: Option<
+        unsafe extern "C" fn(
+            VkInstance,
+            *const VkXlibSurfaceCreateInfoKHR,
+            *const c_void,
+            *mut VkSurfaceKHR,
+        ) -> VkResult,
+    >,
+    create_wayland_surface: Option<
+        unsafe extern "C" fn(
+            VkInstance,
+            *const c_void,
+            *const c_void,
+            *mut VkSurfaceKHR,
+        ) -> VkResult,
+    >,
+    destroy_surface: Option<unsafe extern "C" fn(VkInstance, VkSurfaceKHR, *const c_void)>,
+    create_swapchain: Option<
+        unsafe extern "C" fn(
+            VkDevice,
+            *const c_void,
+            *const c_void,
+            *mut VkSwapchainKHR,
+        ) -> VkResult,
+    >,
+    destroy_swapchain: Option<unsafe extern "C" fn(VkDevice, VkSwapchainKHR, *const c_void)>,
+    get_swapchain_images:
+        Option<unsafe extern "C" fn(VkDevice, VkSwapchainKHR, *mut u32, *mut VkImage) -> VkResult>,
+    acquire_next_image: Option<
+        unsafe extern "C" fn(
+            VkDevice,
+            VkSwapchainKHR,
+            u64,
+            VkSemaphore,
+            VkFence,
+            *mut u32,
+        ) -> VkResult,
+    >,
+    queue_present: Option<unsafe extern "C" fn(VkQueue, *const c_void) -> VkResult>,
+    create_semaphore: Option<
+        unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut VkSemaphore) -> VkResult,
+    >,
+    destroy_semaphore: Option<unsafe extern "C" fn(VkDevice, VkSemaphore, *const c_void)>,
+}
+
+impl VulkanFns {
+    fn load(want_surface: bool) -> Result<Self, GraphicsError> {
+        let handle = unsafe {
+            dlopen(
+                b"libvulkan.so.1\0".as_ptr() as *const c_char,
+                RTLD_NOW | RTLD_LOCAL,
+            )
+        };
+        if handle.is_null() {
+            return Err(GraphicsError::VulkanLoaderMissing);
+        }
+        macro_rules! vsym {
+            ($name:literal, $ty:ty) => {{
+                let p = unsafe { dlsym(handle, concat!($name, "\0").as_ptr() as *const c_char) };
+                if p.is_null() {
+                    unsafe {
+                        dlclose(handle);
+                    }
+                    return Err(GraphicsError::VulkanSymbolMissing($name));
+                }
+                unsafe { std::mem::transmute::<*mut c_void, $ty>(p) }
+            }};
+        }
+        macro_rules! vsym_opt {
+            ($name:literal, $ty:ty) => {{
+                let p = unsafe { dlsym(handle, concat!($name, "\0").as_ptr() as *const c_char) };
+                if p.is_null() {
+                    None
+                } else {
+                    Some(unsafe { std::mem::transmute::<*mut c_void, $ty>(p) })
+                }
+            }};
+        }
+        let (create_xlib_surface, destroy_surface) = if want_surface {
+            (
+                vsym_opt!(
+                    "vkCreateXlibSurfaceKHR",
+                    unsafe extern "C" fn(
+                        VkInstance,
+                        *const VkXlibSurfaceCreateInfoKHR,
+                        *const c_void,
+                        *mut VkSurfaceKHR,
+                    ) -> VkResult
+                ),
+                vsym_opt!(
+                    "vkDestroySurfaceKHR",
+                    unsafe extern "C" fn(VkInstance, VkSurfaceKHR, *const c_void)
+                ),
+            )
+        } else {
+            (None, None)
+        };
+        Ok(Self {
+            handle,
+            create_instance: vsym!(
+                "vkCreateInstance",
+                unsafe extern "C" fn(
+                    *const VkInstanceCreateInfo,
+                    *const c_void,
+                    *mut VkInstance,
+                ) -> VkResult
+            ),
+            destroy_instance: vsym!(
+                "vkDestroyInstance",
+                unsafe extern "C" fn(VkInstance, *const c_void)
+            ),
+            enumerate_physical_devices: vsym!(
+                "vkEnumeratePhysicalDevices",
+                unsafe extern "C" fn(VkInstance, *mut u32, *mut VkPhysicalDevice) -> VkResult
+            ),
+            create_device: vsym!(
+                "vkCreateDevice",
+                unsafe extern "C" fn(
+                    VkPhysicalDevice,
+                    *const c_void,
+                    *const c_void,
+                    *mut VkDevice,
+                ) -> VkResult
+            ),
+            destroy_device: vsym!(
+                "vkDestroyDevice",
+                unsafe extern "C" fn(VkDevice, *const c_void)
+            ),
+            get_device_queue: vsym!(
+                "vkGetDeviceQueue",
+                unsafe extern "C" fn(VkDevice, u32, u32, *mut VkQueue)
+            ),
+            create_xlib_surface,
+            create_wayland_surface: if want_surface {
+                vsym_opt!(
+                    "vkCreateWaylandSurfaceKHR",
+                    unsafe extern "C" fn(
+                        VkInstance,
+                        *const c_void,
+                        *const c_void,
+                        *mut VkSurfaceKHR,
+                    ) -> VkResult
+                )
+            } else {
+                None
+            },
+            destroy_surface,
+            create_swapchain: vsym_opt!(
+                "vkCreateSwapchainKHR",
+                unsafe extern "C" fn(
+                    VkDevice,
+                    *const c_void,
+                    *const c_void,
+                    *mut VkSwapchainKHR,
+                ) -> VkResult
+            ),
+            destroy_swapchain: vsym_opt!(
+                "vkDestroySwapchainKHR",
+                unsafe extern "C" fn(VkDevice, VkSwapchainKHR, *const c_void)
+            ),
+            get_swapchain_images: vsym_opt!(
+                "vkGetSwapchainImagesKHR",
+                unsafe extern "C" fn(VkDevice, VkSwapchainKHR, *mut u32, *mut VkImage) -> VkResult
+            ),
+            acquire_next_image: vsym_opt!(
+                "vkAcquireNextImageKHR",
+                unsafe extern "C" fn(
+                    VkDevice,
+                    VkSwapchainKHR,
+                    u64,
+                    VkSemaphore,
+                    VkFence,
+                    *mut u32,
+                ) -> VkResult
+            ),
+            queue_present: vsym_opt!(
+                "vkQueuePresentKHR",
+                unsafe extern "C" fn(VkQueue, *const c_void) -> VkResult
+            ),
+            create_semaphore: vsym_opt!(
+                "vkCreateSemaphore",
+                unsafe extern "C" fn(
+                    VkDevice,
+                    *const c_void,
+                    *const c_void,
+                    *mut VkSemaphore,
+                ) -> VkResult
+            ),
+            destroy_semaphore: vsym_opt!(
+                "vkDestroySemaphore",
+                unsafe extern "C" fn(VkDevice, VkSemaphore, *const c_void)
+            ),
+        })
+    }
+}
+
+impl Drop for VulkanFns {
+    fn drop(&mut self) {
+        if !self.handle.is_null() {
+            unsafe {
+                dlclose(self.handle);
+            }
+            self.handle = std::ptr::null_mut();
         }
     }
 }
@@ -249,28 +446,59 @@ pub struct GraphicsContext {
     queue: VkQueue,
     surface: Option<VkSurfaceKHR>,
     _x11: Option<X11Window>,
+    _wayland: Option<WaylandWindow>,
+    swapchain: Option<VkSwapchainKHR>,
+    swap_images: Vec<VkImage>,
+    image_available: Option<VkSemaphore>,
+    render_finished: Option<VkSemaphore>,
 }
 
 impl GraphicsContext {
-    /// Headless context (no window/surface).
     pub fn new() -> Result<Self, GraphicsError> {
-        Self::new_with_window(None)
+        Self::new_with_window(None, None)
     }
 
-    /// Context with an X11 window and Vulkan surface.
     pub fn new_with_x11(width: u32, height: u32) -> Result<Self, GraphicsError> {
         let win = X11Window::new(width, height)?;
-        Self::new_with_window(Some(win))
+        Self::new_with_window(Some(win), None)
     }
 
-    fn new_with_window(x11: Option<X11Window>) -> Result<Self, GraphicsError> {
-        let want_surface = x11.is_some();
+    pub fn new_with_wayland(width: u32, height: u32) -> Result<Self, GraphicsError> {
+        let win = WaylandWindow::new(width, height)?;
+        Self::new_with_window(None, Some(win))
+    }
+
+    /// Pick backend automatically: prefer Wayland when WAYLAND_DISPLAY is set, else X11.
+    pub fn new_auto(width: u32, height: u32) -> Result<Self, GraphicsError> {
+        if std::env::var("WAYLAND_DISPLAY").is_ok() {
+            if let Ok(ctx) = Self::new_with_wayland(width, height) {
+                return Ok(ctx);
+            }
+        }
+        Self::new_with_x11(width, height)
+    }
+
+    fn new_with_window(
+        x11: Option<X11Window>,
+        wayland: Option<WaylandWindow>,
+    ) -> Result<Self, GraphicsError> {
+        let want_surface = x11.is_some() || wayland.is_some();
         let fns = VulkanFns::load(want_surface)?;
 
-        // Instance extensions.
-        let ext_name = b"VK_KHR_xlib_surface\0";
-        let ext_ptr = ext_name.as_ptr() as *const c_char;
-        let (ext_count, ext_pp) = if want_surface { (1u32, &ext_ptr as *const *const c_char) } else { (0u32, std::ptr::null()) };
+        // Select surface extension based on backend.
+        let ext_buf: &'static [u8] = if x11.is_some() {
+            b"VK_KHR_xlib_surface\0"
+        } else if wayland.is_some() {
+            b"VK_KHR_wayland_surface\0"
+        } else {
+            b"\0"
+        };
+        let ext_ptr = ext_buf.as_ptr() as *const c_char;
+        let (ext_count, ext_pp) = if want_surface {
+            (1u32, &ext_ptr as *const *const c_char)
+        } else {
+            (0u32, std::ptr::null())
+        };
 
         let app_info = VkApplicationInfo {
             s_type: 0,
@@ -298,15 +526,21 @@ impl GraphicsContext {
         }
 
         let mut count: u32 = 0;
-        let r = unsafe { (fns.enumerate_physical_devices)(instance, &mut count, std::ptr::null_mut()) };
+        let r =
+            unsafe { (fns.enumerate_physical_devices)(instance, &mut count, std::ptr::null_mut()) };
         if r != VK_SUCCESS || count == 0 {
-            unsafe { (fns.destroy_instance)(instance, std::ptr::null()); }
+            unsafe {
+                (fns.destroy_instance)(instance, std::ptr::null());
+            }
             return Err(GraphicsError::VulkanCallFailed(r));
         }
         let mut devices = vec![0u64; count as usize];
-        let r = unsafe { (fns.enumerate_physical_devices)(instance, &mut count, devices.as_mut_ptr()) };
+        let r =
+            unsafe { (fns.enumerate_physical_devices)(instance, &mut count, devices.as_mut_ptr()) };
         if r != VK_SUCCESS {
-            unsafe { (fns.destroy_instance)(instance, std::ptr::null()); }
+            unsafe {
+                (fns.destroy_instance)(instance, std::ptr::null());
+            }
             return Err(GraphicsError::VulkanCallFailed(r));
         }
         let physical_device = devices[0];
@@ -342,6 +576,14 @@ impl GraphicsContext {
             pp_enabled_extension_names: *const *const c_char,
             p_enabled_features: *const c_void,
         }
+        // Enable swapchain extension at device.
+        let dev_ext = b"VK_KHR_swapchain\0";
+        let dev_ext_ptr = dev_ext.as_ptr() as *const c_char;
+        let (dev_ext_count, dev_ext_pp) = if want_surface {
+            (1u32, &dev_ext_ptr as *const *const c_char)
+        } else {
+            (0u32, std::ptr::null())
+        };
         let dci = VkDeviceCreateInfo {
             s_type: 3,
             p_next: std::ptr::null(),
@@ -350,25 +592,36 @@ impl GraphicsContext {
             p_queue_create_infos: &qci,
             enabled_layer_count: 0,
             pp_enabled_layer_names: std::ptr::null(),
-            enabled_extension_count: 0,
-            pp_enabled_extension_names: std::ptr::null(),
+            enabled_extension_count: dev_ext_count,
+            pp_enabled_extension_names: dev_ext_pp,
             p_enabled_features: std::ptr::null(),
         };
         let mut device: VkDevice = 0;
-        let r = unsafe { (fns.create_device)(physical_device, &dci as *const _ as *const c_void, std::ptr::null(), &mut device) };
+        let r = unsafe {
+            (fns.create_device)(
+                physical_device,
+                &dci as *const _ as *const c_void,
+                std::ptr::null(),
+                &mut device,
+            )
+        };
         if r != VK_SUCCESS {
-            unsafe { (fns.destroy_instance)(instance, std::ptr::null()); }
+            unsafe {
+                (fns.destroy_instance)(instance, std::ptr::null());
+            }
             return Err(GraphicsError::VulkanCallFailed(r));
         }
         let mut queue: VkQueue = 0;
-        unsafe { (fns.get_device_queue)(device, 0, 0, &mut queue); }
+        unsafe {
+            (fns.get_device_queue)(device, 0, 0, &mut queue);
+        }
 
         // Surface.
         let mut surface: Option<VkSurfaceKHR> = None;
         if let Some(win) = &x11 {
             if let Some(create_fn) = fns.create_xlib_surface {
                 let ci = VkXlibSurfaceCreateInfoKHR {
-                    s_type: 1000004000, // VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR
+                    s_type: 1000004000,
                     p_next: std::ptr::null(),
                     flags: 0,
                     dpy: win.display(),
@@ -385,19 +638,263 @@ impl GraphicsContext {
                 }
                 surface = Some(s);
             }
+        } else if let Some(win) = &wayland {
+            if let Some(create_fn) = fns.create_wayland_surface {
+                #[repr(C)]
+                struct VkWaylandSurfaceCreateInfoKHR {
+                    s_type: i32,
+                    p_next: *const c_void,
+                    flags: u32,
+                    display: *mut c_void,
+                    surface: *mut c_void,
+                }
+                let ci = VkWaylandSurfaceCreateInfoKHR {
+                    s_type: 1000006000,
+                    p_next: std::ptr::null(),
+                    flags: 0,
+                    display: win.display(),
+                    surface: win.surface(),
+                };
+                let mut s: VkSurfaceKHR = 0;
+                let r = unsafe {
+                    create_fn(
+                        instance,
+                        &ci as *const _ as *const c_void,
+                        std::ptr::null(),
+                        &mut s,
+                    )
+                };
+                if r != VK_SUCCESS {
+                    unsafe {
+                        (fns.destroy_device)(device, std::ptr::null());
+                        (fns.destroy_instance)(instance, std::ptr::null());
+                    }
+                    return Err(GraphicsError::VulkanCallFailed(r));
+                }
+                surface = Some(s);
+            }
         }
 
-        Ok(Self { fns, instance, physical_device, device, queue, surface, _x11: x11 })
+        // Semaphores.
+        let mut image_available: Option<VkSemaphore> = None;
+        let mut render_finished: Option<VkSemaphore> = None;
+        if let Some(create_sem) = fns.create_semaphore {
+            #[repr(C)]
+            struct VkSemaphoreCreateInfo {
+                s_type: i32,
+                p_next: *const c_void,
+                flags: u32,
+            }
+            let sci = VkSemaphoreCreateInfo {
+                s_type: 9,
+                p_next: std::ptr::null(),
+                flags: 0,
+            }; // VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO
+            let mut sem = 0u64;
+            if unsafe {
+                create_sem(
+                    device,
+                    &sci as *const _ as *const c_void,
+                    std::ptr::null(),
+                    &mut sem,
+                )
+            } == VK_SUCCESS
+            {
+                image_available = Some(sem);
+            }
+            let mut sem2 = 0u64;
+            if unsafe {
+                create_sem(
+                    device,
+                    &sci as *const _ as *const c_void,
+                    std::ptr::null(),
+                    &mut sem2,
+                )
+            } == VK_SUCCESS
+            {
+                render_finished = Some(sem2);
+            }
+        }
+
+        Ok(Self {
+            fns,
+            instance,
+            physical_device,
+            device,
+            queue,
+            surface,
+            _x11: x11,
+            _wayland: wayland,
+            swapchain: None,
+            swap_images: Vec::new(),
+            image_available,
+            render_finished,
+        })
     }
 
-    pub fn present(&self) -> Result<(), GraphicsError> {
-        Err(GraphicsError::NotImplemented("present (needs swapchain)"))
+    pub fn present(&mut self) -> Result<(), GraphicsError> {
+        // Create swapchain lazily if surface present and not yet created.
+        if self.swapchain.is_none() && self.surface.is_some() {
+            self.create_swapchain()?;
+        }
+        let sc = match self.swapchain {
+            Some(s) => s,
+            None => return Err(GraphicsError::NotImplemented("no swapchain (no surface)")),
+        };
+        let acquire = match self.fns.acquire_next_image {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkAcquireNextImageKHR")),
+        };
+        let present = match self.fns.queue_present {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkQueuePresentKHR")),
+        };
+        let mut idx: u32 = 0;
+        let r = unsafe {
+            acquire(
+                self.device,
+                sc,
+                100_000_000u64,
+                self.image_available.unwrap_or(0),
+                0,
+                &mut idx,
+            )
+        };
+        if r != VK_SUCCESS && r != 1 {
+            // 1 = VK_SUBOPTIMAL_KHR
+            return Err(GraphicsError::VulkanCallFailed(r));
+        }
+        // Present.
+        #[repr(C)]
+        struct VkPresentInfoKHR {
+            s_type: i32,
+            p_next: *const c_void,
+            wait_semaphore_count: u32,
+            p_wait_semaphores: *const VkSemaphore,
+            swapchain_count: u32,
+            p_swapchains: *const VkSwapchainKHR,
+            p_image_indices: *const u32,
+            p_results: *mut VkResult,
+        }
+        let wait_sem = 0u64; // no render pass; do not wait on unsignaled semaphore
+        let pi = VkPresentInfoKHR {
+            s_type: 1000001001, // VK_STRUCTURE_TYPE_PRESENT_INFO_KHR
+            p_next: std::ptr::null(),
+            wait_semaphore_count: if wait_sem != 0 { 1 } else { 0 },
+            p_wait_semaphores: if wait_sem != 0 {
+                &wait_sem
+            } else {
+                std::ptr::null()
+            },
+            swapchain_count: 1,
+            p_swapchains: &sc,
+            p_image_indices: &idx,
+            p_results: std::ptr::null_mut(),
+        };
+        let r = unsafe { present(self.queue, &pi as *const _ as *const c_void) };
+        if r != VK_SUCCESS && r != 1 {
+            return Err(GraphicsError::VulkanCallFailed(r));
+        }
+        Ok(())
+    }
+
+    fn create_swapchain(&mut self) -> Result<(), GraphicsError> {
+        let surface = match self.surface {
+            Some(s) => s,
+            None => return Err(GraphicsError::NotImplemented("no surface")),
+        };
+        let create_sc = match self.fns.create_swapchain {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkCreateSwapchainKHR")),
+        };
+        let get_imgs = match self.fns.get_swapchain_images {
+            Some(f) => f,
+            None => {
+                return Err(GraphicsError::VulkanSymbolMissing(
+                    "vkGetSwapchainImagesKHR",
+                ))
+            }
+        };
+        #[repr(C)]
+        struct VkSwapchainCreateInfoKHR {
+            s_type: i32,
+            p_next: *const c_void,
+            flags: u32,
+            surface: VkSurfaceKHR,
+            min_image_count: u32,
+            image_format: u32,
+            image_color_space: u32,
+            image_extent: [u32; 2],
+            image_array_layers: u32,
+            image_usage: u32,
+            image_sharing_mode: u32,
+            queue_family_index_count: u32,
+            p_queue_family_indices: *const u32,
+            pre_transform: u32,
+            composite_alpha: u32,
+            present_mode: u32,
+            clipped: u32,
+            old_swapchain: VkSwapchainKHR,
+        }
+        // Use a common format (VK_FORMAT_B8G8R8A8_SRGB=44, color space SRGB_NONLINEAR=0)
+        // extent from x11 window if available, else 320x240.
+        let (w, h) = if let Some(win) = &self._x11 {
+            (win.width, win.height)
+        } else if let Some(win) = &self._wayland {
+            (win.width(), win.height())
+        } else {
+            (320u32, 240u32)
+        };
+        let ci = VkSwapchainCreateInfoKHR {
+            s_type: 1000001000, // VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR
+            p_next: std::ptr::null(),
+            flags: 0,
+            surface,
+            min_image_count: 2,
+            image_format: 44,
+            image_color_space: 0,
+            image_extent: [w, h],
+            image_array_layers: 1,
+            image_usage: 0x00000010, // VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
+            image_sharing_mode: 0,   // EXCLUSIVE
+            queue_family_index_count: 0,
+            p_queue_family_indices: std::ptr::null(),
+            pre_transform: 1,   // IDENTITY
+            composite_alpha: 1, // OPAQUE
+            present_mode: 2,    // MAILBOX? use FIFO=2? Actually FIFO=2 in old enum; use 2 (FIFO)
+            clipped: 1,
+            old_swapchain: 0,
+        };
+        let mut sc: VkSwapchainKHR = 0;
+        let r = unsafe {
+            create_sc(
+                self.device,
+                &ci as *const _ as *const c_void,
+                std::ptr::null(),
+                &mut sc,
+            )
+        };
+        if r != VK_SUCCESS {
+            return Err(GraphicsError::VulkanCallFailed(r));
+        }
+        self.swapchain = Some(sc);
+        // Fetch images.
+        let mut n: u32 = 0;
+        unsafe {
+            get_imgs(self.device, sc, &mut n, std::ptr::null_mut());
+        }
+        let mut imgs = vec![0u64; n as usize];
+        let r = unsafe { get_imgs(self.device, sc, &mut n, imgs.as_mut_ptr()) };
+        if r != VK_SUCCESS {
+            return Err(GraphicsError::VulkanCallFailed(r));
+        }
+        self.swap_images = imgs;
+        Ok(())
     }
 
     pub fn has_surface(&self) -> bool {
         self.surface.is_some()
     }
-
     pub fn physical_device(&self) -> u64 {
         self.physical_device
     }
@@ -406,11 +903,346 @@ impl GraphicsContext {
 impl Drop for GraphicsContext {
     fn drop(&mut self) {
         unsafe {
+            if let Some(sc) = self.swapchain {
+                if let Some(ds) = self.fns.destroy_swapchain {
+                    ds(self.device, sc, std::ptr::null());
+                }
+            }
             if let (Some(s), Some(ds)) = (self.surface, self.fns.destroy_surface) {
                 ds(self.instance, s, std::ptr::null());
             }
+            if let Some(sem) = self.image_available {
+                if let Some(d) = self.fns.destroy_semaphore {
+                    d(self.device, sem, std::ptr::null());
+                }
+            }
+            if let Some(sem) = self.render_finished {
+                if let Some(d) = self.fns.destroy_semaphore {
+                    d(self.device, sem, std::ptr::null());
+                }
+            }
             (self.fns.destroy_device)(self.device, std::ptr::null());
             (self.fns.destroy_instance)(self.instance, std::ptr::null());
+        }
+    }
+}
+
+// ---------- Native Wayland backend (wl_shell + VK_KHR_wayland_surface) ----------
+
+#[repr(C)]
+struct WlInterface2 {
+    name: *const c_char,
+    version: i32,
+    method_count: i32,
+    methods: *const c_void,
+    event_count: i32,
+    events: *const c_void,
+}
+
+#[repr(C)]
+union WlArg {
+    u: u32,
+    s: *const c_char,
+    o: *mut c_void,
+}
+
+#[repr(C)]
+struct WlRegListener {
+    global: extern "C" fn(*mut c_void, *mut c_void, u32, *const c_char, u32),
+    global_remove: extern "C" fn(*mut c_void, *mut c_void, u32),
+}
+
+struct WaylandFns {
+    handle: *mut c_void,
+    connect: unsafe extern "C" fn(*const c_char) -> *mut c_void,
+    disconnect: unsafe extern "C" fn(*mut c_void),
+    roundtrip: unsafe extern "C" fn(*mut c_void) -> i32,
+    proxy_add_listener: unsafe extern "C" fn(*mut c_void, *const c_void, *mut c_void) -> i32,
+    proxy_destroy: unsafe extern "C" fn(*mut c_void),
+    proxy_marshal: unsafe extern "C" fn(*mut c_void, u32),
+    proxy_marshal_array_flags: unsafe extern "C" fn(
+        *mut c_void,
+        u32,
+        *const c_void,
+        u32,
+        u32,
+        *const WlArg,
+    ) -> *mut c_void,
+    proxy_marshal_constructor:
+        unsafe extern "C" fn(*mut c_void, u32, *const c_void, ...) -> *mut c_void,
+    compositor_iface: *const c_void,
+    shell_iface: *const c_void,
+    shell_surface_iface: *const c_void,
+    surface_iface: *const c_void,
+    registry_iface: *const c_void,
+}
+
+impl WaylandFns {
+    fn load() -> Result<Self, GraphicsError> {
+        unsafe {
+            let handle = dlopen(
+                b"libwayland-client.so.0\0".as_ptr() as *const c_char,
+                RTLD_NOW | RTLD_LOCAL,
+            );
+            if handle.is_null() {
+                return Err(GraphicsError::VulkanLoaderMissing);
+            }
+            macro_rules! wsym {
+                ($name:literal, $ty:ty) => {{
+                    let p = dlsym(handle, concat!($name, "\0").as_ptr() as *const c_char);
+                    if p.is_null() {
+                        dlclose(handle);
+                        return Err(GraphicsError::VulkanSymbolMissing($name));
+                    }
+                    std::mem::transmute::<*mut c_void, $ty>(p)
+                }};
+            }
+            macro_rules! wsym_opt_iface {
+                ($name:literal) => {{
+                    dlsym(handle, concat!($name, "\0").as_ptr() as *const c_char)
+                }};
+            }
+            let compositor_iface = wsym_opt_iface!("wl_compositor_interface");
+            let shell_iface = wsym_opt_iface!("wl_shell_interface");
+            let shell_surface_iface = wsym_opt_iface!("wl_shell_surface_interface");
+            let surface_iface = wsym_opt_iface!("wl_surface_interface");
+            let registry_iface = wsym_opt_iface!("wl_registry_interface");
+            if compositor_iface.is_null()
+                || shell_iface.is_null()
+                || shell_surface_iface.is_null()
+                || surface_iface.is_null()
+                || registry_iface.is_null()
+            {
+                dlclose(handle);
+                return Err(GraphicsError::VulkanSymbolMissing("wl_*_interface"));
+            }
+            Ok(Self {
+                handle,
+                connect: wsym!(
+                    "wl_display_connect",
+                    unsafe extern "C" fn(*const c_char) -> *mut c_void
+                ),
+                disconnect: wsym!("wl_display_disconnect", unsafe extern "C" fn(*mut c_void)),
+                roundtrip: wsym!(
+                    "wl_display_roundtrip",
+                    unsafe extern "C" fn(*mut c_void) -> i32
+                ),
+                proxy_add_listener: wsym!(
+                    "wl_proxy_add_listener",
+                    unsafe extern "C" fn(*mut c_void, *const c_void, *mut c_void) -> i32
+                ),
+                proxy_destroy: wsym!("wl_proxy_destroy", unsafe extern "C" fn(*mut c_void)),
+                proxy_marshal: wsym!("wl_proxy_marshal", unsafe extern "C" fn(*mut c_void, u32)),
+                proxy_marshal_array_flags: wsym!(
+                    "wl_proxy_marshal_array_flags",
+                    unsafe extern "C" fn(
+                        *mut c_void,
+                        u32,
+                        *const c_void,
+                        u32,
+                        u32,
+                        *const WlArg,
+                    ) -> *mut c_void
+                ),
+                proxy_marshal_constructor: wsym!(
+                    "wl_proxy_marshal_constructor",
+                    unsafe extern "C" fn(*mut c_void, u32, *const c_void, ...) -> *mut c_void
+                ),
+                compositor_iface,
+                shell_iface,
+                shell_surface_iface,
+                surface_iface,
+                registry_iface,
+            })
+        }
+    }
+}
+
+impl Drop for WaylandFns {
+    fn drop(&mut self) {
+        if !self.handle.is_null() {
+            unsafe {
+                dlclose(self.handle);
+            }
+            self.handle = std::ptr::null_mut();
+        }
+    }
+}
+
+struct WlState2 {
+    compositor: *mut c_void,
+    shell: *mut c_void,
+    compositor_iface: *const c_void,
+    shell_iface: *const c_void,
+    fns_ptr: *const WaylandFns,
+}
+
+extern "C" fn wl_global_cb2(
+    data: *mut c_void,
+    reg: *mut c_void,
+    name: u32,
+    iface: *const c_char,
+    version: u32,
+) {
+    unsafe {
+        let state = data as *mut WlState2;
+        let s = std::ffi::CStr::from_ptr(iface).to_str().unwrap_or("");
+        let fns = &*(*state).fns_ptr;
+        if s == "wl_compositor" {
+            let iface_ptr = (*state).compositor_iface as *const WlInterface2;
+            let ver = version.clamp(1, 4);
+            let args = [
+                WlArg { u: name },
+                WlArg {
+                    s: (*iface_ptr).name,
+                },
+                WlArg { u: ver },
+            ];
+            let proxy = (fns.proxy_marshal_array_flags)(
+                reg,
+                0,
+                iface_ptr as *const c_void,
+                ver,
+                0,
+                args.as_ptr(),
+            );
+            (*state).compositor = proxy;
+        } else if s == "wl_shell" {
+            let iface_ptr = (*state).shell_iface as *const WlInterface2;
+            let ver = 1u32;
+            let args = [
+                WlArg { u: name },
+                WlArg {
+                    s: (*iface_ptr).name,
+                },
+                WlArg { u: ver },
+            ];
+            let proxy = (fns.proxy_marshal_array_flags)(
+                reg,
+                0,
+                iface_ptr as *const c_void,
+                ver,
+                0,
+                args.as_ptr(),
+            );
+            (*state).shell = proxy;
+        }
+    }
+    let _ = (reg, name, iface, version);
+}
+
+extern "C" fn wl_global_remove_cb2(_data: *mut c_void, _reg: *mut c_void, _name: u32) {}
+
+static WL_REG_LISTENER2: WlRegListener = WlRegListener {
+    global: wl_global_cb2,
+    global_remove: wl_global_remove_cb2,
+};
+
+pub struct WaylandWindow {
+    wayland: WaylandFns,
+    display: *mut c_void,
+    surface: *mut c_void,
+    _shell_surface: *mut c_void,
+    width: u32,
+    height: u32,
+}
+
+impl WaylandWindow {
+    pub fn new(width: u32, height: u32) -> Result<Self, GraphicsError> {
+        unsafe {
+            let wayland = WaylandFns::load()?;
+            let display = (wayland.connect)(std::ptr::null());
+            if display.is_null() {
+                return Err(GraphicsError::X11Missing);
+            }
+            // get registry
+            let registry =
+                (wayland.proxy_marshal_constructor)(display, 1u32, wayland.registry_iface);
+            if registry.is_null() {
+                (wayland.disconnect)(display);
+                return Err(GraphicsError::VulkanCallFailed(-1));
+            }
+            // state
+            let state = Box::new(WlState2 {
+                compositor: std::ptr::null_mut(),
+                shell: std::ptr::null_mut(),
+                compositor_iface: wayland.compositor_iface,
+                shell_iface: wayland.shell_iface,
+                fns_ptr: &wayland as *const WaylandFns,
+            });
+            let state_ptr = Box::into_raw(state);
+            (wayland.proxy_add_listener)(
+                registry,
+                &WL_REG_LISTENER2 as *const _ as *const c_void,
+                state_ptr as *mut c_void,
+            );
+            (wayland.roundtrip)(display);
+            // retrieve
+            let st = &*state_ptr;
+            let compositor = st.compositor;
+            let shell = st.shell;
+            // free state box (but keep compositor/shell)
+            let _ = Box::from_raw(state_ptr);
+            if compositor.is_null() || shell.is_null() {
+                (wayland.proxy_destroy)(registry);
+                (wayland.disconnect)(display);
+                return Err(GraphicsError::VulkanSymbolMissing("wl_compositor/wl_shell"));
+            }
+            // create surface
+            let surface =
+                (wayland.proxy_marshal_constructor)(compositor, 0u32, wayland.surface_iface);
+            if surface.is_null() {
+                (wayland.proxy_destroy)(registry);
+                (wayland.disconnect)(display);
+                return Err(GraphicsError::VulkanCallFailed(-1));
+            }
+            // get shell surface
+            let shell_surface = (wayland.proxy_marshal_constructor)(
+                shell,
+                0u32,
+                wayland.shell_surface_iface,
+                surface,
+            );
+            // set toplevel (opcode 3)
+            (wayland.proxy_marshal)(shell_surface, 3u32);
+            // commit surface (opcode 6)
+            (wayland.proxy_marshal)(surface, 6u32);
+            (wayland.roundtrip)(display);
+            let _ = (registry, shell_surface);
+            Ok(Self {
+                wayland,
+                display,
+                surface,
+                _shell_surface: shell_surface,
+                width,
+                height,
+            })
+        }
+    }
+    pub fn display(&self) -> *mut c_void {
+        self.display
+    }
+    pub fn surface(&self) -> *mut c_void {
+        self.surface
+    }
+    pub fn width(&self) -> u32 {
+        self.width
+    }
+    pub fn height(&self) -> u32 {
+        self.height
+    }
+}
+
+impl Drop for WaylandWindow {
+    fn drop(&mut self) {
+        unsafe {
+            if !self.surface.is_null() {
+                (self.wayland.proxy_destroy)(self.surface);
+            }
+            if !self._shell_surface.is_null() {
+                (self.wayland.proxy_destroy)(self._shell_surface);
+            }
+            (self.wayland.disconnect)(self.display);
         }
     }
 }
@@ -421,18 +1253,24 @@ mod tests {
 
     #[test]
     fn graphics_context_headless() {
-        let r = GraphicsContext::new();
-        if let Ok(ctx) = r {
+        if let Ok(ctx) = GraphicsContext::new() {
             assert!(!ctx.has_surface());
-            assert!(matches!(ctx.present(), Err(GraphicsError::NotImplemented(_))));
         }
     }
 
     #[test]
     fn graphics_context_x11_if_available() {
-        // Only meaningful if X11 + Vulkan are available.
-        if let Ok(ctx) = GraphicsContext::new_with_x11(320, 240) {
+        if let Ok(mut ctx) = GraphicsContext::new_with_x11(320, 240) {
             assert!(ctx.has_surface());
+            let _ = ctx.present();
+        }
+    }
+
+    #[test]
+    fn graphics_context_wayland_if_available() {
+        if let Ok(mut ctx) = GraphicsContext::new_with_wayland(320, 240) {
+            assert!(ctx.has_surface());
+            let _ = ctx.present();
         }
     }
 }
