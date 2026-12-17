@@ -10,6 +10,7 @@ members = [
     "crates/task-queue",
     "crates/xbox-auth",
     "crates/win32-runtime",
+    "crates/graphics",
 ]
 
 [workspace.package]
@@ -27,6 +28,7 @@ win32-runtime = { path = "crates/win32-runtime" }
 gdk-runtime = { path = "crates/gdk-runtime" }
 task-queue = { path = "crates/task-queue" }
 xbox-auth = { path = "crates/xbox-auth" }
+graphics = { path = "crates/graphics" }
 
 [profile.release]
 lto = "thin"

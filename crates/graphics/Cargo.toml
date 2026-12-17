@@ -1,0 +1,11 @@
+[package]
+name = "graphics"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Graphics layer: D3D11/12/DXGI to Vulkan for Netherite"
+
+[dependencies]
+libc = "0.2"
