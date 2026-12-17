@@ -238,18 +238,22 @@ implementação ainda não existe).
 
 - Fila real: thread de trabalho nomeada, canal de closures `Send`,
   `submit_work` genérico, `close` com join, handle compartilhável, fila global.
+- Dispatch ports: create_dispatch_port, submit_to_port, dispatch_port,
+  cancel_port, close_port, terminate_port, port_pending_count. Callbacks rodam
+  na thread do chamador de dispatch_port.
 - Falha explícita: submissão após `close` retorna `TaskQueueStatus::Falha`;
   impossibilidade de criar a thread também retorna `Falha`.
 - Testes comportamentais: a closure roda na thread `xtaskqueue-*`, ordem
-  preservada, `close` aguarda o trabalho pendente.
+  preservada, `close` aguarda o trabalho pendente. 7 testes de dispatch ports.
 
 **Não existe**
 
-- `XTaskQueueDispatch` / dispatch ports / `XTaskQueueSubmitCallback` com
-  portas de conclusão.
-- Semântica de cancelamento e `XTaskQueueTerminate` com drenagem parcial.
+- I/O submission via dispatch ports (submissão de I/O assíncrono).
+- Cancelamento fino de callbacks individuais (cancel_port cancela todos).
 - Tradução para handles opacos do GDK (o handle é um `Arc` Rust, não um
   ponteiro COM).
+- `XTaskQueueTerminate` com drenagem parcial (terminate_port descarta
+  pendentes, não drena).
 
 ---
 

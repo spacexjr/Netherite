@@ -4,8 +4,10 @@
 //! submitted with [`submit_work`] and awaited with [`drain`]; the queue can be
 //! closed with [`close`]. A process-wide queue is available through
 //! [`set_global`]/[`get_global`]. Dispatch ports, duplicate handles and the
-//! `XTaskQueueDispatch` loop are not implemented yet and are absent rather
-//! than silently succeeding.
+//! Dispatch ports and `XTaskQueueDispatch` are now available via
+//! [`create_dispatch_port`], [`submit_to_port`], [`dispatch_port`],
+//! [`cancel_port`], [`close_port`] and [`terminate_port`]. Cancellation and
+//! I/O submission semantics remain partial; see `docs/limitations.md`.
 //!
 //! provenance: reimplemented — evidence:
 //!   `analysis/reports/exe-gdk-decompilation.md` (XTaskQueueObject RTTI,
@@ -256,6 +258,149 @@ pub fn is_open(handle: &TaskQueueHandle) -> bool {
 
 static GLOBAL: Mutex<Option<TaskQueueHandle>> = Mutex::new(None);
 
+// ---------------------------------------------------------------------------
+// Dispatch ports
+//
+// A dispatch port is a queue of callbacks that is drained on the caller's
+// thread via `dispatch_port`. This is the `XTaskQueueDispatch` model: work
+// is submitted to a port and then executed synchronously by whoever calls
+// dispatch, instead of by a background worker thread.
+// ---------------------------------------------------------------------------
+
+/// A port that receives callbacks for manual dispatch on any thread.
+#[derive(Clone)]
+pub struct DispatchPort {
+    inner: std::sync::Arc<DispatchPortInner>,
+}
+
+struct DispatchPortInner {
+    pending: Mutex<Vec<Job>>,
+    cancelled: std::sync::atomic::AtomicBool,
+    closed: std::sync::atomic::AtomicBool,
+}
+
+impl DispatchPort {
+    /// True while the port accepts submissions.
+    pub fn is_open(&self) -> bool {
+        !self.inner.closed.load(std::sync::atomic::Ordering::SeqCst)
+            && !self
+                .inner
+                .cancelled
+                .load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+/// Creates a dispatch port.
+pub fn create_dispatch_port() -> DispatchPort {
+    DispatchPort {
+        inner: std::sync::Arc::new(DispatchPortInner {
+            pending: Mutex::new(Vec::new()),
+            cancelled: std::sync::atomic::AtomicBool::new(false),
+            closed: std::sync::atomic::AtomicBool::new(false),
+        }),
+    }
+}
+
+/// Submits a callback to a dispatch port.
+///
+/// Returns [`TaskQueueStatus::Falha`] if the port is closed or cancelled.
+pub fn submit_to_port<F>(port: &DispatchPort, callback: F) -> TaskQueueStatus
+where
+    F: FnOnce() + Send + 'static,
+{
+    if !port.is_open() {
+        return TaskQueueStatus::Falha;
+    }
+    let mut pending = port.inner.pending.lock().unwrap_or_else(|e| e.into_inner());
+    pending.push(Box::new(callback));
+    TaskQueueStatus::Sucesso
+}
+
+/// Dispatches pending callbacks on the current thread.
+///
+/// Runs up to `max_callbacks` callbacks or until `timeout` elapses,
+/// whichever comes first. Returns [`TaskQueueStatus::Sucesso`] when the
+/// port is drained (or the limit is reached without error) and
+/// [`TaskQueueStatus::Falha`] if the port is closed.
+pub fn dispatch_port(
+    port: &DispatchPort,
+    timeout: Duration,
+    max_callbacks: usize,
+) -> TaskQueueStatus {
+    if port.inner.closed.load(std::sync::atomic::Ordering::SeqCst) {
+        return TaskQueueStatus::Falha;
+    }
+    let deadline = std::time::Instant::now() + timeout;
+    let mut dispatched = 0usize;
+    while dispatched < max_callbacks {
+        // Pop the next callback (if any) under the lock, then run it outside
+        // the lock so a panicking callback cannot deadlock the port.
+        let job = {
+            let mut pending = port.inner.pending.lock().unwrap_or_else(|e| e.into_inner());
+            if pending.is_empty() {
+                None
+            } else {
+                Some(pending.remove(0))
+            }
+        };
+        match job {
+            Some(job) => {
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
+                dispatched += 1;
+                if std::time::Instant::now() >= deadline {
+                    break;
+                }
+            }
+            None => break,
+        }
+    }
+    TaskQueueStatus::Sucesso
+}
+
+/// Cancels all pending callbacks on a dispatch port.
+///
+/// After this call, `submit_to_port` returns `Falha` and `dispatch_port`
+/// drains whatever was already popped (none, since cancel clears the queue).
+pub fn cancel_port(port: &DispatchPort) -> TaskQueueStatus {
+    if port.inner.closed.load(std::sync::atomic::Ordering::SeqCst) {
+        return TaskQueueStatus::Falha;
+    }
+    port.inner
+        .cancelled
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let mut pending = port.inner.pending.lock().unwrap_or_else(|e| e.into_inner());
+    pending.clear();
+    TaskQueueStatus::Sucesso
+}
+
+/// Closes a dispatch port. No new submissions are accepted.
+pub fn close_port(port: &DispatchPort) -> TaskQueueStatus {
+    port.inner
+        .closed
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let mut pending = port.inner.pending.lock().unwrap_or_else(|e| e.into_inner());
+    pending.clear();
+    TaskQueueStatus::Sucesso
+}
+
+/// Returns the number of callbacks still pending on a dispatch port.
+pub fn port_pending_count(port: &DispatchPort) -> usize {
+    port.inner
+        .pending
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .len()
+}
+
+/// Terminates a dispatch port: cancels pending work and closes it.
+///
+/// This is the `XTaskQueueTerminate`-style entry point: no further work is
+/// accepted and pending callbacks are dropped (not executed).
+pub fn terminate_port(port: &DispatchPort) -> TaskQueueStatus {
+    let _ = cancel_port(port);
+    close_port(port)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -410,6 +555,94 @@ mod tests {
         // Release the job so close() can join.
         let _ = release_tx.send(());
         close(&queue);
+    }
+
+    #[test]
+    fn dispatch_port_runs_callbacks_on_caller_thread() {
+        let port = create_dispatch_port();
+        let hit = Arc::new(AtomicUsize::new(0));
+        let hit_in_cb = Arc::clone(&hit);
+        let ran_on = Arc::new(Mutex::new(None::<std::thread::ThreadId>));
+        let ran_on_cb = Arc::clone(&ran_on);
+        assert_eq!(
+            submit_to_port(&port, move || {
+                hit_in_cb.fetch_add(1, Ordering::SeqCst);
+                *ran_on_cb.lock().unwrap() = Some(thread::current().id());
+            }),
+            TaskQueueStatus::Sucesso
+        );
+        let caller = thread::current().id();
+        assert_eq!(
+            dispatch_port(&port, Duration::from_secs(1), 16),
+            TaskQueueStatus::Sucesso
+        );
+        assert_eq!(hit.load(Ordering::SeqCst), 1);
+        assert_eq!(port_pending_count(&port), 0);
+        assert_eq!(*ran_on.lock().unwrap(), Some(caller));
+    }
+
+    #[test]
+    fn dispatch_port_rejects_submission_after_close() {
+        let port = create_dispatch_port();
+        close_port(&port);
+        assert_eq!(submit_to_port(&port, || {}), TaskQueueStatus::Falha);
+        assert!(!port.is_open());
+    }
+
+    #[test]
+    fn cancel_port_drops_pending_callbacks() {
+        let port = create_dispatch_port();
+        let hit = Arc::new(AtomicUsize::new(0));
+        for _ in 0..4 {
+            let hit = Arc::clone(&hit);
+            submit_to_port(&port, move || {
+                hit.fetch_add(1, Ordering::SeqCst);
+            });
+        }
+        assert_eq!(port_pending_count(&port), 4);
+        assert_eq!(cancel_port(&port), TaskQueueStatus::Sucesso);
+        assert_eq!(port_pending_count(&port), 0);
+        assert_eq!(hit.load(Ordering::SeqCst), 0);
+        // further submissions rejected
+        assert_eq!(submit_to_port(&port, || {}), TaskQueueStatus::Falha);
+    }
+
+    #[test]
+    fn terminate_port_closes_and_cancels() {
+        let port = create_dispatch_port();
+        submit_to_port(&port, || {});
+        assert_eq!(terminate_port(&port), TaskQueueStatus::Sucesso);
+        assert!(!port.is_open());
+        assert_eq!(port_pending_count(&port), 0);
+    }
+
+    #[test]
+    fn dispatch_port_respects_max_callbacks() {
+        let port = create_dispatch_port();
+        for _ in 0..10 {
+            submit_to_port(&port, || {});
+        }
+        assert_eq!(
+            dispatch_port(&port, Duration::from_secs(1), 3),
+            TaskQueueStatus::Sucesso
+        );
+        assert_eq!(port_pending_count(&port), 7);
+        assert_eq!(
+            dispatch_port(&port, Duration::from_secs(1), 100),
+            TaskQueueStatus::Sucesso
+        );
+        assert_eq!(port_pending_count(&port), 0);
+    }
+
+    #[test]
+    fn dispatch_port_handles_panicking_callback() {
+        let port = create_dispatch_port();
+        submit_to_port(&port, || panic!("boom"));
+        submit_to_port(&port, || {});
+        // must not propagate the panic
+        let r = std::panic::catch_unwind(|| dispatch_port(&port, Duration::from_secs(1), 16));
+        assert!(r.is_ok());
+        assert_eq!(port_pending_count(&port), 0);
     }
 
     #[test]
