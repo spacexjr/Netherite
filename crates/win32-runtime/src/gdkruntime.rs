@@ -14,6 +14,12 @@
 //! analysis/reports/xuser-iid-01acd177.md.
 
 use std::ffi::c_void;
+use std::sync::Mutex;
+
+// Integration with the standalone crates so they participate in the runtime
+// instead of being orphaned dependencies.
+use gdk_runtime as gdk_crate;
+use task_queue as task_queue_crate;
 
 const S_OK: i32 = 0;
 const E_POINTER: i32 = 0x8000_4003_u32 as i32;
@@ -53,6 +59,12 @@ const IID_073B7DCB: Guid = Guid {
     data2: 0x1FCF,
     data3: 0x4030,
     data4: [0x94, 0xBE, 0xE3, 0xC9, 0xEB, 0x62, 0x34, 0x28],
+};
+const IID_B884675D: Guid = Guid {
+    data1: 0xB884_675D,
+    data2: 0xB738,
+    data3: 0x4A9C,
+    data4: [0x81, 0x5D, 0x9A, 0x9A, 0x1E, 0x0C, 0x6C, 0x9B],
 };
 
 fn guid_eq(a: &Guid, b: &Guid) -> bool {
@@ -339,10 +351,36 @@ fn build_i073b_vtable() -> *const c_void {
     Box::leak(v).as_ptr() as *const c_void
 }
 
+unsafe extern "win64" fn b884_slot_0x18(_this: *mut c_void, out: *mut *mut c_void) -> i32 {
+    let boxed = Box::new([0u8; 0x80]);
+    let ptr = Box::leak(boxed).as_mut_ptr();
+    if !out.is_null() {
+        unsafe {
+            *out = ptr as *mut c_void;
+        }
+    }
+    0 // S_OK
+}
+
+fn build_b884_vtable() -> *const c_void {
+    // Slots up to 0x18 => index 3. Allocate 4.
+    let mut v: Box<[usize; 4]> = Box::new([0usize; 4]);
+    let d = stub2 as *const () as usize;
+    for i in 0..4 {
+        v[i] = d;
+    }
+    v[0] = qi as *const () as usize;
+    v[1] = add_ref as *const () as usize;
+    v[2] = release as *const () as usize;
+    v[3] = b884_slot_0x18 as *const () as usize; // slot 0x18
+    Box::leak(v).as_ptr() as *const c_void
+}
+
 static XUSER_VTABLE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 static HIDDEN_VTABLE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 static E349_VTABLE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 static I073B_VTABLE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+static B884_VTABLE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 
 fn xuser_vtable_ptr() -> *const c_void {
     *XUSER_VTABLE_PTR.get_or_init(|| build_xuser_vtable() as usize) as *const c_void
@@ -358,6 +396,10 @@ fn e349_vtable_ptr() -> *const c_void {
 
 fn i073b_vtable_ptr() -> *const c_void {
     *I073B_VTABLE_PTR.get_or_init(|| build_i073b_vtable() as usize) as *const c_void
+}
+
+fn b884_vtable_ptr() -> *const c_void {
+    *B884_VTABLE_PTR.get_or_init(|| build_b884_vtable() as usize) as *const c_void
 }
 
 // ---------------------------------------------------------------------------
@@ -386,49 +428,60 @@ struct I073BInstance {
     vtable: *const c_void,
 }
 
+#[repr(C)]
+struct B884Instance {
+    vtable: *const c_void,
+}
+
 static XUSER_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 static HIDDEN_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 static E349_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 static I073B_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+static B884_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 
 fn xuser_instance_ptr() -> *mut c_void {
-    *XUSER_INSTANCE_PTR
-        .get_or_init(|| {
-            let b = Box::new(XUserInstance {
-                vtable: xuser_vtable_ptr(),
-            });
-            Box::leak(b) as *mut XUserInstance as *mut c_void as usize
-        }) as *mut c_void
+    *XUSER_INSTANCE_PTR.get_or_init(|| {
+        let b = Box::new(XUserInstance {
+            vtable: xuser_vtable_ptr(),
+        });
+        Box::leak(b) as *mut XUserInstance as *mut c_void as usize
+    }) as *mut c_void
 }
 
 fn hidden_instance_ptr() -> *mut c_void {
-    *HIDDEN_INSTANCE_PTR
-        .get_or_init(|| {
-            let b = Box::new(HiddenInstance {
-                vtable: hidden_vtable_ptr(),
-            });
-            Box::leak(b) as *mut HiddenInstance as *mut c_void as usize
-        }) as *mut c_void
+    *HIDDEN_INSTANCE_PTR.get_or_init(|| {
+        let b = Box::new(HiddenInstance {
+            vtable: hidden_vtable_ptr(),
+        });
+        Box::leak(b) as *mut HiddenInstance as *mut c_void as usize
+    }) as *mut c_void
 }
 
 fn e349_instance_ptr() -> *mut c_void {
-    *E349_INSTANCE_PTR
-        .get_or_init(|| {
-            let b = Box::new(E349Instance {
-                vtable: e349_vtable_ptr(),
-            });
-            Box::leak(b) as *mut E349Instance as *mut c_void as usize
-        }) as *mut c_void
+    *E349_INSTANCE_PTR.get_or_init(|| {
+        let b = Box::new(E349Instance {
+            vtable: e349_vtable_ptr(),
+        });
+        Box::leak(b) as *mut E349Instance as *mut c_void as usize
+    }) as *mut c_void
 }
 
 fn i073b_instance_ptr() -> *mut c_void {
-    *I073B_INSTANCE_PTR
-        .get_or_init(|| {
-            let b = Box::new(I073BInstance {
-                vtable: i073b_vtable_ptr(),
-            });
-            Box::leak(b) as *mut I073BInstance as *mut c_void as usize
-        }) as *mut c_void
+    *I073B_INSTANCE_PTR.get_or_init(|| {
+        let b = Box::new(I073BInstance {
+            vtable: i073b_vtable_ptr(),
+        });
+        Box::leak(b) as *mut I073BInstance as *mut c_void as usize
+    }) as *mut c_void
+}
+
+fn b884_instance_ptr() -> *mut c_void {
+    *B884_INSTANCE_PTR.get_or_init(|| {
+        let b = Box::new(B884Instance {
+            vtable: b884_vtable_ptr(),
+        });
+        Box::leak(b) as *mut B884Instance as *mut c_void as usize
+    }) as *mut c_void
 }
 
 // ---------------------------------------------------------------------------
@@ -447,17 +500,32 @@ pub extern "win64" fn query_api_impl(
     eprintln!("[netherite] GDK QueryApiImpl iid1={:08x}-{:04x}-{:04x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x} iid2={:08x}",
         a.data1, a.data2, a.data3, a.data4[0], a.data4[1], a.data4[2], a.data4[3], a.data4[4], a.data4[5], a.data4[6], a.data4[7],
         b.data1);
+    // Consult the gdk-runtime crate's recovered IID table (integration).
+    let gdk_iid = gdk_crate::Guid::new(b.data1, b.data2, b.data3, b.data4);
+    if let Some(stats) = gdk_crate::find_iid(&gdk_iid) {
+        eprintln!(
+            "[netherite] GDK iid2 found in gdk-runtime table: thunks={} slots={:?}",
+            stats.thunk_count, stats.vtable_slots
+        );
+    }
     // The EXE treats the returned pointer as an interface instance whose
     // first field is the vtable pointer; returning the vtable itself made
     // `*rcx` read the first vtable slot as a vtable and crash in the guard
     // dispatch thunk (image+0xeea64f0). Return a persistent instance instead.
-    let instance = if guid_eq(&b, &IID_XUSER) || guid_eq(&b, &IID_HIDDEN) || guid_eq(&b, &IID_E349BD1A) || guid_eq(&b, &IID_073B7DCB) {
+    let instance = if guid_eq(&b, &IID_XUSER)
+        || guid_eq(&b, &IID_HIDDEN)
+        || guid_eq(&b, &IID_E349BD1A)
+        || guid_eq(&b, &IID_073B7DCB)
+        || guid_eq(&b, &IID_B884675D)
+    {
         if guid_eq(&b, &IID_XUSER) {
             Some(xuser_instance_ptr())
         } else if guid_eq(&b, &IID_HIDDEN) {
             Some(hidden_instance_ptr())
         } else if guid_eq(&b, &IID_E349BD1A) {
             Some(e349_instance_ptr())
+        } else if guid_eq(&b, &IID_B884675D) {
+            Some(b884_instance_ptr())
         } else {
             Some(i073b_instance_ptr())
         }
@@ -469,6 +537,8 @@ pub extern "win64" fn query_api_impl(
         Some(e349_instance_ptr())
     } else if guid_eq(&a, &IID_073B7DCB) {
         Some(i073b_instance_ptr())
+    } else if guid_eq(&a, &IID_B884675D) {
+        Some(b884_instance_ptr())
     } else {
         None
     };
@@ -483,11 +553,35 @@ pub extern "win64" fn query_api_impl(
     hr
 }
 
+// Global task queue handle created during InitializeApiImpl (integration with
+// the task-queue crate). Stored here so UninitializeApiImpl can tear it down.
+static TASK_QUEUE: Mutex<Option<task_queue_crate::TaskQueueHandle>> = Mutex::new(None);
+
 pub extern "win64" fn initialize_api_impl(_a: u64, _b: u64) -> i32 {
+    let mut slot = TASK_QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+    if slot.is_none() {
+        let (handle, status) = task_queue_crate::set_global();
+        if status != task_queue_crate::TaskQueueStatus::Sucesso {
+            eprintln!("[netherite] GDK InitializeApiImpl: task-queue creation failed");
+            return 0x8000_4005_u32 as i32; // E_FAIL
+        }
+        *slot = Some(handle);
+        eprintln!("[netherite] GDK InitializeApiImpl: task queue created");
+    }
     S_OK
 }
 
 pub extern "win64" fn initialize_api_impl_ex(_a: u64, _b: u64, _flags: u32) -> i32 {
+    // Ensure the task queue exists regardless of which init entry the EXE calls.
+    let mut slot = TASK_QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+    if slot.is_none() {
+        let (handle, status) = task_queue_crate::set_global();
+        if status != task_queue_crate::TaskQueueStatus::Sucesso {
+            eprintln!("[netherite] GDK InitializeApiImplEx: task-queue creation failed");
+            return 0x8000_4005_u32 as i32; // E_FAIL
+        }
+        *slot = Some(handle);
+    }
     S_OK
 }
 
@@ -497,6 +591,15 @@ pub extern "win64" fn initialize_api_impl_ex2(
     _flags: u32,
     _options: *mut c_void,
 ) -> i32 {
+    let mut slot = TASK_QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+    if slot.is_none() {
+        let (handle, status) = task_queue_crate::set_global();
+        if status != task_queue_crate::TaskQueueStatus::Sucesso {
+            eprintln!("[netherite] GDK InitializeApiImplEx2: task-queue creation failed");
+            return 0x8000_4005_u32 as i32; // E_FAIL
+        }
+        *slot = Some(handle);
+    }
     S_OK
 }
 
@@ -519,6 +622,15 @@ pub extern "win64" fn x_error_report(code: u32, message: *const u8) {
 }
 
 pub extern "win64" fn uninitialize_api_impl() -> i32 {
+    let mut slot = TASK_QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(handle) = slot.take() {
+        let status = task_queue_crate::close(&handle);
+        if status != task_queue_crate::TaskQueueStatus::Sucesso {
+            eprintln!("[netherite] GDK UninitializeApiImpl: task-queue close failed");
+        } else {
+            eprintln!("[netherite] GDK UninitializeApiImpl: task queue closed");
+        }
+    }
     S_OK
 }
 
@@ -531,6 +643,22 @@ mod tests {
             initialize_api_impl_ex2(0x6336_0000_2712, 0x65f4_0000_1ea9, 2, std::ptr::null_mut()),
             S_OK
         );
+    }
+
+    #[test]
+    fn query_consults_gdk_runtime_table() {
+        // Unknown IID must still report REGDB_E_CLASSNOTREG.
+        let iid = Guid {
+            data1: 0,
+            data2: 0,
+            data3: 0,
+            data4: [0; 8],
+        };
+        let mut out: *mut c_void = std::ptr::null_mut();
+        assert_eq!(query_api_impl(&iid, &iid, &mut out), REGDB_E_CLASSNOTREG);
+        // And the gdk-runtime crate agrees it is unknown.
+        let gdk_iid = gdk_crate::Guid::new(0, 0, 0, [0; 8]);
+        assert!(gdk_crate::find_iid(&gdk_iid).is_none());
     }
     #[test]
     fn unknown_iid_returns_classnotreg() {

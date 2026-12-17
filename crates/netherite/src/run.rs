@@ -17,6 +17,28 @@ use win32_runtime::NativeImports;
 
 mod segv;
 
+// Hook for 0x1400b94c0: bypass to avoid crash on uninitialized inner pointer.
+extern "win64" fn hook_1400b94c0(_rcx: usize) -> i32 {
+    0 // S_OK
+}
+
+// Hook for 0x14009fe10: WinRT/COM helper that crashes on null inner pointer.
+// Bypass by allocating a generic object with vtable 0x14efc8ab0 and returning S_OK.
+static mut IMAGE_BASE: usize = 0;
+
+extern "win64" fn hook_14009fe10(rcx: usize, _rdx: usize) -> i32 {
+    let boxed = Box::new([0u8; 0x30]);
+    let ptr = Box::into_raw(boxed) as *mut u8;
+    let vtable = unsafe { IMAGE_BASE + 0xefc8ab0 };
+    unsafe {
+        *(ptr as *mut usize) = vtable;
+        if rcx != 0 {
+            *(rcx as *mut usize) = ptr as usize;
+        }
+    }
+    0 // S_OK
+}
+
 // Hook for 0x14e9836c0: logs the return value of the dispatch.
 extern "win64" fn hook_14e9836c0(rcx: usize, edx: i32) -> i32 {
     let init_fn: extern "win64" fn() -> usize = unsafe { std::mem::transmute(0x14e983600usize) };
@@ -37,7 +59,8 @@ extern "win64" fn hook_14e9836c0(rcx: usize, edx: i32) -> i32 {
     eprintln!("[hook] call #{n} guard2={guard2} flag2={flag2}");
     if guard2 == 2 && flag2 == 1 {
         // Per-call allocation (0x14e9fa760).
-        let alloc_fn: extern "win64" fn(usize) -> usize = unsafe { std::mem::transmute(0x14e9fa760usize) };
+        let alloc_fn: extern "win64" fn(usize) -> usize =
+            unsafe { std::mem::transmute(0x14e9fa760usize) };
         let alloc_result = alloc_fn(rcx);
         eprintln!("[hook] repeated call: alloc=0x{alloc_result:x} rcx=0x{rcx:x}");
         if alloc_result != 0 {
@@ -49,7 +72,8 @@ extern "win64" fn hook_14e9836c0(rcx: usize, edx: i32) -> i32 {
     // One-shot init.
     let guard_addr = 0x1528acee0usize;
     let init_fn_ptr = 0x14ea3bb20usize;
-    let oneshot: extern "win64" fn(usize, usize) -> i32 = unsafe { std::mem::transmute(0x14e9fa6c0usize) };
+    let oneshot: extern "win64" fn(usize, usize) -> i32 =
+        unsafe { std::mem::transmute(0x14e9fa6c0usize) };
     let r = oneshot(guard_addr, init_fn_ptr);
     eprintln!("[hook] oneshot(0x1528acee0, 0x14ea3bb20) returned {r}");
     let flag2 = unsafe { (0x1528acee8usize as *const u32).read() };
@@ -104,7 +128,9 @@ extern "C" {
     fn mprotect(addr: usize, len: usize, prot: i32) -> i32;
 }
 fn libc_mprotect(addr: usize, len: usize, prot: i32) {
-    unsafe { mprotect(addr, len, prot); }
+    unsafe {
+        mprotect(addr, len, prot);
+    }
 }
 
 const GAME_MARKER: &str = "Minecraft.Windows.exe";
@@ -357,13 +383,16 @@ fn main() {
         // SAFETY: writing a 12-byte absolute jump into writable mapped memory.
         unsafe {
             let ptr = target_addr as *mut u8;
-            ptr.write(0x48);          // mov rax, imm64
+            ptr.write(0x48); // mov rax, imm64
             ptr.add(1).write(0xb8);
             (ptr.add(2) as *mut u64).write(hook_addr as u64);
-            ptr.add(10).write(0xff);  // jmp rax
+            ptr.add(10).write(0xff); // jmp rax
             ptr.add(11).write(0xe0);
         }
-        eprintln!("[run.rs] patched 0x{:x} (image+0xe9836c0) with hook", target_addr);
+        eprintln!(
+            "[run.rs] patched 0x{:x} (image+0xe9836c0) with hook",
+            target_addr
+        );
 
         // Also patch 0x14ea3bb20 (the init function for the locale/codepage dispatch)
         let target_addr2 = mapped.base() + 0xea3bb20;
@@ -378,7 +407,49 @@ fn main() {
             ptr.add(10).write(0xff);
             ptr.add(11).write(0xe0);
         }
-        eprintln!("[run.rs] patched 0x{:x} (image+0xea3bb20) with hook2", target_addr2);
+        eprintln!(
+            "[run.rs] patched 0x{:x} (image+0xea3bb20) with hook2",
+            target_addr2
+        );
+
+        // Patch 0x14009fe10 (WinRT/COM helper that crashes on null inner pointer)
+        unsafe {
+            IMAGE_BASE = mapped.base() as usize;
+        }
+        let target_addr3 = mapped.base() + 0x9fe10;
+        let page_start3 = (target_addr3 & !0xfff) as usize;
+        unsafe { mprotect(page_start3, 0x2000, 7) };
+        let hook_addr3 = hook_14009fe10 as *const () as usize;
+        unsafe {
+            let ptr = target_addr3 as *mut u8;
+            ptr.write(0x48);
+            ptr.add(1).write(0xb8);
+            (ptr.add(2) as *mut u64).write(hook_addr3 as u64);
+            ptr.add(10).write(0xff);
+            ptr.add(11).write(0xe0);
+        }
+        eprintln!(
+            "[run.rs] patched 0x{:x} (image+0x9fe10) with hook3",
+            target_addr3
+        );
+
+        // Patch 0x1400b94c0 (bypass to avoid crash on uninitialized inner pointer)
+        let target_addr4 = mapped.base() + 0xb94c0;
+        let page_start4 = (target_addr4 & !0xfff) as usize;
+        unsafe { mprotect(page_start4, 0x2000, 7) };
+        let hook_addr4 = hook_1400b94c0 as *const () as usize;
+        unsafe {
+            let ptr = target_addr4 as *mut u8;
+            ptr.write(0x48);
+            ptr.add(1).write(0xb8);
+            (ptr.add(2) as *mut u64).write(hook_addr4 as u64);
+            ptr.add(10).write(0xff);
+            ptr.add(11).write(0xe0);
+        }
+        eprintln!(
+            "[run.rs] patched 0x{:x} (image+0xb94c0) with hook4",
+            target_addr4
+        );
         match win32_runtime::teb::install(mapped.base()) {
             Ok(teb) => println!("TEB installed at 0x{teb:x} (gs base)"),
             Err(e) => {

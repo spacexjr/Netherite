@@ -163,7 +163,9 @@ pub extern "win64" fn command_line_to_argv_w(
     if lp_cmd_line.is_null() {
         if !p_num_args.is_null() {
             // SAFETY: caller-provided output pointer.
-            unsafe { *p_num_args = 0; }
+            unsafe {
+                *p_num_args = 0;
+            }
         }
         return std::ptr::null_mut();
     }
@@ -182,7 +184,9 @@ pub extern "win64" fn command_line_to_argv_w(
     let argc = args.len() as i32;
     if !p_num_args.is_null() {
         // SAFETY: caller-provided output pointer.
-        unsafe { *p_num_args = argc; }
+        unsafe {
+            *p_num_args = argc;
+        }
     }
 
     if argc == 0 {
@@ -198,7 +202,9 @@ pub extern "win64" fn command_line_to_argv_w(
     if array.is_null() {
         if !p_num_args.is_null() {
             // SAFETY: caller-provided output pointer.
-            unsafe { *p_num_args = 0; }
+            unsafe {
+                *p_num_args = 0;
+            }
         }
         return std::ptr::null_mut();
     }
@@ -212,12 +218,16 @@ pub extern "win64" fn command_line_to_argv_w(
             // Free already allocated strings and the array.
             for j in 0..i {
                 // SAFETY: array[j] was allocated by local_alloc.
-                unsafe { crate::heap::local_free(*array.add(j) as *mut u8); }
+                unsafe {
+                    crate::heap::local_free(*array.add(j) as *mut u8);
+                }
             }
             crate::heap::local_free(array as *mut u8);
             if !p_num_args.is_null() {
                 // SAFETY: caller-provided output pointer.
-                unsafe { *p_num_args = 0; }
+                unsafe {
+                    *p_num_args = 0;
+                }
             }
             return std::ptr::null_mut();
         }

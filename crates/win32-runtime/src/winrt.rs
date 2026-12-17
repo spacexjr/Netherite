@@ -125,7 +125,9 @@ extern "win64" fn qi_factory(this: *mut c_void, iid: *const Guid, out: *mut *mut
         eprintln!("[winrt] Factory QI iid={:08x}-{:04x}-{:04x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}", g.data1, g.data2, g.data3, g.data4[0], g.data4[1], g.data4[2], g.data4[3], g.data4[4], g.data4[5], g.data4[6], g.data4[7]);
     }
     if !out.is_null() {
-        unsafe { *out = this; }
+        unsafe {
+            *out = this;
+        }
     }
     0 // S_OK
 }
@@ -136,7 +138,9 @@ extern "win64" fn qi_instance(this: *mut c_void, iid: *const Guid, out: *mut *mu
         eprintln!("[winrt] Instance QI iid={:08x}-{:04x}-{:04x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}", g.data1, g.data2, g.data3, g.data4[0], g.data4[1], g.data4[2], g.data4[3], g.data4[4], g.data4[5], g.data4[6], g.data4[7]);
     }
     if !out.is_null() {
-        unsafe { *out = this; }
+        unsafe {
+            *out = this;
+        }
     }
     0 // S_OK
 }
@@ -151,18 +155,21 @@ extern "win64" fn release(_this: *mut c_void) -> u32 {
 
 extern "win64" fn get_iids(_this: *mut c_void, count: *mut u32, iids: *mut *mut Guid) -> i32 {
     if !count.is_null() {
-        unsafe { *count = 0; }
+        unsafe {
+            *count = 0;
+        }
     }
     if !iids.is_null() {
-        unsafe { *iids = std::ptr::null_mut(); }
+        unsafe {
+            *iids = std::ptr::null_mut();
+        }
     }
     0 // S_OK
 }
 
 // Static HSTRING for a generic runtime class name.
 static CLASS_NAME_WIDE: [u16; 8] = [
-    'G' as u16, 'e' as u16, 'n' as u16, 'e' as u16,
-    'r' as u16, 'i' as u16, 'c' as u16, 0,
+    'G' as u16, 'e' as u16, 'n' as u16, 'e' as u16, 'r' as u16, 'i' as u16, 'c' as u16, 0,
 ];
 
 #[repr(C)]
@@ -181,14 +188,18 @@ extern "win64" fn get_runtime_class_name(_this: *mut c_void, out: *mut *mut c_vo
     });
     let ptr = Box::into_raw(hdr) as *mut c_void;
     if !out.is_null() {
-        unsafe { *out = ptr; }
+        unsafe {
+            *out = ptr;
+        }
     }
     0 // S_OK
 }
 
 extern "win64" fn get_trust_level(_this: *mut c_void, out: *mut i32) -> i32 {
     if !out.is_null() {
-        unsafe { *out = 0; } // BaseTrust
+        unsafe {
+            *out = 0;
+        } // BaseTrust
     }
     0 // S_OK
 }
@@ -200,7 +211,9 @@ extern "win64" fn activate_instance(_this: *mut c_void, out: *mut *mut c_void) -
     });
     let ptr = Box::into_raw(inst) as *mut c_void;
     if !out.is_null() {
-        unsafe { *out = ptr; }
+        unsafe {
+            *out = ptr;
+        }
     }
     0 // S_OK
 }

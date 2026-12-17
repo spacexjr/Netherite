@@ -473,18 +473,22 @@ pub fn parse_bytes(path: PathBuf, bytes: &[u8]) -> Result<PeInfo> {
     // This validates metadata only; it does not execute unwind opcodes/handlers.
     let exception_unwind = if is_64 {
         match dir(3) {
-            Some((rva, size)) if size != 0 => unwind::parse_exception_directory(
-                bytes, rva, size, &rva_to_offset,
-            ).map_err(PeError::Malformed)?,
+            Some((rva, size)) if size != 0 => {
+                unwind::parse_exception_directory(bytes, rva, size, &rva_to_offset)
+                    .map_err(PeError::Malformed)?
+            }
             _ => Vec::new(),
         }
     } else {
         Vec::new()
     };
-    let exception_functions = exception_unwind.iter().map(|entry| FunctionRange {
-        begin: entry.begin_address,
-        end: entry.end_address,
-    }).collect();
+    let exception_functions = exception_unwind
+        .iter()
+        .map(|entry| FunctionRange {
+            begin: entry.begin_address,
+            end: entry.end_address,
+        })
+        .collect();
 
     // TLS callbacks: pointer array in the TLS directory's AddressOfCallBacks.
     let mut tls = None;

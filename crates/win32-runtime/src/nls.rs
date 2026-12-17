@@ -10,16 +10,9 @@ use std::sync::OnceLock;
 type Collator = c_void;
 type Open = unsafe extern "C" fn(*const c_char, *mut i32) -> *mut Collator;
 type Close = unsafe extern "C" fn(*mut Collator);
-type Compare = unsafe extern "C" fn(
-    *const Collator,
-    *const c_char,
-    i32,
-    *const c_char,
-    i32,
-    *mut i32,
-) -> i32;
-type SortKey =
-    unsafe extern "C" fn(*const Collator, *const u16, i32, *mut u8, i32) -> i32;
+type Compare =
+    unsafe extern "C" fn(*const Collator, *const c_char, i32, *const c_char, i32, *mut i32) -> i32;
+type SortKey = unsafe extern "C" fn(*const Collator, *const u16, i32, *mut u8, i32) -> i32;
 
 #[link(name = "dl")]
 extern "C" {
@@ -55,7 +48,11 @@ fn lookup(handle: *mut c_void, base: &str, version: Option<u32>) -> *mut c_void 
 
 fn load() -> Option<Api> {
     let mut libraries = vec!["libicui18n.so".to_owned()];
-    libraries.extend((60..=99).rev().map(|version| format!("libicui18n.so.{version}")));
+    libraries.extend(
+        (60..=99)
+            .rev()
+            .map(|version| format!("libicui18n.so.{version}")),
+    );
 
     for library in libraries {
         let name = CString::new(library).ok()?;
@@ -70,11 +67,7 @@ fn load() -> Option<Api> {
             let close = lookup(handle, "ucol_close", version);
             let compare = lookup(handle, "ucol_strcollUTF8", version);
             let sort_key = lookup(handle, "ucol_getSortKey", version);
-            if !open.is_null()
-                && !close.is_null()
-                && !compare.is_null()
-                && !sort_key.is_null()
-            {
+            if !open.is_null() && !close.is_null() && !compare.is_null() && !sort_key.is_null() {
                 // SAFETY: ICU exports these functions with the declared C ABI.
                 return Some(unsafe {
                     Api {
@@ -175,12 +168,7 @@ fn open(api: &Api, locale: &str) -> Option<*mut Collator> {
 }
 
 /// Compare two byte ranges using the locale and code page in _Collvec.
-pub fn compare(
-    page: u32,
-    locale_name: *const u16,
-    left: &[u8],
-    right: &[u8],
-) -> Option<i32> {
+pub fn compare(page: u32, locale_name: *const u16, left: &[u8], right: &[u8]) -> Option<i32> {
     if left.contains(&0) || right.contains(&0) {
         return None;
     }
@@ -273,10 +261,7 @@ mod tests {
 
     #[test]
     fn supported_code_pages_decode_strictly() {
-        assert_eq!(
-            decode(65001, "ação".as_bytes()).as_deref(),
-            Some("ação")
-        );
+        assert_eq!(decode(65001, "ação".as_bytes()).as_deref(), Some("ação"));
         assert_eq!(decode(65001, &[0xFF]), None);
         assert_eq!(decode(1252, &[0xE9]).as_deref(), Some("é"));
         assert_eq!(decode(932, b"abc"), None);

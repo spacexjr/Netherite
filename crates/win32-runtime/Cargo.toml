@@ -9,3 +9,5 @@ description = "Real Win32/kernel32 implementations for the Netherite PE runtime"
 
 [dependencies]
 pe-analyzer = { workspace = true }
+gdk-runtime = { workspace = true }
+task-queue = { workspace = true }

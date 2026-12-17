@@ -449,7 +449,11 @@ pub extern "win64" fn multi_byte_to_wide_char(
         return 0;
     }
     let n = if cb_multi < 0 {
-        unsafe { std::ffi::CStr::from_ptr(multi_str as *const i8).to_bytes().len() }
+        unsafe {
+            std::ffi::CStr::from_ptr(multi_str as *const i8)
+                .to_bytes()
+                .len()
+        }
     } else {
         cb_multi as usize
     };

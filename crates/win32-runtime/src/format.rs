@@ -117,7 +117,15 @@ mod tests {
     #[test]
     fn returns_nonzero() {
         let mut buf: *mut u8 = std::ptr::null_mut();
-        let r = format_message_a(0x1000, std::ptr::null(), 5, 0, &mut buf as *mut _ as *mut u8, 0, std::ptr::null_mut());
+        let r = format_message_a(
+            0x1000,
+            std::ptr::null(),
+            5,
+            0,
+            &mut buf as *mut _ as *mut u8,
+            0,
+            std::ptr::null_mut(),
+        );
         assert!(r > 0);
     }
 }

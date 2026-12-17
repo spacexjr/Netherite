@@ -83,7 +83,12 @@ mod tests {
     use super::*;
     #[test]
     fn returns_path() {
-        let g = Guid { data1: 0, data2: 0, data3: 0, data4: [0; 8] };
+        let g = Guid {
+            data1: 0,
+            data2: 0,
+            data3: 0,
+            data4: [0; 8],
+        };
         let mut out: *mut u16 = std::ptr::null_mut();
         let hr = sh_get_known_folder_path(&g, 0, std::ptr::null_mut(), &mut out);
         assert_eq!(hr, S_OK);

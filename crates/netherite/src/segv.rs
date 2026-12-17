@@ -100,7 +100,9 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
             let data_ptr = (saved_caller_rbp as usize + 0x80) as *const u8;
             let mut hex = String::new();
             for i in 0..16 {
-                hex.push_str(&format!("{:02x} ", unsafe { data_ptr.add(i).read_unaligned() }));
+                hex.push_str(&format!("{:02x} ", unsafe {
+                    data_ptr.add(i).read_unaligned()
+                }));
             }
             eprintln!("[netherite]   caller [rbp+0x80] (16 bytes): {hex}");
             // edi = caller rbp - 0x80 (stored in 0x140ad6b50 as rbp=edi+0x80)
@@ -138,7 +140,10 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
             }
         }
     }
-    eprintln!("[netherite]   [rsp]=0x{ret_on_stack:x} (image+0x{:x})", ret_on_stack.wrapping_sub(base));
+    eprintln!(
+        "[netherite]   [rsp]=0x{ret_on_stack:x} (image+0x{:x})",
+        ret_on_stack.wrapping_sub(base)
+    );
     // Scan the stack for values that look like return addresses into the image.
     eprintln!("[netherite]   stack scan (rsp..rsp+0x200): values in image range");
     let mut addr = rsp;
@@ -147,7 +152,10 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
         let val = unsafe { (addr as *const u64).read_unaligned() };
         let rva = val.wrapping_sub(base);
         if rva < 0x10000000 && val > base && val < base + 0x10000000 {
-            eprintln!("[netherite]     rsp+0x{:x}: 0x{val:x} (image+0x{rva:x})", addr - rsp);
+            eprintln!(
+                "[netherite]     rsp+0x{:x}: 0x{val:x} (image+0x{rva:x})",
+                addr - rsp
+            );
         }
         addr += 8;
     }

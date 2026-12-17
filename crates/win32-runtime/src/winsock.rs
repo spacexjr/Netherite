@@ -83,34 +83,69 @@ pub fn ordinal_address(ordinal: u16) -> Option<u64> {
 }
 
 /// `HANDLE WSACreateEvent(void)`
-pub extern "win64" fn wsa_create_event() -> usize { 0x1000usize }
+pub extern "win64" fn wsa_create_event() -> usize {
+    0x1000usize
+}
 
 /// `BOOL WSACloseEvent(WSAEVENT)`
-pub extern "win64" fn wsa_close_event(_h: usize) -> i32 { 1 }
+pub extern "win64" fn wsa_close_event(_h: usize) -> i32 {
+    1
+}
 
 /// `BOOL WSASetEvent(WSAEVENT)`
-pub extern "win64" fn wsa_set_event(_h: usize) -> i32 { 1 }
+pub extern "win64" fn wsa_set_event(_h: usize) -> i32 {
+    1
+}
 
 /// `BOOL WSAResetEvent(WSAEVENT)`
-pub extern "win64" fn wsa_reset_event(_h: usize) -> i32 { 1 }
+pub extern "win64" fn wsa_reset_event(_h: usize) -> i32 {
+    1
+}
 
 /// `DWORD WSAWaitForMultipleEvents(...)`
-pub extern "win64" fn wsa_wait_for_multiple_events(_c: u32, _h: *const usize, _wait: i32, _alert: i32, _io: i32) -> u32 { 0 }
+pub extern "win64" fn wsa_wait_for_multiple_events(
+    _c: u32,
+    _h: *const usize,
+    _wait: i32,
+    _alert: i32,
+    _io: i32,
+) -> u32 {
+    0
+}
 
 /// `int WSAEventSelect(SOCKET, WSAEVENT, long)`
-pub extern "win64" fn wsa_event_select(_s: usize, _h: usize, _events: i32) -> i32 { 0 }
+pub extern "win64" fn wsa_event_select(_s: usize, _h: usize, _events: i32) -> i32 {
+    0
+}
 
 /// `int WSAEnumNetworkEvents(SOCKET, WSAEVENT, LPWSANETWORKEVENTS)`
-pub extern "win64" fn wsa_enum_network_events(_s: usize, _h: usize, _net: *mut u8) -> i32 { 0 }
+pub extern "win64" fn wsa_enum_network_events(_s: usize, _h: usize, _net: *mut u8) -> i32 {
+    0
+}
 
 /// `int WSAIoctl(...)`
-pub extern "win64" fn wsa_ioctl(_s: usize, _code: u32, _in_buf: *mut u8, _in_len: u32, _out_buf: *mut u8, _out_len: u32, _returned: *mut u32, _ovl: *mut u8, _comp: usize) -> i32 {
+pub extern "win64" fn wsa_ioctl(
+    _s: usize,
+    _code: u32,
+    _in_buf: *mut u8,
+    _in_len: u32,
+    _out_buf: *mut u8,
+    _out_len: u32,
+    _returned: *mut u32,
+    _ovl: *mut u8,
+    _comp: usize,
+) -> i32 {
     -1i32 // SOCKET_ERROR
 }
 
 extern "C" {
     #[link_name = "getaddrinfo"]
-    fn libc_getaddrinfo(node: *const i8, service: *const i8, hints: *const u8, res: *mut *mut u8) -> i32;
+    fn libc_getaddrinfo(
+        node: *const i8,
+        service: *const i8,
+        hints: *const u8,
+        res: *mut *mut u8,
+    ) -> i32;
     #[link_name = "freeaddrinfo"]
     fn libc_freeaddrinfo(res: *mut u8);
     #[link_name = "inet_ntop"]
@@ -118,7 +153,12 @@ extern "C" {
 }
 
 /// `int getaddrinfo(...)` — delegates to libc.
-pub extern "win64" fn getaddrinfo(node: *const i8, service: *const i8, hints: *const u8, res: *mut *mut u8) -> i32 {
+pub extern "win64" fn getaddrinfo(
+    node: *const i8,
+    service: *const i8,
+    hints: *const u8,
+    res: *mut *mut u8,
+) -> i32 {
     unsafe { libc_getaddrinfo(node, service, hints, res) }
 }
 

@@ -1035,11 +1035,7 @@ fn decode_epilogue(
     }
 }
 
-fn get_establisher_frame(
-    context: &Context,
-    info: &UnwindInfo,
-    code_offset: u64,
-) -> Result<u64> {
+fn get_establisher_frame(context: &Context, info: &UnwindInfo, code_offset: u64) -> Result<u64> {
     if info.frame_register == 0 {
         return Ok(context.rsp);
     }

@@ -149,11 +149,11 @@ Tabela completa das 88 bibliotecas no [Apêndice A](#apêndice-a--imports-por-dl
 
 | Export | Assinatura recuperada | Estado |
 |---|---|---|
-| `InitializeApiImpl` | `(0x6336, 0x2712)` | não existe |
-| `InitializeApiImplEx` | `(0x633600002712, 0x65f400001ea9, flags\|2)` | não existe |
-| `InitializeApiImplEx2` | `(…, flags\|2, options)` | não existe |
-| `XErrorReport` | `(HRESULT, const char*, …)` | não existe |
-| `UninitializeApiImpl` | — | não existe |
+| `InitializeApiImpl` | `(0x6336, 0x2712)` | implementado; cria o task queue global |
+| `InitializeApiImplEx` | `(0x633600002712, 0x65f400001ea9, flags\|2)` | implementado; cria o task queue global |
+| `InitializeApiImplEx2` | `(…, flags\|2, options)` | implementado; cria o task queue global |
+| `XErrorReport` | `(HRESULT, const char*, …)` | implementado; registra código e mensagem |
+| `UninitializeApiImpl` | — | implementado; fecha o task queue global |
 | `QueryApiImpl` | `(GUID*, GUID*, void**)` | entrega vtables para `01ACD177…` e `CEF4FAC0…`; IIDs desconhecidos retornam `REGDB_E_CLASSNOTREG` |
 
 **Interfaces**

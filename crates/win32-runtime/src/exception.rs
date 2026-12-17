@@ -274,7 +274,8 @@ pub extern "win64" fn cxx_frame_handler3(
                     let action = image_base.saturating_add(entry.action as u64);
                     // SAFETY: action is a code address in the image; MSVC unwind
                     // funclets expect the establisher frame in RCX.
-                    let func: unsafe extern "win64" fn(u64) = unsafe { std::mem::transmute(action) };
+                    let func: unsafe extern "win64" fn(u64) =
+                        unsafe { std::mem::transmute(action) };
                     unsafe { func(establisher) };
                 }
                 if entry.to_state < 0 {
@@ -432,10 +433,7 @@ pub extern "win64" fn cxx_frame_handler4(
     }
     // SAFETY: read the first 4 bytes.
     let first = unsafe { *(handler_data as *const u32) };
-    if first == EH_MAGIC_NUMBER1
-        || first == EH_MAGIC_NUMBER2
-        || first == EH_MAGIC_NUMBER3
-    {
+    if first == EH_MAGIC_NUMBER1 || first == EH_MAGIC_NUMBER2 || first == EH_MAGIC_NUMBER3 {
         // FH3-compatible metadata reached through the FH4 entry point.
         return cxx_frame_handler3(record, establisher, context, dispatcher);
     }
@@ -513,7 +511,8 @@ pub extern "win64" fn cxx_frame_handler4(
                 let n = unsafe {
                     (*(array_addr as *const crate::x64_eh::CatchableTypeArray)).n_catchable_types
                 } as usize;
-                let offsets = array_addr + core::mem::size_of::<crate::x64_eh::CatchableTypeArray>();
+                let offsets =
+                    array_addr + core::mem::size_of::<crate::x64_eh::CatchableTypeArray>();
                 for i in 0..n {
                     // SAFETY: offsets array has n entries.
                     let rva = unsafe { *(offsets as *const i32).add(i) };
@@ -659,7 +658,8 @@ pub extern "win64" fn cxx_frame_handler4(
                     true
                 } else {
                     let catch_name = crate::vcruntime::std_type_info_name(
-                        image_base.saturating_add(catch_disp_type as u64) as *const crate::x64_eh::TypeDescriptor,
+                        image_base.saturating_add(catch_disp_type as u64)
+                            as *const crate::x64_eh::TypeDescriptor,
                     );
                     if catch_name.is_null() {
                         false

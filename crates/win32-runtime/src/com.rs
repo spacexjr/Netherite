@@ -137,7 +137,9 @@ pub extern "win64" fn co_get_object_context(
     ppv: *mut *mut std::ffi::c_void,
 ) -> i32 {
     if !ppv.is_null() {
-        unsafe { *ppv = std::ptr::null_mut(); }
+        unsafe {
+            *ppv = std::ptr::null_mut();
+        }
     }
     // E_NOINTERFACE
     0x8000_4002u32 as i32
@@ -150,7 +152,9 @@ pub extern "win64" fn co_create_free_threaded_marshaler(
     pp_marshal: *mut *mut std::ffi::c_void,
 ) -> i32 {
     if !pp_marshal.is_null() {
-        unsafe { *pp_marshal = std::ptr::null_mut(); }
+        unsafe {
+            *pp_marshal = std::ptr::null_mut();
+        }
     }
     0 // S_OK
 }
@@ -162,10 +166,14 @@ pub extern "win64" fn co_get_apartment_type(
 ) -> i32 {
     // APTTYPE_MTA = 1, APTTYPEQUALIFIER_NONE = 0
     if !p_apt_type.is_null() {
-        unsafe { *p_apt_type = 1; }
+        unsafe {
+            *p_apt_type = 1;
+        }
     }
     if !p_apt_qualifier.is_null() {
-        unsafe { *p_apt_qualifier = 0; }
+        unsafe {
+            *p_apt_qualifier = 0;
+        }
     }
     0 // S_OK
 }

@@ -1203,7 +1203,9 @@ dependencies = [
 name = "win32-runtime"
 version = "0.1.0"
 dependencies = [
+ "gdk-runtime",
  "pe-analyzer",
+ "task-queue",
 ]
 
 [[package]]

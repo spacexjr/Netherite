@@ -124,7 +124,10 @@ mod tests {
     use super::*;
     #[test]
     fn registry_reports_absent() {
-        assert_eq!(reg_open_key_ex_a(0, std::ptr::null(), 0, 0, std::ptr::null_mut()), ERROR_FILE_NOT_FOUND);
+        assert_eq!(
+            reg_open_key_ex_a(0, std::ptr::null(), 0, 0, std::ptr::null_mut()),
+            ERROR_FILE_NOT_FOUND
+        );
         assert_eq!(reg_close_key(0), ERROR_SUCCESS);
     }
 }

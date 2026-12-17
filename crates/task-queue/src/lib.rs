@@ -1,17 +1,20 @@
 //! XTaskQueue port for Linux.
 //!
-//! A task queue is a single worker thread plus a channel of closures. This is
-//! the subset needed to run work submitted by the game; dispatch ports,
-//! duplicate handles and the `XTaskQueueDispatch` loop are not implemented yet
-//! and are absent rather than silently succeeding.
+//! A task queue is a single worker thread plus a channel of closures. Work is
+//! submitted with [`submit_work`] and awaited with [`drain`]; the queue can be
+//! closed with [`close`]. A process-wide queue is available through
+//! [`set_global`]/[`get_global`]. Dispatch ports, duplicate handles and the
+//! `XTaskQueueDispatch` loop are not implemented yet and are absent rather
+//! than silently succeeding.
 //!
 //! provenance: reimplemented — evidence:
 //!   `analysis/reports/exe-gdk-decompilation.md` (XTaskQueueObject RTTI,
 //!   `XTaskQueue` usage in `XalApiWrapper`)
 
 use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Condvar, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
 /// Result of a queue operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,6 +31,10 @@ struct QueueInner {
     name: String,
     sender: Mutex<Option<Sender<Job>>>,
     worker: Mutex<Option<JoinHandle<()>>>,
+    // Number of submitted jobs not yet finished. Used by `drain` to wait
+    // for the queue to become idle without guessing.
+    pending: std::sync::Arc<Mutex<usize>>,
+    idle: std::sync::Arc<Condvar>,
 }
 
 impl QueueInner {
@@ -74,9 +81,13 @@ impl TaskQueueHandle {
 /// Creates a queue and starts its worker thread.
 pub fn create(name: &str) -> (TaskQueueHandle, TaskQueueStatus) {
     let (sender, receiver): (Sender<Job>, Receiver<Job>) = channel();
+    let pending = std::sync::Arc::new(Mutex::new(0usize));
+    let idle = std::sync::Arc::new(Condvar::new());
+    let pending_worker = std::sync::Arc::clone(&pending);
+    let idle_worker = std::sync::Arc::clone(&idle);
     let worker = thread::Builder::new()
         .name(format!("xtaskqueue-{name}"))
-        .spawn(move || worker_loop(receiver));
+        .spawn(move || worker_loop(receiver, pending_worker, idle_worker));
 
     match worker {
         Ok(worker) => (
@@ -85,6 +96,8 @@ pub fn create(name: &str) -> (TaskQueueHandle, TaskQueueStatus) {
                     name: name.to_string(),
                     sender: Mutex::new(Some(sender)),
                     worker: Mutex::new(Some(worker)),
+                    pending: std::sync::Arc::clone(&pending),
+                    idle: std::sync::Arc::clone(&idle),
                 }),
             },
             TaskQueueStatus::Sucesso,
@@ -97,6 +110,8 @@ pub fn create(name: &str) -> (TaskQueueHandle, TaskQueueStatus) {
                     name: name.to_string(),
                     sender: Mutex::new(None),
                     worker: Mutex::new(None),
+                    pending: std::sync::Arc::clone(&pending),
+                    idle: std::sync::Arc::clone(&idle),
                 }),
             },
             TaskQueueStatus::Falha,
@@ -104,10 +119,24 @@ pub fn create(name: &str) -> (TaskQueueHandle, TaskQueueStatus) {
     }
 }
 
-fn worker_loop(receiver: Receiver<Job>) {
+fn worker_loop(
+    receiver: Receiver<Job>,
+    pending: std::sync::Arc<Mutex<usize>>,
+    idle: std::sync::Arc<Condvar>,
+) {
     // `recv` returns Err once every sender is gone; that closes the queue.
     while let Ok(job) = receiver.recv() {
-        job();
+        // Run the job, but always account for it afterwards so a panic in
+        // user code cannot strand the pending counter (which would hang
+        // `drain`).
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
+        let mut p = pending.lock().unwrap_or_else(|e| e.into_inner());
+        if *p > 0 {
+            *p -= 1;
+        }
+        if *p == 0 {
+            idle.notify_all();
+        }
     }
 }
 
@@ -117,11 +146,41 @@ pub fn submit_work<F>(handle: &TaskQueueHandle, callback: F) -> TaskQueueStatus
 where
     F: FnOnce() + Send + 'static,
 {
-    let sender = handle.inner.lock_sender();
-    match sender.as_ref() {
-        Some(sender) if sender.send(Box::new(callback)).is_ok() => TaskQueueStatus::Sucesso,
-        _ => TaskQueueStatus::Falha,
+    // Increment the pending counter BEFORE handing the job to the worker,
+    // so a fast worker can never decrement below zero. If the send fails we
+    // roll the counter back.
+    {
+        let mut p = handle
+            .inner
+            .pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        *p += 1;
     }
+
+    let sender = handle.inner.lock_sender();
+    let sent = match sender.as_ref() {
+        Some(sender) => sender.send(Box::new(callback)).is_ok(),
+        None => false,
+    };
+    drop(sender);
+
+    if !sent {
+        let mut p = handle
+            .inner
+            .pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if *p > 0 {
+            *p -= 1;
+        }
+        if *p == 0 {
+            handle.inner.idle.notify_all();
+        }
+        return TaskQueueStatus::Falha;
+    }
+
+    TaskQueueStatus::Sucesso
 }
 
 /// Sets the process-wide queue used by the game.
@@ -162,6 +221,32 @@ pub fn close(handle: &TaskQueueHandle) -> TaskQueueStatus {
         },
         None => TaskQueueStatus::Falha,
     }
+}
+
+/// Blocks until all submitted work has finished, or `timeout` elapses.
+///
+/// Returns [`TaskQueueStatus::Sucesso`] when the queue becomes idle (or was
+/// already idle) within the timeout, and [`TaskQueueStatus::Falha`] if the
+/// queue is closed or the timeout expires with work still pending.
+pub fn drain(handle: &TaskQueueHandle, timeout: Duration) -> TaskQueueStatus {
+    if !is_open(handle) {
+        return TaskQueueStatus::Falha;
+    }
+    let pending = std::sync::Arc::clone(&handle.inner.pending);
+    let idle = std::sync::Arc::clone(&handle.inner.idle);
+    let mut p = pending.lock().unwrap_or_else(|e| e.into_inner());
+    let deadline = std::time::Instant::now() + timeout;
+    while *p > 0 {
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        if remaining.is_zero() {
+            return TaskQueueStatus::Falha;
+        }
+        let (guard, _) = idle
+            .wait_timeout(p, remaining)
+            .unwrap_or_else(|e| e.into_inner());
+        p = guard;
+    }
+    TaskQueueStatus::Sucesso
 }
 
 /// True while the queue accepts work.
@@ -263,6 +348,68 @@ mod tests {
         close(&queue);
         assert_eq!(hit.load(Ordering::SeqCst), 1);
         assert!(!is_open(&clone));
+    }
+
+    #[test]
+    fn drain_waits_for_pending_work() {
+        let (queue, _) = create("test_drain");
+        let hit = Arc::new(AtomicUsize::new(0));
+        let hit_in_job = Arc::clone(&hit);
+        submit_work(&queue, move || {
+            thread::sleep(Duration::from_millis(50));
+            hit_in_job.fetch_add(1, Ordering::SeqCst);
+        });
+        assert_eq!(
+            drain(&queue, Duration::from_secs(2)),
+            TaskQueueStatus::Sucesso
+        );
+        assert_eq!(hit.load(Ordering::SeqCst), 1);
+        close(&queue);
+    }
+
+    #[test]
+    fn drain_on_empty_queue_returns_success() {
+        let (queue, _) = create("test_drain_empty");
+        assert_eq!(
+            drain(&queue, Duration::from_secs(1)),
+            TaskQueueStatus::Sucesso
+        );
+        close(&queue);
+    }
+
+    #[test]
+    fn drain_fails_on_closed_queue() {
+        let (queue, _) = create("test_drain_closed");
+        close(&queue);
+        assert_eq!(
+            drain(&queue, Duration::from_secs(1)),
+            TaskQueueStatus::Falha
+        );
+    }
+
+    #[test]
+    fn drain_times_out_when_work_never_finishes() {
+        let (queue, _) = create("test_drain_timeout");
+        let (started_tx, started_rx) = channel();
+        let (release_tx, release_rx) = channel();
+        let release_rx = Arc::new(Mutex::new(release_rx));
+        let release_rx_job = Arc::clone(&release_rx);
+        submit_work(&queue, move || {
+            started_tx.send(()).unwrap();
+            // Block until released; release never comes within the timeout.
+            let _ = release_rx_job
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(10));
+        });
+        started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(
+            drain(&queue, Duration::from_millis(50)),
+            TaskQueueStatus::Falha
+        );
+        // Release the job so close() can join.
+        let _ = release_tx.send(());
+        close(&queue);
     }
 
     #[test]

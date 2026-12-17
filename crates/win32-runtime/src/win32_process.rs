@@ -146,11 +146,16 @@ pub extern "win64" fn ro_get_activation_factory(
     factory: *mut *mut std::ffi::c_void,
 ) -> i32 {
     if !activatable_class_id.is_null() {
-        eprintln!("[winrt] RoGetActivationFactory classptr={:p}", activatable_class_id);
+        eprintln!(
+            "[winrt] RoGetActivationFactory classptr={:p}",
+            activatable_class_id
+        );
     }
     let f = crate::winrt::create_factory();
     if !factory.is_null() {
-        unsafe { *factory = f; }
+        unsafe {
+            *factory = f;
+        }
     }
     0 // S_OK
 }
@@ -163,8 +168,7 @@ pub extern "win64" fn ro_initialize(_init_type: i32) -> i32 {
     0 // S_OK
 }
 
-pub extern "win64" fn ro_uninitialize() {
-}
+pub extern "win64" fn ro_uninitialize() {}
 
 /// `HRESULT RoOriginateLanguageException(HRESULT error, HSTRING message, IUnknown *languageException)`
 ///
@@ -189,7 +193,9 @@ pub extern "win64" fn get_error_info(
 ) -> i32 {
     if !pperrinfo.is_null() {
         // SAFETY: caller-provided output pointer.
-        unsafe { *pperrinfo = std::ptr::null_mut(); }
+        unsafe {
+            *pperrinfo = std::ptr::null_mut();
+        }
     }
     1 // S_FALSE
 }
@@ -203,89 +209,174 @@ pub extern "win64" fn set_error_info(_dw_reserved: u32, _perrinfo: *mut std::ffi
 }
 
 /// `BOOL ClientToScreen(HWND, LPPOINT)` — no-op, returns TRUE.
-pub extern "win64" fn client_to_screen(_h: *mut std::ffi::c_void, _pt: *mut i32) -> i32 { 1 }
+pub extern "win64" fn client_to_screen(_h: *mut std::ffi::c_void, _pt: *mut i32) -> i32 {
+    1
+}
 
 /// `BOOL GetClientRect(HWND, LPRECT)` — fills zeros, returns TRUE.
 pub extern "win64" fn get_client_rect(_h: *mut std::ffi::c_void, r: *mut i32) -> i32 {
-    if !r.is_null() { unsafe { for i in 0..4 { *r.add(i)=0; } } }
+    if !r.is_null() {
+        unsafe {
+            for i in 0..4 {
+                *r.add(i) = 0;
+            }
+        }
+    }
     1
 }
 
 /// `BOOL GetCursorPos(LPPOINT)` — returns origin, TRUE.
 pub extern "win64" fn get_cursor_pos(pt: *mut i32) -> i32 {
-    if !pt.is_null() { unsafe { *pt=0; *pt.add(1)=0; } }
+    if !pt.is_null() {
+        unsafe {
+            *pt = 0;
+            *pt.add(1) = 0;
+        }
+    }
     1
 }
 
 /// `BOOL SetRect(LPRECT, int, int, int, int)` — sets rect, TRUE.
 pub extern "win64" fn set_rect(r: *mut i32, l: i32, t: i32, rr: i32, b: i32) -> i32 {
-    if !r.is_null() { unsafe { *r=l; *r.add(1)=t; *r.add(2)=rr; *r.add(3)=b; } }
+    if !r.is_null() {
+        unsafe {
+            *r = l;
+            *r.add(1) = t;
+            *r.add(2) = rr;
+            *r.add(3) = b;
+        }
+    }
     1
 }
 
 /// `HWND SetWindowPos(...)` — no-op, returns non-null.
-pub extern "win64" fn set_window_pos(_h: *mut std::ffi::c_void, _ha: *mut std::ffi::c_void, _x: i32, _y: i32, _cx: i32, _cy: i32, _f: u32) -> *mut std::ffi::c_void { _h }
+pub extern "win64" fn set_window_pos(
+    _h: *mut std::ffi::c_void,
+    _ha: *mut std::ffi::c_void,
+    _x: i32,
+    _y: i32,
+    _cx: i32,
+    _cy: i32,
+    _f: u32,
+) -> *mut std::ffi::c_void {
+    _h
+}
 
 /// `BOOL ShowWindow(HWND, int)` — returns TRUE.
-pub extern "win64" fn show_window(_h: *mut std::ffi::c_void, _cmd: i32) -> i32 { 1 }
+pub extern "win64" fn show_window(_h: *mut std::ffi::c_void, _cmd: i32) -> i32 {
+    1
+}
 
 /// `BOOL DestroyWindow(HWND)` — returns TRUE.
-pub extern "win64" fn destroy_window(_h: *mut std::ffi::c_void) -> i32 { 1 }
+pub extern "win64" fn destroy_window(_h: *mut std::ffi::c_void) -> i32 {
+    1
+}
 
 /// `LRESULT DefWindowProcW(...)` — returns 0.
-pub extern "win64" fn def_window_proc_w(_h: *mut std::ffi::c_void, _m: u32, _w: usize, _l: isize) -> isize { 0 }
+pub extern "win64" fn def_window_proc_w(
+    _h: *mut std::ffi::c_void,
+    _m: u32,
+    _w: usize,
+    _l: isize,
+) -> isize {
+    0
+}
 
 /// `BOOL SetFocus(HWND)` — returns input handle.
-pub extern "win64" fn set_focus(h: *mut std::ffi::c_void) -> *mut std::ffi::c_void { h }
+pub extern "win64" fn set_focus(h: *mut std::ffi::c_void) -> *mut std::ffi::c_void {
+    h
+}
 
 /// `HWND GetFocus()` — returns null.
-pub extern "win64" fn get_focus() -> *mut std::ffi::c_void { std::ptr::null_mut() }
+pub extern "win64" fn get_focus() -> *mut std::ffi::c_void {
+    std::ptr::null_mut()
+}
 
 /// `HDC GetDC(HWND)` — returns synthetic handle.
-pub extern "win64" fn get_dc(_h: *mut std::ffi::c_void) -> *mut std::ffi::c_void { 0x3 as *mut std::ffi::c_void }
+pub extern "win64" fn get_dc(_h: *mut std::ffi::c_void) -> *mut std::ffi::c_void {
+    0x3 as *mut std::ffi::c_void
+}
 
 /// `int ReleaseDC(HWND, HDC)` — returns 1.
-pub extern "win64" fn release_dc(_h: *mut std::ffi::c_void, _dc: *mut std::ffi::c_void) -> i32 { 1 }
+pub extern "win64" fn release_dc(_h: *mut std::ffi::c_void, _dc: *mut std::ffi::c_void) -> i32 {
+    1
+}
 
 /// `HCURSOR LoadCursorW(HINSTANCE, LPCWSTR)` — synthetic.
-pub extern "win64" fn load_cursor_w(_h: *mut std::ffi::c_void, _n: *const u16) -> *mut std::ffi::c_void { 0x4 as *mut std::ffi::c_void }
+pub extern "win64" fn load_cursor_w(
+    _h: *mut std::ffi::c_void,
+    _n: *const u16,
+) -> *mut std::ffi::c_void {
+    0x4 as *mut std::ffi::c_void
+}
 
 /// `int ShowCursor(BOOL)` — returns 0.
-pub extern "win64" fn show_cursor(_show: i32) -> i32 { 0 }
+pub extern "win64" fn show_cursor(_show: i32) -> i32 {
+    0
+}
 
 /// `BOOL GetWindowRect` already implemented above; add remaining simple ones.
 /// `int GetWindowThreadProcessId(HWND, LPDWORD)` — returns 1.
-pub extern "win64" fn get_window_thread_process_id(_h: *mut std::ffi::c_void, pid: *mut u32) -> u32 {
-    if !pid.is_null() { unsafe { *pid = std::process::id(); } }
+pub extern "win64" fn get_window_thread_process_id(
+    _h: *mut std::ffi::c_void,
+    pid: *mut u32,
+) -> u32 {
+    if !pid.is_null() {
+        unsafe {
+            *pid = std::process::id();
+        }
+    }
     1
 }
 
 /// `LRESULT SetWindowLongPtrW(HWND, int, LONG_PTR)` — returns 0.
-pub extern "win64" fn set_window_long_ptr_w(_h: *mut std::ffi::c_void, _i: i32, _v: isize) -> isize { 0 }
+pub extern "win64" fn set_window_long_ptr_w(
+    _h: *mut std::ffi::c_void,
+    _i: i32,
+    _v: isize,
+) -> isize {
+    0
+}
 
 /// `LONG_PTR GetWindowLongPtrW(HWND, int)` — returns 0.
-pub extern "win64" fn get_window_long_ptr_w(_h: *mut std::ffi::c_void, _i: i32) -> isize { 0 }
+pub extern "win64" fn get_window_long_ptr_w(_h: *mut std::ffi::c_void, _i: i32) -> isize {
+    0
+}
 
 /// `HWND CreateWindowExA(...)` — returns a synthetic window handle.
 /// provenance: reimplemented — evidence: USER32.dll export.
 pub extern "win64" fn create_window_ex_a(
-    _dw_ex_style: u32, _lp_class_name: *const i8, _lp_window_name: *const i8,
-    _dw_style: u32, _x: i32, _y: i32, _n_width: i32, _n_height: i32,
-    _h_wnd_parent: *mut std::ffi::c_void, _h_menu: *mut std::ffi::c_void,
-    _h_instance: *mut std::ffi::c_void, _lp_param: *mut std::ffi::c_void,
+    _dw_ex_style: u32,
+    _lp_class_name: *const i8,
+    _lp_window_name: *const i8,
+    _dw_style: u32,
+    _x: i32,
+    _y: i32,
+    _n_width: i32,
+    _n_height: i32,
+    _h_wnd_parent: *mut std::ffi::c_void,
+    _h_menu: *mut std::ffi::c_void,
+    _h_instance: *mut std::ffi::c_void,
+    _lp_param: *mut std::ffi::c_void,
 ) -> *mut std::ffi::c_void {
     0x100 as *mut std::ffi::c_void
 }
 
 /// `HMONITOR MonitorFromRect(LPCRECT lprc, DWORD dwFlags)`
 /// provenance: reimplemented — evidence: USER32.dll / api-ms-win-ntuser-sysparams export.
-pub extern "win64" fn monitor_from_rect(_lprc: *const i32, _dw_flags: u32) -> *mut std::ffi::c_void {
+pub extern "win64" fn monitor_from_rect(
+    _lprc: *const i32,
+    _dw_flags: u32,
+) -> *mut std::ffi::c_void {
     0x1 as *mut std::ffi::c_void
 }
 
 /// `HMONITOR MonitorFromWindow(HWND hwnd, DWORD dwFlags)`
 /// provenance: reimplemented — evidence: USER32.dll / api-ms-win-ntuser-sysparams export.
-pub extern "win64" fn monitor_from_window(_hwnd: *mut std::ffi::c_void, _dw_flags: u32) -> *mut std::ffi::c_void {
+pub extern "win64" fn monitor_from_window(
+    _hwnd: *mut std::ffi::c_void,
+    _dw_flags: u32,
+) -> *mut std::ffi::c_void {
     0x1 as *mut std::ffi::c_void
 }
 
@@ -299,7 +390,11 @@ pub extern "win64" fn set_cursor(_h_cursor: *mut std::ffi::c_void) -> *mut std::
 /// provenance: reimplemented — evidence: USER32.dll export.
 pub extern "win64" fn get_window_placement(_h_wnd: *mut std::ffi::c_void, lpwndpl: *mut u8) -> i32 {
     if !lpwndpl.is_null() {
-        unsafe { for i in 0..44usize { *lpwndpl.add(i) = 0; } }
+        unsafe {
+            for i in 0..44usize {
+                *lpwndpl.add(i) = 0;
+            }
+        }
     }
     1
 }
@@ -312,19 +407,31 @@ pub extern "win64" fn get_current_input_message_source() -> u32 {
 
 /// `BOOL GetExitCodeProcess(HANDLE, LPDWORD)`
 pub extern "win64" fn get_exit_code_process(_h: usize, code: *mut u32) -> i32 {
-    if !code.is_null() { unsafe { *code = 0; } }
+    if !code.is_null() {
+        unsafe {
+            *code = 0;
+        }
+    }
     1
 }
 
 /// `BOOL GetExitCodeThread(HANDLE, LPDWORD)`
 pub extern "win64" fn get_exit_code_thread(_h: usize, code: *mut u32) -> i32 {
-    if !code.is_null() { unsafe { *code = 0; } }
+    if !code.is_null() {
+        unsafe {
+            *code = 0;
+        }
+    }
     1
 }
 
 /// `BOOL OpenProcessToken(HANDLE, DWORD, PHANDLE)`
 pub extern "win64" fn open_process_token(_p: usize, _access: u32, tok: *mut usize) -> i32 {
-    if !tok.is_null() { unsafe { *tok = 0x100; } }
+    if !tok.is_null() {
+        unsafe {
+            *tok = 0x100;
+        }
+    }
     1
 }
 
@@ -346,22 +453,41 @@ pub extern "win64" fn terminate_process(_h: usize, _code: u32) -> i32 {
 /// `BOOL K32GetProcessMemoryInfo(HANDLE, PPROCESS_MEMORY_COUNTERS, DWORD)`
 pub extern "win64" fn k32_get_process_memory_info(_h: usize, info: *mut u8, _size: u32) -> i32 {
     if !info.is_null() {
-        unsafe { for i in 0..64usize { *info.add(i) = 0; } }
+        unsafe {
+            for i in 0..64usize {
+                *info.add(i) = 0;
+            }
+        }
     }
     1
 }
 
 /// `HANDLE CreateThread(...)` — spawns a detached thread running lp_start (ignored).
-pub extern "win64" fn create_thread(_sa: *mut u8, _stack: usize, _start: usize, _param: usize, _flags: u32, tid: *mut u32) -> usize {
-    if !tid.is_null() { unsafe { *tid = 1; } }
+pub extern "win64" fn create_thread(
+    _sa: *mut u8,
+    _stack: usize,
+    _start: usize,
+    _param: usize,
+    _flags: u32,
+    tid: *mut u32,
+) -> usize {
+    if !tid.is_null() {
+        unsafe {
+            *tid = 1;
+        }
+    }
     0x300usize
 }
 
 /// `LPVOID ConvertThreadToFiber(LPVOID lpParameter)`
-pub extern "win64" fn convert_thread_to_fiber(param: *mut u8) -> *mut u8 { param }
+pub extern "win64" fn convert_thread_to_fiber(param: *mut u8) -> *mut u8 {
+    param
+}
 
 /// `LPVOID CreateFiber(SIZE_T, LPFIBER_START_ROUTINE, LPVOID)`
-pub extern "win64" fn create_fiber(_stack: usize, _start: usize, param: *mut u8) -> *mut u8 { param }
+pub extern "win64" fn create_fiber(_stack: usize, _start: usize, param: *mut u8) -> *mut u8 {
+    param
+}
 
 /// `void DeleteFiber(LPVOID)`
 pub extern "win64" fn delete_fiber(_fiber: *mut u8) {}
@@ -370,7 +496,9 @@ pub extern "win64" fn delete_fiber(_fiber: *mut u8) {}
 pub extern "win64" fn switch_to_fiber(_fiber: *mut u8) {}
 
 /// `BOOL ConvertFiberToThread(void)`
-pub extern "win64" fn convert_fiber_to_thread() -> i32 { 1 }
+pub extern "win64" fn convert_fiber_to_thread() -> i32 {
+    1
+}
 
 /// `BOOL GetSystemPowerStatus(LPSYSTEM_POWER_STATUS)`
 pub extern "win64" fn get_system_power_status(out: *mut u8) -> i32 {
@@ -384,24 +512,43 @@ pub extern "win64" fn get_system_power_status(out: *mut u8) -> i32 {
 }
 
 /// `BOOL VerifyVersionInfoW(LPOSVERSIONINFOEX, DWORD, DWORDLONG)`
-pub extern "win64" fn verify_version_info_w(_info: *mut u8, _type: u32, _mask: u64) -> i32 { 1 }
+pub extern "win64" fn verify_version_info_w(_info: *mut u8, _type: u32, _mask: u64) -> i32 {
+    1
+}
 
 /// `BOOL VerifyVersionInfoA(...)`
-pub extern "win64" fn verify_version_info_a(_info: *mut u8, _type: u32, _mask: u64) -> i32 { 1 }
+pub extern "win64" fn verify_version_info_a(_info: *mut u8, _type: u32, _mask: u64) -> i32 {
+    1
+}
 
 /// `DWORDLONG VerSetConditionMask(DWORDLONG, DWORD, BYTE)`
-pub extern "win64" fn ver_set_condition_mask(_mask: u64, _type: u32, _cond: u8) -> u64 { 0 }
+pub extern "win64" fn ver_set_condition_mask(_mask: u64, _type: u32, _cond: u8) -> u64 {
+    0
+}
 
 /// `void RoFailFastWithErrorContext(HRESULT, ULONG, ...)`
 pub extern "win64" fn ro_fail_fast_with_error_context(_hr: i32, _c: u32) {}
 
 /// `HRESULT AssocQueryStringW(...)`
-pub extern "win64" fn assoc_query_string_w(_flags: u32, _str: u32, _assoc: *const u16, _extra: *const u16, _out: *mut u16, _size: *mut u32) -> i32 {
+pub extern "win64" fn assoc_query_string_w(
+    _flags: u32,
+    _str: u32,
+    _assoc: *const u16,
+    _extra: *const u16,
+    _out: *mut u16,
+    _size: *mut u32,
+) -> i32 {
     0x80070002u32 as i32 // HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)
 }
 
 /// `ULONG GetAdaptersAddresses(...)`
-pub extern "win64" fn get_adapters_addresses(_family: u32, _flags: u32, _reserved: *mut u8, _addresses: *mut u8, _size: *mut u32) -> u32 {
+pub extern "win64" fn get_adapters_addresses(
+    _family: u32,
+    _flags: u32,
+    _reserved: *mut u8,
+    _addresses: *mut u8,
+    _size: *mut u32,
+) -> u32 {
     232 // ERROR_NOT_SUPPORTED? use 111 (ERROR_BUFFER_OVERFLOW-ish); return 0 for success
 }
 
@@ -409,11 +556,20 @@ pub extern "win64" fn get_adapters_addresses(_family: u32, _flags: u32, _reserve
 pub extern "win64" fn rtl_capture_context(_ctx: *mut u8) {}
 
 /// `int GetLocaleInfoEx(LPCWSTR, LCTYPE, LPWSTR, int)`
-pub extern "win64" fn get_locale_info_ex(_name: *const u16, _lc_type: u32, buf: *mut u16, size: i32) -> i32 {
+pub extern "win64" fn get_locale_info_ex(
+    _name: *const u16,
+    _lc_type: u32,
+    buf: *mut u16,
+    size: i32,
+) -> i32 {
     let s = "en-US\0";
     let w: Vec<u16> = s.encode_utf16().collect();
     if !buf.is_null() && size >= w.len() as i32 {
-        unsafe { for (i, c) in w.iter().enumerate() { *buf.add(i) = *c; } }
+        unsafe {
+            for (i, c) in w.iter().enumerate() {
+                *buf.add(i) = *c;
+            }
+        }
     }
     w.len() as i32
 }
@@ -426,39 +582,145 @@ pub extern "win64" fn sys_free_string(_bstr: *mut u16) {
 
 /// `UINT SysStringLen(BSTR)`
 pub extern "win64" fn sys_string_len(bstr: *const u16) -> u32 {
-    if bstr.is_null() { return 0; }
+    if bstr.is_null() {
+        return 0;
+    }
     let mut len = 0u32;
-    unsafe { while *bstr.add(len as usize) != 0 { len += 1; } }
+    unsafe {
+        while *bstr.add(len as usize) != 0 {
+            len += 1;
+        }
+    }
     len
 }
 
 /// CRYPT32 cert functions — minimal stubs returning 0/NULL.
 /// provenance: reimplemented — evidence: CRYPT32.dll exports.
-pub extern "win64" fn cert_close_store(_store: usize, _flags: u32) -> i32 { 1 }
-pub extern "win64" fn cert_duplicate_certificate_context(ctx: usize) -> usize { ctx }
-pub extern "win64" fn cert_enum_certificates_in_store(_store: usize, _prev: usize) -> usize { 0 }
-pub extern "win64" fn cert_find_certificate_in_store(_store: usize, _type: u32, _flags: u32, _para: u32, _data: *const u8, _prev: usize) -> usize { 0 }
-pub extern "win64" fn cert_free_certificate_context(_ctx: usize) -> i32 { 1 }
-pub extern "win64" fn cert_get_certificate_context_property(_ctx: usize, _prop: u32, _data: *mut u8, _size: *mut u32) -> i32 { 0 }
-pub extern "win64" fn cert_open_store(_provider: u32, _encoding: u32, _crypt: usize, _flags: u32, _para: *const u8) -> usize { 0 }
+pub extern "win64" fn cert_close_store(_store: usize, _flags: u32) -> i32 {
+    1
+}
+pub extern "win64" fn cert_duplicate_certificate_context(ctx: usize) -> usize {
+    ctx
+}
+pub extern "win64" fn cert_enum_certificates_in_store(_store: usize, _prev: usize) -> usize {
+    0
+}
+pub extern "win64" fn cert_find_certificate_in_store(
+    _store: usize,
+    _type: u32,
+    _flags: u32,
+    _para: u32,
+    _data: *const u8,
+    _prev: usize,
+) -> usize {
+    0
+}
+pub extern "win64" fn cert_free_certificate_context(_ctx: usize) -> i32 {
+    1
+}
+pub extern "win64" fn cert_get_certificate_context_property(
+    _ctx: usize,
+    _prop: u32,
+    _data: *mut u8,
+    _size: *mut u32,
+) -> i32 {
+    0
+}
+pub extern "win64" fn cert_open_store(
+    _provider: u32,
+    _encoding: u32,
+    _crypt: usize,
+    _flags: u32,
+    _para: *const u8,
+) -> usize {
+    0
+}
 
 /// GDI32 pixel format functions — minimal stubs.
 /// provenance: reimplemented — evidence: GDI32.dll exports.
-pub extern "win64" fn choose_pixel_format(_dc: usize, _pfd: *const u8) -> i32 { 1 }
-pub extern "win64" fn describe_pixel_format(_dc: usize, _fmt: i32, _size: u32, _pfd: *mut u8) -> i32 { 1 }
-pub extern "win64" fn set_pixel_format(_dc: usize, _fmt: i32, _pfd: *const u8) -> i32 { 1 }
-pub extern "win64" fn swap_buffers(_dc: usize) -> i32 { 1 }
+pub extern "win64" fn choose_pixel_format(_dc: usize, _pfd: *const u8) -> i32 {
+    1
+}
+pub extern "win64" fn describe_pixel_format(
+    _dc: usize,
+    _fmt: i32,
+    _size: u32,
+    _pfd: *mut u8,
+) -> i32 {
+    1
+}
+pub extern "win64" fn set_pixel_format(_dc: usize, _fmt: i32, _pfd: *const u8) -> i32 {
+    1
+}
+pub extern "win64" fn swap_buffers(_dc: usize) -> i32 {
+    1
+}
 
 /// api-ms-win-security-cryptoapi functions — minimal stubs.
 /// provenance: reimplemented — evidence: api-ms-win-security-cryptoapi-l1-1-0 exports.
-pub extern "win64" fn crypt_acquire_context_a(_prov: *mut usize, _container: *const i8, _provider: *const i8, _type: u32, _flags: u32) -> i32 { 0 }
-pub extern "win64" fn crypt_acquire_context_w(_prov: *mut usize, _container: *const u16, _provider: *const u16, _type: u32, _flags: u32) -> i32 { 0 }
-pub extern "win64" fn crypt_create_hash(_key: usize, _alg: u32, _hkey: usize, _flags: u32, _hash: *mut usize) -> i32 { 0 }
-pub extern "win64" fn crypt_decrypt(_key: usize, _hash: usize, _final: i32, _flags: u32, _data: *mut u8, _len: *mut u32) -> i32 { 0 }
-pub extern "win64" fn crypt_destroy_hash(_hash: usize) -> i32 { 1 }
-pub extern "win64" fn crypt_destroy_key(_key: usize) -> i32 { 1 }
-pub extern "win64" fn crypt_enum_providers_w(_index: u32, _reserved: *mut u8, _flags: u32, _type: *mut u32, _name: *mut u16, _len: *mut u32) -> i32 { 0 }
-pub extern "win64" fn crypt_export_key(_key: usize, _expkey: usize, _blob: u32, _flags: u32, _data: *mut u8, _len: *mut u32) -> i32 { 0 }
+pub extern "win64" fn crypt_acquire_context_a(
+    _prov: *mut usize,
+    _container: *const i8,
+    _provider: *const i8,
+    _type: u32,
+    _flags: u32,
+) -> i32 {
+    0
+}
+pub extern "win64" fn crypt_acquire_context_w(
+    _prov: *mut usize,
+    _container: *const u16,
+    _provider: *const u16,
+    _type: u32,
+    _flags: u32,
+) -> i32 {
+    0
+}
+pub extern "win64" fn crypt_create_hash(
+    _key: usize,
+    _alg: u32,
+    _hkey: usize,
+    _flags: u32,
+    _hash: *mut usize,
+) -> i32 {
+    0
+}
+pub extern "win64" fn crypt_decrypt(
+    _key: usize,
+    _hash: usize,
+    _final: i32,
+    _flags: u32,
+    _data: *mut u8,
+    _len: *mut u32,
+) -> i32 {
+    0
+}
+pub extern "win64" fn crypt_destroy_hash(_hash: usize) -> i32 {
+    1
+}
+pub extern "win64" fn crypt_destroy_key(_key: usize) -> i32 {
+    1
+}
+pub extern "win64" fn crypt_enum_providers_w(
+    _index: u32,
+    _reserved: *mut u8,
+    _flags: u32,
+    _type: *mut u32,
+    _name: *mut u16,
+    _len: *mut u32,
+) -> i32 {
+    0
+}
+pub extern "win64" fn crypt_export_key(
+    _key: usize,
+    _expkey: usize,
+    _blob: u32,
+    _flags: u32,
+    _data: *mut u8,
+    _len: *mut u32,
+) -> i32 {
+    0
+}
 pub extern "win64" fn crypt_gen_random(_prov: usize, _len: u32, _buf: *mut u8) -> i32 {
     // Use /dev/urandom
     if !_buf.is_null() && _len > 0 {
@@ -470,17 +732,60 @@ pub extern "win64" fn crypt_gen_random(_prov: usize, _len: u32, _buf: *mut u8) -
     }
     1
 }
-pub extern "win64" fn crypt_get_prov_param(_prov: usize, _param: u32, _data: *mut u8, _len: *mut u32, _flags: u32) -> i32 { 0 }
-pub extern "win64" fn crypt_get_user_key(_prov: usize, _spec: u32, _key: *mut usize) -> i32 { 0 }
-pub extern "win64" fn crypt_release_context(_prov: usize, _flags: u32) -> i32 { 1 }
-pub extern "win64" fn crypt_set_hash_param(_hash: usize, _param: u32, _data: *const u8, _flags: u32) -> i32 { 1 }
-pub extern "win64" fn crypt_sign_hash_w(_hash: usize, _spec: u32, _desc: *const u16, _flags: u32, _sig: *mut u8, _len: *mut u32) -> i32 { 0 }
+pub extern "win64" fn crypt_get_prov_param(
+    _prov: usize,
+    _param: u32,
+    _data: *mut u8,
+    _len: *mut u32,
+    _flags: u32,
+) -> i32 {
+    0
+}
+pub extern "win64" fn crypt_get_user_key(_prov: usize, _spec: u32, _key: *mut usize) -> i32 {
+    0
+}
+pub extern "win64" fn crypt_release_context(_prov: usize, _flags: u32) -> i32 {
+    1
+}
+pub extern "win64" fn crypt_set_hash_param(
+    _hash: usize,
+    _param: u32,
+    _data: *const u8,
+    _flags: u32,
+) -> i32 {
+    1
+}
+pub extern "win64" fn crypt_sign_hash_w(
+    _hash: usize,
+    _spec: u32,
+    _desc: *const u16,
+    _flags: u32,
+    _sig: *mut u8,
+    _len: *mut u32,
+) -> i32 {
+    0
+}
 
 /// `BOOL AdjustTokenPrivileges(...)`
-pub extern "win64" fn adjust_token_privileges(_tok: usize, _disable: i32, _new: *const u8, _len: u32, _prev: *mut u8, _ret: *mut u32) -> i32 { 1 }
+pub extern "win64" fn adjust_token_privileges(
+    _tok: usize,
+    _disable: i32,
+    _new: *const u8,
+    _len: u32,
+    _prev: *mut u8,
+    _ret: *mut u32,
+) -> i32 {
+    1
+}
 
 /// `BOOL LookupPrivilegeValueA(...)`
-pub extern "win64" fn lookup_privilege_value_a(_sys: *const i8, _name: *const i8, _luid: *mut u64) -> i32 { 1 }
+pub extern "win64" fn lookup_privilege_value_a(
+    _sys: *const i8,
+    _name: *const i8,
+    _luid: *mut u64,
+) -> i32 {
+    1
+}
 
 /// Generic stub for not-yet-implemented C/C++ library imports.
 /// Returns 0 (S_OK / NULL / 0). On x64 the caller's extra arguments are
@@ -494,20 +799,32 @@ pub extern "win64" fn get_user_default_locale_name(buf: *mut u16, size: i32) -> 
     let s = "en-US\0";
     let w: Vec<u16> = s.encode_utf16().collect();
     if !buf.is_null() && size >= w.len() as i32 {
-        unsafe { for (i, c) in w.iter().enumerate() { *buf.add(i) = *c; } }
+        unsafe {
+            for (i, c) in w.iter().enumerate() {
+                *buf.add(i) = *c;
+            }
+        }
     }
     w.len() as i32
 }
 
 /// `HRESULT DwmSetWindowAttribute(HWND, DWORD, LPCVOID, DWORD)`
 /// provenance: reimplemented — evidence: dwmapi.dll export.
-pub extern "win64" fn dwm_set_window_attribute(_h: *mut std::ffi::c_void, _attr: u32, _pv: *const u8, _cb: u32) -> i32 {
+pub extern "win64" fn dwm_set_window_attribute(
+    _h: *mut std::ffi::c_void,
+    _attr: u32,
+    _pv: *const u8,
+    _cb: u32,
+) -> i32 {
     0 // S_OK
 }
 
 /// `BOOL WTSRegisterSessionNotification(HWND, DWORD)`
 /// provenance: reimplemented — evidence: WTSAPI32.dll export.
-pub extern "win64" fn wts_register_session_notification(_h: *mut std::ffi::c_void, _flags: u32) -> i32 {
+pub extern "win64" fn wts_register_session_notification(
+    _h: *mut std::ffi::c_void,
+    _flags: u32,
+) -> i32 {
     1
 }
 
@@ -519,81 +836,157 @@ pub extern "win64" fn wts_un_register_session_notification(_h: *mut std::ffi::c_
 
 /// `BOOL SystemParametersInfoW(UINT, UINT, PVOID, UINT)`
 /// provenance: reimplemented — evidence: USER32.dll / api-ms-win-ntuser-sysparams export.
-pub extern "win64" fn system_parameters_info_w(_ui_action: u32, _ui_param: u32, _pv_param: *mut u8, _f_win_ini: u32) -> i32 {
+pub extern "win64" fn system_parameters_info_w(
+    _ui_action: u32,
+    _ui_param: u32,
+    _pv_param: *mut u8,
+    _f_win_ini: u32,
+) -> i32 {
     1
 }
 
 /// `BOOL PtInRect(const RECT*, POINT)` — returns 0 (false).
-pub extern "win64" fn pt_in_rect(_r: *const i32, _x: i32, _y: i32) -> i32 { 0 }
+pub extern "win64" fn pt_in_rect(_r: *const i32, _x: i32, _y: i32) -> i32 {
+    0
+}
 
 /// `BOOL IntersectRect(LPRECT, const RECT*, const RECT*)` — returns 0.
-pub extern "win64" fn intersect_rect(_d: *mut i32, _s1: *const i32, _s2: *const i32) -> i32 { 0 }
+pub extern "win64" fn intersect_rect(_d: *mut i32, _s1: *const i32, _s2: *const i32) -> i32 {
+    0
+}
 
 /// `int MessageBoxW(...)` — returns IDOK (1).
-pub extern "win64" fn message_box_w(_h: *mut std::ffi::c_void, _t: *const u16, _c: *const u16, _t2: u32) -> i32 { 1 }
+pub extern "win64" fn message_box_w(
+    _h: *mut std::ffi::c_void,
+    _t: *const u16,
+    _c: *const u16,
+    _t2: u32,
+) -> i32 {
+    1
+}
 
 /// `int MessageBoxA(...)` — returns IDOK (1).
-pub extern "win64" fn message_box_a(_h: *mut std::ffi::c_void, _t: *const i8, _c: *const i8, _t2: u32) -> i32 { 1 }
+pub extern "win64" fn message_box_a(
+    _h: *mut std::ffi::c_void,
+    _t: *const i8,
+    _c: *const i8,
+    _t2: u32,
+) -> i32 {
+    1
+}
 
 /// `BOOL CloseClipboard()` — returns TRUE.
-pub extern "win64" fn close_clipboard() -> i32 { 1 }
+pub extern "win64" fn close_clipboard() -> i32 {
+    1
+}
 
 /// `BOOL EmptyClipboard()` — returns TRUE.
-pub extern "win64" fn empty_clipboard() -> i32 { 1 }
+pub extern "win64" fn empty_clipboard() -> i32 {
+    1
+}
 
 /// `BOOL OpenClipboard(HWND)` — returns TRUE.
-pub extern "win64" fn open_clipboard(_h: *mut std::ffi::c_void) -> i32 { 1 }
+pub extern "win64" fn open_clipboard(_h: *mut std::ffi::c_void) -> i32 {
+    1
+}
 
 /// `HANDLE GetClipboardData(UINT)` — returns null.
-pub extern "win64" fn get_clipboard_data(_f: u32) -> *mut std::ffi::c_void { std::ptr::null_mut() }
+pub extern "win64" fn get_clipboard_data(_f: u32) -> *mut std::ffi::c_void {
+    std::ptr::null_mut()
+}
 
 /// `HANDLE SetClipboardData(UINT, HANDLE)` — returns null.
-pub extern "win64" fn set_clipboard_data(_f: u32, _h: *mut std::ffi::c_void) -> *mut std::ffi::c_void { std::ptr::null_mut() }
+pub extern "win64" fn set_clipboard_data(
+    _f: u32,
+    _h: *mut std::ffi::c_void,
+) -> *mut std::ffi::c_void {
+    std::ptr::null_mut()
+}
 
 /// `BOOL IsClipboardFormatAvailable(UINT)` — returns FALSE.
-pub extern "win64" fn is_clipboard_format_available(_f: u32) -> i32 { 0 }
+pub extern "win64" fn is_clipboard_format_available(_f: u32) -> i32 {
+    0
+}
 
 /// `BOOL ClipCursor(const RECT*)` — returns TRUE.
-pub extern "win64" fn clip_cursor(_r: *const i32) -> i32 { 1 }
+pub extern "win64" fn clip_cursor(_r: *const i32) -> i32 {
+    1
+}
 
 /// `BOOL ScreenToClient(HWND, LPPOINT)` — returns TRUE.
-pub extern "win64" fn screen_to_client(_h: *mut std::ffi::c_void, _pt: *mut i32) -> i32 { 1 }
+pub extern "win64" fn screen_to_client(_h: *mut std::ffi::c_void, _pt: *mut i32) -> i32 {
+    1
+}
 
 /// `UINT GetPointerType(UINT32)` — returns 0 (not pointer).
-pub extern "win64" fn get_pointer_type(_id: u32) -> u32 { 0 }
+pub extern "win64" fn get_pointer_type(_id: u32) -> u32 {
+    0
+}
 
 /// `BOOL RegisterRawInputDevices(...)` — returns TRUE.
-pub extern "win64" fn register_raw_input_devices(_d: *const u8, _n: u32, _s: u32) -> i32 { 1 }
+pub extern "win64" fn register_raw_input_devices(_d: *const u8, _n: u32, _s: u32) -> i32 {
+    1
+}
 
 /// `UINT GetRawInputData(...)` — returns 0.
-pub extern "win64" fn get_raw_input_data(_h: *mut std::ffi::c_void, _c: u32, _b: *mut u8, _s: *mut u32, _hs: u32) -> u32 { 0 }
+pub extern "win64" fn get_raw_input_data(
+    _h: *mut std::ffi::c_void,
+    _c: u32,
+    _b: *mut u8,
+    _s: *mut u32,
+    _hs: u32,
+) -> u32 {
+    0
+}
 
 /// `LPARAM GetMessageExtraInfo()` — returns 0.
-pub extern "win64" fn get_message_extra_info() -> isize { 0 }
+pub extern "win64" fn get_message_extra_info() -> isize {
+    0
+}
 
 /// `BOOL TrackMouseEvent(TRACKMOUSEEVENT*)` — returns TRUE.
-pub extern "win64" fn track_mouse_event(_t: *mut u8) -> i32 { 1 }
+pub extern "win64" fn track_mouse_event(_t: *mut u8) -> i32 {
+    1
+}
 
 /// `BOOL SetCapture(HWND)` — returns handle.
-pub extern "win64" fn set_capture(h: *mut std::ffi::c_void) -> *mut std::ffi::c_void { h }
+pub extern "win64" fn set_capture(h: *mut std::ffi::c_void) -> *mut std::ffi::c_void {
+    h
+}
 
 /// `HWND ReleaseCapture()` — returns null.
-pub extern "win64" fn release_capture() -> *mut std::ffi::c_void { std::ptr::null_mut() }
+pub extern "win64" fn release_capture() -> *mut std::ffi::c_void {
+    std::ptr::null_mut()
+}
 
 /// `UINT GetDpiForWindow(HWND)` — returns 96.
-pub extern "win64" fn get_dpi_for_window(_h: *mut std::ffi::c_void) -> u32 { 96 }
+pub extern "win64" fn get_dpi_for_window(_h: *mut std::ffi::c_void) -> u32 {
+    96
+}
 
 /// `BOOL PeekMessageW(...)` — returns FALSE (no message).
-pub extern "win64" fn peek_message_w(_m: *mut u8, _h: *mut std::ffi::c_void, _f: u32, _t: u32, _r: u32) -> i32 { 0 }
+pub extern "win64" fn peek_message_w(
+    _m: *mut u8,
+    _h: *mut std::ffi::c_void,
+    _f: u32,
+    _t: u32,
+    _r: u32,
+) -> i32 {
+    0
+}
 
 /// `BOOL TranslateMessage(const MSG*)` — returns FALSE.
-pub extern "win64" fn translate_message(_m: *const u8) -> i32 { 0 }
+pub extern "win64" fn translate_message(_m: *const u8) -> i32 {
+    0
+}
 
 /// `void PostQuitMessage(int)` — no-op.
 pub extern "win64" fn post_quit_message(_c: i32) {}
 
 /// `LRESULT DispatchMessageW(const MSG*)` — returns 0.
-pub extern "win64" fn dispatch_message_w(_m: *const u8) -> isize { 0 }
+pub extern "win64" fn dispatch_message_w(_m: *const u8) -> isize {
+    0
+}
 
 pub extern "win64" fn create_window_ex_w(
     _dw_ex_style: u32,
@@ -658,14 +1051,14 @@ pub extern "win64" fn get_monitor_info_w(_h_monitor: *mut std::ffi::c_void, lpmi
 /// provenance: reimplemented — evidence: USER32.dll / api-ms-win-ntuser-sysparams export.
 pub extern "win64" fn get_system_metrics(n_index: i32) -> i32 {
     match n_index {
-        0 => 1920,  // SM_CXSCREEN
-        1 => 1080,  // SM_CYSCREEN
-        16 => 1,    // SM_MOUSEPRESENT
-        17 => 3,    // SM_DEBUG
-        43 => 1,    // SM_SWAPBUTTON
-        70 => 1,    // SM_REMOTESESSION (pretend local)
-        71 => 0,    // SM_SHUTTINGDOWN
-        8193 => 1,  // SM_DIGITIZER (touch)
+        0 => 1920, // SM_CXSCREEN
+        1 => 1080, // SM_CYSCREEN
+        16 => 1,   // SM_MOUSEPRESENT
+        17 => 3,   // SM_DEBUG
+        43 => 1,   // SM_SWAPBUTTON
+        70 => 1,   // SM_REMOTESESSION (pretend local)
+        71 => 0,   // SM_SHUTTINGDOWN
+        8193 => 1, // SM_DIGITIZER (touch)
         _ => 0,
     }
 }
@@ -1047,7 +1440,9 @@ pub extern "win64" fn global_memory_status_ex(lp_buffer: *mut u8) -> i32 {
     if let Ok(contents) = std::fs::read_to_string("/proc/meminfo") {
         for line in contents.lines() {
             let parts: Vec<&str> = line.split_whitespace().collect();
-            if parts.len() < 2 { continue; }
+            if parts.len() < 2 {
+                continue;
+            }
             let kb: u64 = parts[1].parse().unwrap_or(0) * 1024;
             match parts[0] {
                 "MemTotal:" => total_phys = kb,
@@ -1104,13 +1499,12 @@ pub extern "win64" fn try_submit_threadpool_callback(
 }
 
 /// `LONG GetCurrentPackageFamilyName(UINT32*, PWSTR)`
-pub extern "win64" fn get_current_package_family_name(
-    length: *mut u32,
-    name: *mut u16,
-) -> i32 {
+pub extern "win64" fn get_current_package_family_name(length: *mut u32, name: *mut u16) -> i32 {
     const APPMODEL_ERROR_NO_PACKAGE: i32 = 15700;
     if !length.is_null() {
-        unsafe { *length = 0; }
+        unsafe {
+            *length = 0;
+        }
     }
     let _ = name;
     APPMODEL_ERROR_NO_PACKAGE

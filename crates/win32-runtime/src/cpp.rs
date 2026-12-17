@@ -709,7 +709,10 @@ mod tests {
         assert_eq!(
             strxfrm(
                 destination.as_mut_ptr().cast(),
-                destination.as_mut_ptr().wrapping_add(destination.len()).cast(),
+                destination
+                    .as_mut_ptr()
+                    .wrapping_add(destination.len())
+                    .cast(),
                 source.as_ptr().cast(),
                 source.as_ptr().wrapping_add(source.len()).cast(),
                 &collate,

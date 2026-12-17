@@ -39,11 +39,11 @@ pub mod crt_threads;
 pub mod crt_time;
 pub mod crt_utility;
 pub mod env;
-pub mod format;
-pub mod gdkruntime;
 pub mod errors;
 pub mod exception;
 pub mod fibers;
+pub mod format;
+pub mod gdkruntime;
 pub mod heap;
 pub mod library;
 pub mod memory;
@@ -61,13 +61,13 @@ pub mod tls;
 pub mod unwind;
 pub mod vcruntime;
 pub mod win32_console;
+pub mod win32_file;
 pub mod win32_memory;
 pub mod win32_process;
-pub mod winrt;
-pub mod win32_file;
 pub mod win32_registry;
 pub mod win32_time;
 pub mod winappruntime;
+pub mod winrt;
 pub mod winsock;
 pub mod x64_eh;
 
@@ -2659,7 +2659,9 @@ mod tests {
             .resolve("KERNEL32.dll", "GetCurrentThreadId")
             .is_some());
         assert!(imports.resolve("d3d11.dll", "GetCurrentThreadId").is_none());
-        assert!(imports.resolve("KERNEL32.dll", "DefinitelyNotARealImport").is_none());
+        assert!(imports
+            .resolve("KERNEL32.dll", "DefinitelyNotARealImport")
+            .is_none());
         for symbol in [
             "__stdio_common_vfprintf",
             "__stdio_common_vfprintf_s",

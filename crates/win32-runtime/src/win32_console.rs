@@ -69,8 +69,13 @@ pub extern "win64" fn set_console_mode(_handle: usize, mode: u16) -> i32 {
 
 /// `BOOL ReadConsole(HANDLE hConsoleInput, LPVOID lpBuffer, DWORD nNumberOfCharsToRead,
 ///   LPDWORD lpNumberOfCharsRead, const LPVOID lpReserved)`
-pub extern "win64" fn read_console(_handle: usize, buffer: *mut u16, n_number: u32,
-    lp_number_read: *mut u32, _reserved: *const u8) -> i32 {
+pub extern "win64" fn read_console(
+    _handle: usize,
+    buffer: *mut u16,
+    n_number: u32,
+    lp_number_read: *mut u32,
+    _reserved: *const u8,
+) -> i32 {
     if buffer.is_null() || lp_number_read.is_null() {
         return 0;
     }
@@ -92,8 +97,13 @@ pub extern "win64" fn read_console(_handle: usize, buffer: *mut u16, n_number: u
 
 /// `BOOL WriteConsole(HANDLE hConsoleOutput, const LPVOID lpBuffer, DWORD nNumberOfCharsToWrite,
 ///   LPDWORD lpNumberOfCharsWritten, const LPVOID lpReserved)`
-pub extern "win64" fn write_console(_handle: usize, buffer: *const u16, n_number: u32,
-    lp_number_written: *mut u32, _reserved: *const u8) -> i32 {
+pub extern "win64" fn write_console(
+    _handle: usize,
+    buffer: *const u16,
+    n_number: u32,
+    lp_number_written: *mut u32,
+    _reserved: *const u8,
+) -> i32 {
     if buffer.is_null() || lp_number_written.is_null() {
         return 0;
     }
@@ -107,8 +117,11 @@ pub extern "win64" fn write_console(_handle: usize, buffer: *const u16, n_number
 /// `BOOL ReadConsoleW(...)` — wide alias of `read_console`.
 /// provenance: reimplemented — evidence: api-ms-win-core-console-l1-1-0 export.
 pub extern "win64" fn read_console_w(
-    handle: usize, buffer: *mut u16, n_number: u32,
-    lp_number_read: *mut u32, reserved: *const u8,
+    handle: usize,
+    buffer: *mut u16,
+    n_number: u32,
+    lp_number_read: *mut u32,
+    reserved: *const u8,
 ) -> i32 {
     read_console(handle, buffer, n_number, lp_number_read, reserved)
 }
@@ -116,15 +129,24 @@ pub extern "win64" fn read_console_w(
 /// `BOOL ReadConsoleA(...)` — ANSI console read (delegates to wide, no conversion).
 /// provenance: reimplemented — evidence: api-ms-win-core-console-l1-1-0 export.
 pub extern "win64" fn read_console_a(
-    handle: usize, buffer: *mut i8, n_number: u32,
-    lp_number_read: *mut u32, reserved: *const u8,
+    handle: usize,
+    buffer: *mut i8,
+    n_number: u32,
+    lp_number_read: *mut u32,
+    reserved: *const u8,
 ) -> i32 {
     if buffer.is_null() || lp_number_read.is_null() {
         return 0;
     }
     // Convert wide read into ANSI by truncating each u16 to i8.
     let mut wide = vec![0u16; n_number as usize];
-    let r = read_console(handle, wide.as_mut_ptr(), n_number, lp_number_read, reserved);
+    let r = read_console(
+        handle,
+        wide.as_mut_ptr(),
+        n_number,
+        lp_number_read,
+        reserved,
+    );
     let n = unsafe { *lp_number_read } as usize;
     unsafe {
         for i in 0..n {
@@ -137,8 +159,11 @@ pub extern "win64" fn read_console_a(
 /// `BOOL WriteConsoleA(...)` — ANSI console write.
 /// provenance: reimplemented — evidence: api-ms-win-core-console-l1-1-0 export.
 pub extern "win64" fn write_console_a(
-    handle: usize, buffer: *const i8, n_number: u32,
-    lp_number_written: *mut u32, reserved: *const u8,
+    handle: usize,
+    buffer: *const i8,
+    n_number: u32,
+    lp_number_written: *mut u32,
+    reserved: *const u8,
 ) -> i32 {
     if buffer.is_null() || lp_number_written.is_null() {
         return 0;
@@ -155,7 +180,9 @@ pub extern "win64" fn write_console_a(
 /// `BOOL GetConsoleScreenBufferInfo(HANDLE, PCONSOLE_SCREEN_BUFFER_INFO)`
 /// provenance: reimplemented — evidence: api-ms-win-core-console-l2-1-0 export.
 pub extern "win64" fn get_console_screen_buffer_info(_handle: usize, info: *mut u8) -> i32 {
-    if info.is_null() { return 0; }
+    if info.is_null() {
+        return 0;
+    }
     // Fill with zeros (80x25 default).
     unsafe {
         // CONSOLE_SCREEN_BUFFER_INFO is 22 bytes; zero it.

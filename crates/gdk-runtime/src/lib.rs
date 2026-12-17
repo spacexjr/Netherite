@@ -675,23 +675,21 @@ static XUSER_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new
 static HIDDEN_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 
 fn xuser_instance_ptr() -> *mut c_void {
-    *XUSER_INSTANCE_PTR
-        .get_or_init(|| {
-            let b = Box::new(XUserInstance {
-                vtable: xuser_vtable_ptr(),
-            });
-            Box::leak(b) as *mut XUserInstance as *mut c_void as usize
-        }) as *mut c_void
+    *XUSER_INSTANCE_PTR.get_or_init(|| {
+        let b = Box::new(XUserInstance {
+            vtable: xuser_vtable_ptr(),
+        });
+        Box::leak(b) as *mut XUserInstance as *mut c_void as usize
+    }) as *mut c_void
 }
 
 fn hidden_instance_ptr() -> *mut c_void {
-    *HIDDEN_INSTANCE_PTR
-        .get_or_init(|| {
-            let b = Box::new(HiddenInstance {
-                vtable: hidden_vtable_ptr(),
-            });
-            Box::leak(b) as *mut HiddenInstance as *mut c_void as usize
-        }) as *mut c_void
+    *HIDDEN_INSTANCE_PTR.get_or_init(|| {
+        let b = Box::new(HiddenInstance {
+            vtable: hidden_vtable_ptr(),
+        });
+        Box::leak(b) as *mut HiddenInstance as *mut c_void as usize
+    }) as *mut c_void
 }
 
 const IMPLEMENTED_VTABLES: &[(Guid, *const c_void)] = &[];
@@ -1133,7 +1131,13 @@ mod tests {
     #[test]
     fn xuser_iid_returns_instance() {
         let mut out: *mut c_void = std::ptr::null_mut();
-        let hr = unsafe { QueryApiImpl(&IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0, &IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0, &mut out) };
+        let hr = unsafe {
+            QueryApiImpl(
+                &IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0,
+                &IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0,
+                &mut out,
+            )
+        };
         assert_eq!(hr, S_OK);
         assert!(!out.is_null());
         // ABI: returned pointer is an interface instance whose first field
@@ -1146,7 +1150,13 @@ mod tests {
     #[test]
     fn hidden_iid_returns_instance() {
         let mut out: *mut c_void = std::ptr::null_mut();
-        let hr = unsafe { QueryApiImpl(&IID_CEF4FAC0_7676_4A94_A119_4C43F9EB5B74, &IID_CEF4FAC0_7676_4A94_A119_4C43F9EB5B74, &mut out) };
+        let hr = unsafe {
+            QueryApiImpl(
+                &IID_CEF4FAC0_7676_4A94_A119_4C43F9EB5B74,
+                &IID_CEF4FAC0_7676_4A94_A119_4C43F9EB5B74,
+                &mut out,
+            )
+        };
         assert_eq!(hr, S_OK);
         assert!(!out.is_null());
         let first = unsafe { *(out as *const *const c_void) };

@@ -133,7 +133,11 @@ pub extern "win64" fn virtual_alloc(address: usize, size: usize, kind: u32, prot
         if region_size(address).is_some() {
             // SAFETY: the range is ours and page-aligned.
             let result = unsafe {
-                mprotect(address as *mut std::ffi::c_void, aligned, to_protection(protect))
+                mprotect(
+                    address as *mut std::ffi::c_void,
+                    aligned,
+                    to_protection(protect),
+                )
             };
             return if result == 0 { address } else { 0 };
         }
@@ -184,9 +188,9 @@ pub extern "win64" fn virtual_free(address: usize, size: usize, kind: u32) -> i3
             return 0;
         }
         // SAFETY: the range belongs to a region we mapped.
-        return i32::from(unsafe {
-            mprotect(address as *mut std::ffi::c_void, length, PROT_NONE)
-        } == 0);
+        return i32::from(
+            unsafe { mprotect(address as *mut std::ffi::c_void, length, PROT_NONE) } == 0,
+        );
     }
     0
 }
@@ -208,7 +212,11 @@ pub extern "win64" fn virtual_protect(
     let length = align_up(size, page_size());
     // SAFETY: the caller owns the range; `mprotect` validates it otherwise.
     i32::from(unsafe {
-        mprotect(address as *mut std::ffi::c_void, length, to_protection(new_protect)) == 0
+        mprotect(
+            address as *mut std::ffi::c_void,
+            length,
+            to_protection(new_protect),
+        ) == 0
     })
 }
 
@@ -422,7 +430,11 @@ mod tests {
         let mut old = 0u32;
         assert_eq!(virtual_protect(base, size, PAGE_READONLY, &mut old), 1);
         let mut info = MemoryBasicInformation::default();
-        let written = virtual_query(base, &mut info, std::mem::size_of::<MemoryBasicInformation>());
+        let written = virtual_query(
+            base,
+            &mut info,
+            std::mem::size_of::<MemoryBasicInformation>(),
+        );
         assert_eq!(written, std::mem::size_of::<MemoryBasicInformation>());
         assert_eq!(info.region_size, size);
         assert_eq!(virtual_free(base, 0, MEM_RELEASE), 1);

@@ -259,7 +259,12 @@ pub extern "win64" fn get_file_attributes_ex_w(
         FILE_ATTRIBUTE_NORMAL
     };
     let size = m.len();
-    let ft = (m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos() as u64).unwrap_or(0));
+    let ft = (m
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0));
     // Convert Unix nanos to Windows FILETIME (100ns since 1601). Approximate.
     let filetime = ft / 100 + 116444736000000000u64;
     unsafe {
@@ -472,19 +477,42 @@ pub extern "win64" fn write_file(
 
 /// `HANDLE CreateFileA(...)` — returns INVALID_HANDLE_VALUE (-1).
 /// provenance: reimplemented — evidence: KERNEL32 / api-ms-win-core-file export.
-pub extern "win64" fn create_file_a(_name: *const i8, _access: u32, _share: u32, _sa: *mut u8, _creation: u32, _flags: u32, _template: usize) -> usize {
+pub extern "win64" fn create_file_a(
+    _name: *const i8,
+    _access: u32,
+    _share: u32,
+    _sa: *mut u8,
+    _creation: u32,
+    _flags: u32,
+    _template: usize,
+) -> usize {
     usize::MAX // INVALID_HANDLE_VALUE
 }
 
 /// `HANDLE CreateFileW(...)` — returns INVALID_HANDLE_VALUE (-1).
 /// provenance: reimplemented — evidence: KERNEL32 / api-ms-win-core-file export.
-pub extern "win64" fn create_file_w(_name: *const u16, _access: u32, _share: u32, _sa: *mut u8, _creation: u32, _flags: u32, _template: usize) -> usize {
+pub extern "win64" fn create_file_w(
+    _name: *const u16,
+    _access: u32,
+    _share: u32,
+    _sa: *mut u8,
+    _creation: u32,
+    _flags: u32,
+    _template: usize,
+) -> usize {
     usize::MAX
 }
 
 /// `HANDLE FindFirstFileExW(...)` — returns INVALID_HANDLE_VALUE.
 /// provenance: reimplemented — evidence: KERNEL32 / api-ms-win-core-file export.
-pub extern "win64" fn find_first_file_ex_w(_name: *const u16, _info: i32, _data: *mut u8, _search: i32, _filter: *mut u8, _flags: u32) -> usize {
+pub extern "win64" fn find_first_file_ex_w(
+    _name: *const u16,
+    _info: i32,
+    _data: *mut u8,
+    _search: i32,
+    _filter: *mut u8,
+    _flags: u32,
+) -> usize {
     usize::MAX
 }
 
@@ -502,24 +530,43 @@ pub extern "win64" fn get_file_type(_h: usize) -> u32 {
 
 /// `DWORD GetFullPathNameW(...)`
 /// provenance: reimplemented — evidence: KERNEL32 / api-ms-win-core-file export.
-pub extern "win64" fn get_full_path_name_w(_path: *const u16, buf_len: u32, buf: *mut u16, _file_part: *mut *mut u16) -> u32 {
+pub extern "win64" fn get_full_path_name_w(
+    _path: *const u16,
+    buf_len: u32,
+    buf: *mut u16,
+    _file_part: *mut *mut u16,
+) -> u32 {
     if !buf.is_null() && buf_len > 0 {
-        unsafe { *buf = 0; }
+        unsafe {
+            *buf = 0;
+        }
     }
     1
 }
 
 /// `BOOL SetFileInformationByHandle(HANDLE, FILE_INFO_BY_HANDLE_CLASS, LPVOID, DWORD)`
 /// provenance: reimplemented — evidence: KERNEL32 / api-ms-win-core-file export.
-pub extern "win64" fn set_file_information_by_handle(_h: usize, _cls: i32, _info: *mut u8, _size: u32) -> i32 {
+pub extern "win64" fn set_file_information_by_handle(
+    _h: usize,
+    _cls: i32,
+    _info: *mut u8,
+    _size: u32,
+) -> i32 {
     1
 }
 
 /// `BOOL SetFilePointerEx(HANDLE, LARGE_INTEGER, PLARGE_INTEGER, DWORD)`
 /// provenance: reimplemented — evidence: KERNEL32 / api-ms-win-core-file export.
-pub extern "win64" fn set_file_pointer_ex(_h: usize, _dist: i64, new_ptr: *mut i64, _method: u32) -> i32 {
+pub extern "win64" fn set_file_pointer_ex(
+    _h: usize,
+    _dist: i64,
+    new_ptr: *mut i64,
+    _method: u32,
+) -> i32 {
     if !new_ptr.is_null() {
-        unsafe { *new_ptr = 0; }
+        unsafe {
+            *new_ptr = 0;
+        }
     }
     1
 }
@@ -531,7 +578,9 @@ pub extern "win64" fn get_temp_path_w(buf_len: u32, buf: *mut u16) -> u32 {
     let w: Vec<u16> = s.encode_utf16().collect();
     if !buf.is_null() && buf_len >= w.len() as u32 {
         unsafe {
-            for (i, c) in w.iter().enumerate() { *buf.add(i) = *c; }
+            for (i, c) in w.iter().enumerate() {
+                *buf.add(i) = *c;
+            }
         }
     }
     6
@@ -543,7 +592,9 @@ pub extern "win64" fn get_temp_path_a(buf_len: u32, buf: *mut i8) -> u32 {
     let s = "/tmp/\0";
     if !buf.is_null() && buf_len >= s.len() as u32 {
         unsafe {
-            for (i, c) in s.bytes().enumerate() { *buf.add(i) = c as i8; }
+            for (i, c) in s.bytes().enumerate() {
+                *buf.add(i) = c as i8;
+            }
         }
     }
     6
@@ -551,7 +602,12 @@ pub extern "win64" fn get_temp_path_a(buf_len: u32, buf: *mut i8) -> u32 {
 
 /// `BOOL GetFileInformationByHandleEx(HANDLE, FILE_INFO_BY_HANDLE_CLASS, LPVOID, DWORD)`
 /// provenance: reimplemented — evidence: KERNEL32 / api-ms-win-core-file export.
-pub extern "win64" fn get_file_information_by_handle_ex(_h: usize, _cls: i32, _info: *mut u8, _size: u32) -> i32 {
+pub extern "win64" fn get_file_information_by_handle_ex(
+    _h: usize,
+    _cls: i32,
+    _info: *mut u8,
+    _size: u32,
+) -> i32 {
     1
 }
 
@@ -563,20 +619,44 @@ pub extern "win64" fn move_file_ex_w(_existing: *const u16, _new: *const u16, _f
 
 /// `BOOL DeviceIoControl(HANDLE, DWORD, LPVOID, DWORD, LPVOID, DWORD, LPDWORD, LPOVERLAPPED)`
 /// provenance: reimplemented — evidence: KERNEL32 / api-ms-win-core-io export.
-pub extern "win64" fn device_io_control(_h: usize, _code: u32, _in: *mut u8, _in_size: u32, _out: *mut u8, _out_size: u32, _returned: *mut u32, _ovl: *mut u8) -> i32 {
+pub extern "win64" fn device_io_control(
+    _h: usize,
+    _code: u32,
+    _in: *mut u8,
+    _in_size: u32,
+    _out: *mut u8,
+    _out_size: u32,
+    _returned: *mut u32,
+    _ovl: *mut u8,
+) -> i32 {
     1
 }
 
 /// `HANDLE CreateFileMappingA(...)`
 /// provenance: reimplemented — evidence: KERNEL32 / api-ms-win-core-kernel32-legacy export.
-pub extern "win64" fn create_file_mapping_a(_name: *const i8, _sa: *mut u8, _prot: u32, _max_high: u32, _max_low: u32, _name2: *const i8) -> usize {
+pub extern "win64" fn create_file_mapping_a(
+    _name: *const i8,
+    _sa: *mut u8,
+    _prot: u32,
+    _max_high: u32,
+    _max_low: u32,
+    _name2: *const i8,
+) -> usize {
     0x1000usize
 }
 
 /// `LPVOID MapViewOfFile(HANDLE, DWORD, DWORD, DWORD, SIZE_T)`
 /// provenance: reimplemented — evidence: KERNEL32 / api-ms-win-core-memory export.
-pub extern "win64" fn map_view_of_file(_h: usize, _access: u32, _off_high: u32, _off_low: u32, size: usize) -> *mut u8 {
-    if size == 0 { return std::ptr::null_mut(); }
+pub extern "win64" fn map_view_of_file(
+    _h: usize,
+    _access: u32,
+    _off_high: u32,
+    _off_low: u32,
+    size: usize,
+) -> *mut u8 {
+    if size == 0 {
+        return std::ptr::null_mut();
+    }
     let layout = std::alloc::Layout::from_size_align(size, 8).unwrap();
     let p = unsafe { std::alloc::alloc(layout) };
     p
@@ -589,8 +669,14 @@ mod tests {
     #[test]
     fn file_stub_basic() {
         // All create/delete/find functions return success/stub values.
-        assert_eq!(create_directory_w(std::ptr::null(), std::ptr::null_mut()), 0);
-        assert_eq!(create_directory_a(std::ptr::null(), std::ptr::null_mut()), 0);
+        assert_eq!(
+            create_directory_w(std::ptr::null(), std::ptr::null_mut()),
+            0
+        );
+        assert_eq!(
+            create_directory_a(std::ptr::null(), std::ptr::null_mut()),
+            0
+        );
         assert_eq!(delete_file_w(std::ptr::null()), 0);
         assert_eq!(delete_file_a(std::ptr::null()), 0);
         assert_eq!(find_close(0), 1);
@@ -598,13 +684,45 @@ mod tests {
         assert_eq!(find_first_file_w(std::ptr::null(), &mut data), 0);
         assert_eq!(find_next_file(1, &mut data), 0);
         assert_eq!(get_file_attributes_w(std::ptr::null()), -1);
-        assert_eq!(get_file_attributes_ex_w(std::ptr::null(), 0, std::ptr::null_mut()), 0);
-        assert_eq!(get_disk_free_space_ex_w(std::ptr::null(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()), 0);
+        assert_eq!(
+            get_file_attributes_ex_w(std::ptr::null(), 0, std::ptr::null_mut()),
+            0
+        );
+        assert_eq!(
+            get_disk_free_space_ex_w(
+                std::ptr::null(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut()
+            ),
+            0
+        );
         assert_eq!(get_file_information_by_handle(0, std::ptr::null_mut()), 0);
         assert_eq!(get_file_size_ex(0, std::ptr::null_mut()), 0);
-        assert_eq!(read_file(0, std::ptr::null_mut(), 0, std::ptr::null_mut(), std::ptr::null_mut()), 0);
+        assert_eq!(
+            read_file(
+                0,
+                std::ptr::null_mut(),
+                0,
+                std::ptr::null_mut(),
+                std::ptr::null_mut()
+            ),
+            0
+        );
         assert_eq!(set_file_attributes_w(std::ptr::null(), 0), 0);
-        assert_eq!(set_file_time(0, std::ptr::null(), std::ptr::null(), std::ptr::null()), 0);
-        assert_eq!(write_file(0, std::ptr::null(), 0, std::ptr::null_mut(), std::ptr::null_mut()), 0);
+        assert_eq!(
+            set_file_time(0, std::ptr::null(), std::ptr::null(), std::ptr::null()),
+            0
+        );
+        assert_eq!(
+            write_file(
+                0,
+                std::ptr::null(),
+                0,
+                std::ptr::null_mut(),
+                std::ptr::null_mut()
+            ),
+            0
+        );
     }
 }
