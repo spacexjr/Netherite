@@ -200,11 +200,11 @@ unsafe extern "win64" fn slot_0x18(_this: *mut c_void, _a: *mut c_void, _b: *mut
     eprintln!("[netherite] GDK XUser vtable 0x18 called — not implemented");
     E_NOTIMPL
 }
-unsafe extern "win64" fn slot_0x28(_this: *mut c_void, _a: *mut c_void, _b: *mut c_void) -> i32 {
+unsafe extern "win64" fn slot_0x28(_this: *mut c_void, _a: *mut c_void) -> i32 {
     eprintln!("[netherite] GDK XUser vtable 0x28 called — not implemented");
     E_NOTIMPL
 }
-unsafe extern "win64" fn slot_0x48(_this: *mut c_void, _a: *mut c_void, _b: *mut c_void) -> i32 {
+unsafe extern "win64" fn slot_0x48(_this: *mut c_void, _a: *mut c_void) -> i32 {
     eprintln!("[netherite] GDK XUser vtable 0x48 called — not implemented");
     E_NOTIMPL
 }
@@ -212,25 +212,24 @@ unsafe extern "win64" fn slot_0x58(_this: *mut c_void, _a: *mut c_void, _b: *mut
     eprintln!("[netherite] GDK XUser vtable 0x58 called — not implemented");
     E_NOTIMPL
 }
-unsafe extern "win64" fn slot_0x60(_this: *mut c_void, _a: *mut c_void, _b: *mut c_void) -> i32 {
+unsafe extern "win64" fn slot_0x60(_this: *mut c_void, _a: *mut c_void) -> i32 {
     eprintln!("[netherite] GDK XUser vtable 0x60 called — not implemented");
     E_NOTIMPL
 }
-unsafe extern "win64" fn slot_0x68(_this: *mut c_void, _a: *mut c_void, _b: *mut c_void) -> i32 {
+unsafe extern "win64" fn slot_0x68(_this: *mut c_void, _a: *mut c_void) -> i32 {
     eprintln!("[netherite] GDK XUser vtable 0x68 called — not implemented");
     E_NOTIMPL
 }
-unsafe extern "win64" fn slot_0x98(_this: *mut c_void, _a: *mut c_void, _b: *mut c_void) -> i32 {
+unsafe extern "win64" fn slot_0x98(_this: *mut c_void, _a: *mut c_void) -> i32 {
     eprintln!("[netherite] GDK XUser vtable 0x98 called — not implemented");
     E_NOTIMPL
 }
 unsafe extern "win64" fn slot_0xa0(
     _this: *mut c_void,
-    _a: *mut c_void,
+    _a: u32,
     _b: u32,
-    _c: u32,
+    _c: *mut c_void,
     _d: *mut c_void,
-    _e: *mut c_void,
 ) -> i32 {
     eprintln!("[netherite] GDK XUser vtable 0xa0 called — not implemented");
     E_NOTIMPL
@@ -250,7 +249,7 @@ unsafe extern "win64" fn slot_0xb8(
     eprintln!("[netherite] GDK XUser vtable 0xb8 called — not implemented");
     E_NOTIMPL
 }
-unsafe extern "win64" fn slot_0xc0(_this: *mut c_void, _a: *mut c_void, _b: *mut c_void) -> i32 {
+unsafe extern "win64" fn slot_0xc0(_this: *mut c_void, _a: *mut c_void) -> i32 {
     eprintln!("[netherite] GDK XUser vtable 0xc0 called — not implemented");
     E_NOTIMPL
 }

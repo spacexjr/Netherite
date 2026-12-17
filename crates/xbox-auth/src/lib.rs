@@ -16,7 +16,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-const DEFAULT_CLIENT_ID: &str = "c36a9fb6-4f2a-41ff-90bd-ae7cc92031eb";
+const DEFAULT_CLIENT_ID: &str = "8702ad77-3ea5-473d-89b3-32c87434f38a";
 const DEFAULT_AUTHORITY: &str = "consumers";
 /// Directory ID of the registered public client; it is not an OAuth authority.
 pub const DEFAULT_DIRECTORY_TENANT_ID: &str = "60a74a78-9e2a-4551-a59f-b1f32f82e98d";
