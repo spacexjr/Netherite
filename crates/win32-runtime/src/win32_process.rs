@@ -203,6 +203,82 @@ pub extern "win64" fn set_error_info(_dw_reserved: u32, _perrinfo: *mut std::ffi
     0 // S_OK
 }
 
+/// `BOOL ClientToScreen(HWND, LPPOINT)` — no-op, returns TRUE.
+pub extern "win64" fn client_to_screen(_h: *mut std::ffi::c_void, _pt: *mut i32) -> i32 { 1 }
+
+/// `BOOL GetClientRect(HWND, LPRECT)` — fills zeros, returns TRUE.
+pub extern "win64" fn get_client_rect(_h: *mut std::ffi::c_void, r: *mut i32) -> i32 {
+    if !r.is_null() { unsafe { for i in 0..4 { *r.add(i)=0; } } }
+    1
+}
+
+/// `BOOL GetCursorPos(LPPOINT)` — returns origin, TRUE.
+pub extern "win64" fn get_cursor_pos(pt: *mut i32) -> i32 {
+    if !pt.is_null() { unsafe { *pt=0; *pt.add(1)=0; } }
+    1
+}
+
+/// `BOOL SetRect(LPRECT, int, int, int, int)` — sets rect, TRUE.
+pub extern "win64" fn set_rect(r: *mut i32, l: i32, t: i32, rr: i32, b: i32) -> i32 {
+    if !r.is_null() { unsafe { *r=l; *r.add(1)=t; *r.add(2)=rr; *r.add(3)=b; } }
+    1
+}
+
+/// `HWND SetWindowPos(...)` — no-op, returns non-null.
+pub extern "win64" fn set_window_pos(_h: *mut std::ffi::c_void, _ha: *mut std::ffi::c_void, _x: i32, _y: i32, _cx: i32, _cy: i32, _f: u32) -> *mut std::ffi::c_void { _h }
+
+/// `BOOL ShowWindow(HWND, int)` — returns TRUE.
+pub extern "win64" fn show_window(_h: *mut std::ffi::c_void, _cmd: i32) -> i32 { 1 }
+
+/// `BOOL DestroyWindow(HWND)` — returns TRUE.
+pub extern "win64" fn destroy_window(_h: *mut std::ffi::c_void) -> i32 { 1 }
+
+/// `LRESULT DefWindowProcW(...)` — returns 0.
+pub extern "win64" fn def_window_proc_w(_h: *mut std::ffi::c_void, _m: u32, _w: usize, _l: isize) -> isize { 0 }
+
+/// `BOOL SetFocus(HWND)` — returns input handle.
+pub extern "win64" fn set_focus(h: *mut std::ffi::c_void) -> *mut std::ffi::c_void { h }
+
+/// `HWND GetFocus()` — returns null.
+pub extern "win64" fn get_focus() -> *mut std::ffi::c_void { std::ptr::null_mut() }
+
+/// `HDC GetDC(HWND)` — returns synthetic handle.
+pub extern "win64" fn get_dc(_h: *mut std::ffi::c_void) -> *mut std::ffi::c_void { 0x3 as *mut std::ffi::c_void }
+
+/// `int ReleaseDC(HWND, HDC)` — returns 1.
+pub extern "win64" fn release_dc(_h: *mut std::ffi::c_void, _dc: *mut std::ffi::c_void) -> i32 { 1 }
+
+/// `HCURSOR LoadCursorW(HINSTANCE, LPCWSTR)` — synthetic.
+pub extern "win64" fn load_cursor_w(_h: *mut std::ffi::c_void, _n: *const u16) -> *mut std::ffi::c_void { 0x4 as *mut std::ffi::c_void }
+
+/// `int ShowCursor(BOOL)` — returns 0.
+pub extern "win64" fn show_cursor(_show: i32) -> i32 { 0 }
+
+/// `BOOL GetWindowRect` already implemented above; add remaining simple ones.
+/// `int GetWindowThreadProcessId(HWND, LPDWORD)` — returns 1.
+pub extern "win64" fn get_window_thread_process_id(_h: *mut std::ffi::c_void, pid: *mut u32) -> u32 {
+    if !pid.is_null() { unsafe { *pid = std::process::id(); } }
+    1
+}
+
+/// `LRESULT SetWindowLongPtrW(HWND, int, LONG_PTR)` — returns 0.
+pub extern "win64" fn set_window_long_ptr_w(_h: *mut std::ffi::c_void, _i: i32, _v: isize) -> isize { 0 }
+
+/// `LONG_PTR GetWindowLongPtrW(HWND, int)` — returns 0.
+pub extern "win64" fn get_window_long_ptr_w(_h: *mut std::ffi::c_void, _i: i32) -> isize { 0 }
+
+/// `BOOL PtInRect(const RECT*, POINT)` — returns 0 (false).
+pub extern "win64" fn pt_in_rect(_r: *const i32, _x: i32, _y: i32) -> i32 { 0 }
+
+/// `BOOL IntersectRect(LPRECT, const RECT*, const RECT*)` — returns 0.
+pub extern "win64" fn intersect_rect(_d: *mut i32, _s1: *const i32, _s2: *const i32) -> i32 { 0 }
+
+/// `int MessageBoxW(...)` — returns IDOK (1).
+pub extern "win64" fn message_box_w(_h: *mut std::ffi::c_void, _t: *const u16, _c: *const u16, _t2: u32) -> i32 { 1 }
+
+/// `int MessageBoxA(...)` — returns IDOK (1).
+pub extern "win64" fn message_box_a(_h: *mut std::ffi::c_void, _t: *const i8, _c: *const i8, _t2: u32) -> i32 { 1 }
+
 pub extern "win64" fn create_window_ex_w(
     _dw_ex_style: u32,
     _lp_class_name: *const u16,
