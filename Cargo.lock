@@ -201,6 +201,10 @@ dependencies = [
 [[package]]
 name = "gdk-runtime"
 version = "0.1.0"
+dependencies = [
+ "task-queue",
+ "xbox-auth",
+]
 
 [[package]]
 name = "getrandom"

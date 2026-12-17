@@ -9,3 +9,4 @@ description = "GDK runtime Linux: recovered IIDs, vtable slots and the QueryApiI
 
 [dependencies]
 xbox-auth = { workspace = true }
+task-queue = { workspace = true }

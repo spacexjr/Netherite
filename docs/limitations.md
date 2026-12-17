@@ -55,8 +55,16 @@ evidência. "Arquivo criado" não conta como implementação (AGENTS.md §6).
 - Candidatos (inferidos, **fora** de `KNOWN_METHODS`): `0x18`
   `XUserDuplicateHandle`, `0x58` `XUserGetLocalId`/`XUserGetId`, `0x108`
   `XUserRegisterForChangeEvent`, `0xb8` `XUserGetTokenAndSignatureAsync`,
-  `0xc8` `XUserGetTokenAndSignatureResult`, `0x110`
+  `0xc8` `XUserGetTokenAndSignatureResult`/`XUserGetGamertag`, `0x110`
   `XUserUnregisterForChangeEvent`. Ver `CANDIDATE_METHODS`.
+- `XUserAddAsync` (0x38) e `XUserAddResult` (0x40) agora têm implementação
+  real e síncrona: retornam `S_OK` quando há conta ativa (carregada de
+  `GAME_DIR` via `xbox-auth`), `E_NOTIMPL` caso contrário. `XUserCloseHandle`
+  (0x20) fecha o handle global. `XUserGetId` (0x58) e `XUserGetGamertag`
+  (0xc8) leem do handle. **Hipótese não verificada**: o callback do
+  `XAsyncBlock` é lido no offset `0x18` (0x38 bytes no total); se for null,
+  a chamada ainda retorna `S_OK`. O layout completo do `XAsyncBlock` não foi
+  confirmado — ver `analysis/reports/xuser-addasync.md`.
 - Slots sem nome confiável: `0x28`, `0x48`, `0x60`, `0x68`, `0x98`, `0xa0`,
   `0xc0` (a aridade não distingue as APIs).
 - Ainda **não** confirmados: o nome da interface `01ACD177…` ("XUser" é

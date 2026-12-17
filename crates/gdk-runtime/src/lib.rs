@@ -26,6 +26,8 @@
 use std::ffi::c_void;
 use std::fmt;
 
+extern crate task_queue;
+
 /// Windows `HRESULT` (32-bit signed status code).
 pub type HRESULT = i32;
 
@@ -758,8 +760,8 @@ unsafe extern "system" fn xuser_slot_0x18(
 
 // slot 0x20 — confirmed XUserCloseHandle (void).
 unsafe extern "system" fn xuser_close_handle(_this: *mut c_void, handle: *mut c_void) {
-    let _ = handle;
-    eprintln!("[netherite] GDK XUserCloseHandle called (no-op)");
+    close_handle_ptr(handle);
+    eprintln!("[netherite] GDK XUserCloseHandle: handle closed");
 }
 
 // slot 0x28 — unnamed: honest stub.
@@ -769,26 +771,6 @@ unsafe extern "system" fn xuser_slot_0x28(
     _b: *mut c_void,
 ) -> HRESULT {
     eprintln!("[netherite] GDK XUser vtable 0x28 called — not implemented");
-    E_NOTIMPL
-}
-
-// slot 0x38 — confirmed XUserAddAsync.
-unsafe extern "system" fn xuser_add_async(
-    _this: *mut c_void,
-    _options: u32,
-    _async_block: *mut c_void,
-) -> HRESULT {
-    eprintln!("[netherite] GDK XUserAddAsync called — not implemented (no Xbox auth handle yet)");
-    E_NOTIMPL
-}
-
-// slot 0x40 — confirmed XUserAddResult.
-unsafe extern "system" fn xuser_add_result(
-    _this: *mut c_void,
-    _async_block: *mut c_void,
-    _out_handle: *mut *mut c_void,
-) -> HRESULT {
-    eprintln!("[netherite] GDK XUserAddResult called — not implemented");
     E_NOTIMPL
 }
 
@@ -811,33 +793,176 @@ unsafe extern "system" fn xuser_slot_0x48(
 /// is null and `E_NOTIMPL` when no account is available — never a fake id.
 unsafe extern "system" fn xuser_slot_0x58(
     _this: *mut c_void,
-    handle: *mut c_void,
+    handle: *mut XUserHandle,
     out_xuid: *mut u64,
 ) -> HRESULT {
     if handle.is_null() || out_xuid.is_null() {
         eprintln!("[netherite] GDK XUser 0x58: null argument");
-        return -2147024809; // E_INVALIDARG
+        return E_INVALIDARG;
     }
-    match active_xuid() {
-        Some(xuid) => {
-            unsafe { *out_xuid = xuid };
+    if is_closed(handle as *mut c_void) {
+        eprintln!("[netherite] GDK XUser 0x58: handle closed");
+        return E_NOTIMPL;
+    }
+    if (*handle).xuid == 0 {
+        eprintln!("[netherite] GDK XUser 0x58: no active account (run `netherite login`)");
+        return E_NOTIMPL;
+    }
+    unsafe { *out_xuid = (*handle).xuid };
+    0 // S_OK
+}
+
+/// A real XUser handle backed by the active account.
+#[repr(C)]
+pub struct XUserHandle {
+    pub xuid: u64,
+    pub gamertag: [u8; 64],
+}
+
+/// Global handle storage. `Mutex<Option<…>>` (instead of `OnceLock`) so that
+/// `XUserCloseHandle` can drop the handle and a later `XUserAddAsync` can
+/// recreate it — never a permanent leak.
+static XUSER_HANDLE: std::sync::Mutex<Option<Box<XUserHandle>>> = std::sync::Mutex::new(None);
+
+/// Set of handle pointers that have been closed by `XUserCloseHandle`.
+/// `xuser_handle()` returns `None` once the global handle is closed, until
+/// `XUserAddAsync` recreates it.
+static CLOSED_HANDLES: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<usize>>> =
+    std::sync::OnceLock::new();
+
+fn closed_handles() -> &'static std::sync::Mutex<std::collections::HashSet<usize>> {
+    CLOSED_HANDLES.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()))
+}
+
+/// Load (or create) the global `XUserHandle` from the active account.
+///
+/// Returns `None` when no account is available or the handle has been closed.
+fn xuser_handle() -> Option<*mut XUserHandle> {
+    let mut guard = XUSER_HANDLE.lock().unwrap_or_else(|e| e.into_inner());
+    if guard.is_none() {
+        let dir = std::env::var("NETHERITE_GAME_DIR")
+            .map(std::path::PathBuf::from)
+            .or_else(|_| std::env::current_dir())
+            .ok();
+        let (xuid, gamertag) = if let Some(d) = dir {
+            if let Ok(acct) = xbox_auth::active_account(&d) {
+                let xuid = acct.xuid.parse::<u64>().unwrap_or(0);
+                let mut gt = [0u8; 64];
+                let name = acct.gamertag.clone().unwrap_or_default();
+                for (i, b) in name.bytes().take(63).enumerate() {
+                    gt[i] = b;
+                }
+                (xuid, gt)
+            } else {
+                (0, [0u8; 64])
+            }
+        } else {
+            (0, [0u8; 64])
+        };
+        if xuid == 0 {
+            return None;
+        }
+        *guard = Some(Box::new(XUserHandle { xuid, gamertag }));
+    }
+    guard
+        .as_ref()
+        .map(|b| b.as_ref() as *const XUserHandle as *mut XUserHandle)
+}
+
+/// Mark a handle as closed. Subsequent calls using it are rejected.
+fn close_handle_ptr(handle: *mut c_void) {
+    if !handle.is_null() {
+        closed_handles()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(handle as usize);
+    }
+    // Drop the global handle so the next AddAsync recreates it.
+    let mut guard = XUSER_HANDLE.lock().unwrap_or_else(|e| e.into_inner());
+    *guard = None;
+}
+
+/// True if `handle` has been closed.
+fn is_closed(handle: *mut c_void) -> bool {
+    closed_handles()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains(&(handle as usize))
+}
+
+/// XUserAddAsync (slot 0x38): HRESULT(uint32_t options, XAsyncBlock* async).
+///
+/// Implementation: if an active account exists, creates the global handle and
+/// (when `async_block` is non-null) schedules its callback through a dispatch
+/// port so the game's `XAsyncGetStatus` polling observes completion. The
+/// callback pointer is read from offset 0x18 of the XAsyncBlock (hypothesis,
+/// documented in `docs/limitations.md`); if it is null the call still succeeds
+/// synchronously. Returns `E_NOTIMPL` when no account is available — never a
+/// fake success.
+unsafe extern "system" fn xuser_add_async(
+    _this: *mut c_void,
+    _options: u32,
+    async_block: *mut c_void,
+) -> HRESULT {
+    let handle = match xuser_handle() {
+        Some(h) => h,
+        None => {
+            eprintln!("[netherite] GDK XUserAddAsync: no active account (run `netherite login`)");
+            return E_NOTIMPL;
+        }
+    };
+    let _ = handle;
+
+    // Schedule the async block's callback on a dispatch port so it runs on the
+    // caller's thread when the game calls XTaskQueueDispatch. The callback
+    // pointer is at offset 0x18 (hypothesis — see docs/limitations.md).
+    if !async_block.is_null() {
+        // SAFETY: caller owns the XAsyncBlock storage for the duration.
+        let cb: Option<unsafe extern "system" fn(*mut c_void)> = unsafe {
+            let slot = async_block.add(0x18) as *const usize;
+            let raw = *slot;
+            if raw == 0 {
+                None
+            } else {
+                Some(std::mem::transmute::<
+                    usize,
+                    unsafe extern "system" fn(*mut c_void),
+                >(raw))
+            }
+        };
+        if let Some(callback) = cb {
+            let port = task_queue::create_dispatch_port();
+            let ab = async_block as usize;
+            let _ = task_queue::submit_to_port(&port, move || {
+                // SAFETY: callback originates from the game's XAsyncBlock.
+                unsafe { callback(ab as *mut c_void) };
+            });
+            // Drain immediately so synchronous callers see completion.
+            let _ = task_queue::dispatch_port(&port, std::time::Duration::from_millis(10), 1);
+        }
+    }
+    0 // S_OK
+}
+
+/// XUserAddResult (slot 0x40): HRESULT(XAsyncBlock* async, XUserHandle** out).
+unsafe extern "system" fn xuser_add_result(
+    _this: *mut c_void,
+    _async_block: *mut c_void,
+    out_handle: *mut *mut XUserHandle,
+) -> HRESULT {
+    if out_handle.is_null() {
+        return E_INVALIDARG;
+    }
+    match xuser_handle() {
+        Some(h) => {
+            unsafe { *out_handle = h };
             0 // S_OK
         }
         None => {
-            eprintln!("[netherite] GDK XUser 0x58: no active account (run `netherite login`)");
+            eprintln!("[netherite] GDK XUserAddResult: no active account");
             E_NOTIMPL
         }
     }
-}
-
-/// Load the XUID of the active account, if any.
-fn active_xuid() -> Option<u64> {
-    let dir = std::env::var("NETHERITE_GAME_DIR")
-        .map(std::path::PathBuf::from)
-        .or_else(|_| std::env::current_dir())
-        .ok()?;
-    let account = xbox_auth::active_account(&dir).ok()?;
-    account.xuid.parse::<u64>().ok()
 }
 
 // slot 0x60 — unnamed.
@@ -910,17 +1035,39 @@ unsafe extern "system" fn xuser_slot_0xc0(
     E_NOTIMPL
 }
 
-// slot 0xc8 — (ptr, u64, ptr, ptr, ptr).
+// slot 0xc8 — candidate XUserGetGamertag (XUser*, enum, size_t, char*, size_t*).
+/// Returns the gamertag of the active account. Honest: E_NOTIMPL if no
+/// account, E_INVALIDARG on null pointers.
 unsafe extern "system" fn xuser_slot_0xc8(
     _this: *mut c_void,
-    _a: *mut c_void,
-    _b: u64,
-    _c: *mut c_void,
-    _d: *mut c_void,
-    _e: *mut c_void,
+    handle: *mut XUserHandle,
+    _gamertag_kind: u64,
+    buffer_size: usize,
+    out_buffer: *mut u8,
+    out_written: *mut usize,
 ) -> HRESULT {
-    eprintln!("[netherite] GDK XUser vtable 0xc8 called — not implemented");
-    E_NOTIMPL
+    if handle.is_null() || out_buffer.is_null() {
+        eprintln!("[netherite] GDK XUser 0xc8: null argument");
+        return E_INVALIDARG;
+    }
+    if is_closed(handle as *mut c_void) {
+        eprintln!("[netherite] GDK XUser 0xc8: handle closed");
+        return E_NOTIMPL;
+    }
+    let gt = &(*handle).gamertag;
+    let len = gt.iter().position(|&b| b == 0).unwrap_or(gt.len());
+    let copy = len.min(buffer_size.saturating_sub(1));
+    if buffer_size == 0 {
+        return E_INVALIDARG;
+    }
+    unsafe {
+        std::ptr::copy_nonoverlapping(gt.as_ptr(), out_buffer, copy);
+        *out_buffer.add(copy) = 0;
+        if !out_written.is_null() {
+            *out_written = copy + 1;
+        }
+    }
+    0 // S_OK
 }
 
 // slot 0x108 — candidate XUserRegisterForChangeEvent (4 ptrs).

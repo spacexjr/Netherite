@@ -275,16 +275,6 @@ fn post_form(
         .map_err(|e| AuthError::Http(e.to_string()))?;
     response_json(r, label)
 }
-fn post_json(c: &Client, url: &str, body: Value, label: &'static str) -> Result<Value, AuthError> {
-    let r = c
-        .post(url)
-        .header("Accept", "application/json")
-        .json(&body)
-        .send()
-        .map_err(|e| AuthError::Http(e.to_string()))?;
-    response_json(r, label)
-}
-
 /// Xbox REST authentication endpoints require an explicit contract version.
 fn post_xbox_json(
     c: &Client,
@@ -883,7 +873,7 @@ pub fn save_registry(game_dir: &Path, registry: &AccountRegistry) -> Result<(), 
             .accounts
             .iter()
             .find(|account| account.xuid == id)
-            .map(|account| serde_json::to_value(account))
+            .map(serde_json::to_value)
             .transpose()
             .map_err(|_| AuthError::InvalidResponse("serialização da conta"))?
             .unwrap_or_else(|| json!({}))
