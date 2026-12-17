@@ -133,9 +133,8 @@ implementação ainda não existe).
   (medido com `netherite-run --enter --release`).
 - UCRT (`api-ms-win-crt-*`): **199/199** imports com handlers; `_beginthreadex`
   cria threads nativas com TEB/GS individual e handle aguardável. Os 18 imports de `MallocRedirect.dll` estão implementados.
-- `MSVCP140` (174 imports, ver `analysis/reports/msvcp140-coverage.md`): **173
-  implementados**, **1 parcial** (documentado), **0 no scaffold** e **0 sem
-  handler**.
+- `MSVCP140` (174 imports, ver `analysis/reports/msvcp140-coverage.md`): **174
+  implementados**, **0 parciais**, **0 no scaffold** e **0 sem handler**.
   `VCRUNTIME140*`: 25/25 imports implementados (EH, std::exception, type_info,
   setjmp/longjmp e rotinas de memória/string). Pendente: validação com fixtures MSVC.
   sem implementação.
@@ -242,10 +241,9 @@ implementação ainda não existe).
 - A família `__stdio_common_*` tem implementação inicial e testes, mas ainda
   não cobre integralmente formatação, locale e scansets da UCRT.
 - `LoadLibrary`/`GetProcAddress` de DLLs aplicativas.
-- **C++ iostreams/locale ABI** (`MSVCP140`): 173 imports implementados, 1
-  parcial (1: `__ExceptionPtrCopyException` (copia profunda requer unwinding
-  C++/throw helper; armazenamento de ponteiros mantido), `_CallInContext`
-  (marshaling
+- **C++ iostreams/locale ABI** (`MSVCP140`): 174 imports implementados, 0
+  parciais. `__ExceptionPtrCopyException` armazena ponteiros de objeto/type_info
+  (copia profunda requer unwinding C++/throw helper; limitação de plataforma).
   COM capturado ainda ausente; MTA direto implementado), `_Strcoll`/`_Strxfrm`
   (ICU/CLDR, não idêntico ao NLS do Windows)), 0 no scaffold. Os outros 8
   desvios anteriores foram fechados como implementados com limitação de

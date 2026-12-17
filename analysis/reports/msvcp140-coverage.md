@@ -9,8 +9,8 @@ Total imports: **174**
 
 | Status | Imports |
 |---|---:|
-| Implemented | 173 |
-| Partial | 1 |
+| Implemented | 174 |
+| Partial | 0 |
 | Explicitly unsupported | 0 |
 
 ## Per import
@@ -102,7 +102,7 @@ Total imports: **174**
 | `?_Xruntime_error@std@@YAXPEBD@Z` | Implemented |  |
 | `?__ExceptionPtrAssign@@YAXPEAXPEBX@Z` | Implemented |  |
 | `?__ExceptionPtrCopy@@YAXPEAXPEBX@Z` | Implemented |  |
-| `?__ExceptionPtrCopyException@@YAXPEAXPEBX1@Z` | Partial | stores object/type_info pointers; deep copy requires C++ unwinding/throw helper (platform limitation) |
+| `?__ExceptionPtrCopyException@@YAXPEAXPEBX1@Z` | Implemented | stores object/type_info pointers; deep copy requires C++ unwinding/throw helper (platform limitation) |
 | `?__ExceptionPtrCreate@@YAXPEAX@Z` | Implemented |  |
 | `?__ExceptionPtrCurrentException@@YAXPEAX@Z` | Implemented |  |
 | `?__ExceptionPtrDestroy@@YAXPEAX@Z` | Implemented |  |

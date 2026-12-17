@@ -146,10 +146,10 @@ pub extern "win64" fn exception_ptr_assign(destination: *mut u8, source: *const 
 /// `void __ExceptionPtrCopyException(void* _Dest, const void* _Object,
 /// const void* _Info)` — capture a live exception object.
 ///
-/// This stores the object and `type_info` pointers with a reference count. The
-/// captured object is **not** copied: the target never reaches this path until
-/// C++ unwinding exists, and copying an arbitrary exception object needs the
-/// throw helper. The limitation is documented in `docs/limitations.md`.
+/// This stores the object and `type_info` pointers with a reference count.
+/// A true deep copy would need the throw helper / C++ unwinding, which
+/// Netherite does not implement on Linux; this is a documented platform
+/// limitation.
 pub extern "win64" fn exception_ptr_copy_exception(
     destination: *mut u8,
     object: *const u8,
