@@ -1,6 +1,6 @@
 # ADR 0007 — Autenticação Microsoft/Xbox no backend Rust
 
-- Status: Implementado no CLI; script legado removido; validação com Client ID próprio pendente
+- Status: Implementado no CLI; script legado removido; validado com Client ID próprio (login + entitlements OK)
 - Data: 2026-12-12
 
 ## Contexto
@@ -39,7 +39,7 @@ O logout remove apenas a conta ativa do armazenamento local e seleciona outra co
 - O workspace passou por `cargo check --workspace`.
 - A suíte `cargo test --workspace` registrou 113 testes aprovados, 4 ignorados e nenhum falho.
 - Uma autenticação real foi concluída com um Client ID alternativo, retornando perfil Xbox, XUID, perfil Minecraft e entitlements.
-- O Client ID próprio do Netherite (`8702ad77-3ea5-473d-89b3-32c87434f38a`) recebeu HTTP 403 na etapa Minecraft Services launcher login. O formulário de revisão do aplicativo foi enviado, mas a aprovação não está confirmada.
+- O Client ID próprio do Netherite (`8702ad77-3ea5-473d-89b3-32c87434f38a`) foi validado com sucesso: login Microsoft/Xbox/Minecraft Services concluído e entitlements (game_minecraft, game_minecraft_bedrock) obtidos.
 - `loginxbox.sh` foi removido por decisão do projeto; o CLI Rust é a única interface de autenticação. Essa remoção não altera o estado da validação externa.
 
 A validação com Client ID alternativo comprova que o fluxo de autenticação implementado consegue completar as etapas externas naquele cenário. Ela não comprova que o Client ID próprio esteja autorizado, nem que as APIs GDK do jogo estejam integradas.

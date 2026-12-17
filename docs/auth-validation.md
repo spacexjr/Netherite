@@ -63,11 +63,11 @@ A autenticação Microsoft/Xbox/Minecraft não implementa automaticamente as API
 
 ## Estado registrado nesta branch
 
-O ADR 0007 registra `cargo check --workspace`, 113 testes aprovados, 4 ignorados e um login real completo com Client ID alternativo. O Client ID próprio do Netherite recebeu HTTP 403 na etapa Minecraft Services launcher login. Portanto, o backend e a integração CLI estão implementados, mas a validação externa com o aplicativo próprio continua pendente. Não confundir o sucesso com Client ID alternativo com autorização do Client ID do projeto.
+O ADR 0007 registra login real completo com Client ID próprio do Netherite: perfil Xbox (gamertag MSpacezinn01), XUID, perfil Minecraft e entitlements (game_minecraft, game_minecraft_bedrock) obtidos. O backend e a integração CLI estão implementados e validados ponta a ponta. A integração com APIs XUser/Xbl do jogo continua como validação separada.
 
 ## Critério de conclusão e remoção do legado
 
-`loginxbox.sh` foi removido por decisão do projeto e o CLI Rust é a única interface de autenticação. Isso não significa que a validação externa esteja concluída: o Client ID próprio ainda precisa completar o login com entitlement real, e refresh/rotação, `session`, migração do formato legado e permissões devem ser verificados no ambiente de teste. A compatibilidade com APIs XUser/Xbl do jogo é uma validação separada.
+`loginxbox.sh` foi removido por decisão do projeto e o CLI Rust é a única interface de autenticação. Refresh/rotação, `session`, migração do formato legado e permissões devem ser verificados no ambiente de teste. A compatibilidade com APIs XUser/Xbl do jogo é uma validação separada.
 
 ## Referências de protocolo
 
