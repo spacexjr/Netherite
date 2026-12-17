@@ -10,7 +10,11 @@ members = [
     "crates/task-queue",
     "crates/xbox-auth",
     "crates/win32-runtime",
-    "crates/graphics",
+    "crates/save-manager",
+    "crates/input",
+    "crates/audio",
+    "crates/elf-builder",
+    "crates/ghidra-bridge",
 ]
 
 [workspace.package]
@@ -29,6 +33,11 @@ gdk-runtime = { path = "crates/gdk-runtime" }
 task-queue = { path = "crates/task-queue" }
 xbox-auth = { path = "crates/xbox-auth" }
 graphics = { path = "crates/graphics" }
+save-manager = { path = "crates/save-manager" }
+input = { path = "crates/input" }
+audio = { path = "crates/audio" }
+elf-builder = { path = "crates/elf-builder" }
+ghidra-bridge = { path = "crates/ghidra-bridge" }
 
 [profile.release]
 lto = "thin"
