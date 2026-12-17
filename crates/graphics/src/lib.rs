@@ -281,6 +281,8 @@ struct VulkanFns {
     cmd_clear_color_image: Option<unsafe extern "C" fn(u64, VkImage, u32, *const c_void, u32, *const c_void) -> ()>,
     queue_submit: Option<unsafe extern "C" fn(VkQueue, u32, *const c_void, VkFence) -> VkResult>,
     queue_wait_idle: Option<unsafe extern "C" fn(VkQueue) -> VkResult>,
+    create_buffer: Option<unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult>,
+    create_image: Option<unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult>,
 }
 
 impl VulkanFns {
@@ -457,6 +459,14 @@ impl VulkanFns {
             queue_wait_idle: vsym_opt!(
                 "vkQueueWaitIdle",
                 unsafe extern "C" fn(VkQueue) -> VkResult
+            ),
+            create_buffer: vsym_opt!(
+                "vkCreateBuffer",
+                unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult
+            ),
+            create_image: vsym_opt!(
+                "vkCreateImage",
+                unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult
             ),
         })
     }
@@ -1142,12 +1152,117 @@ impl GraphicsContext {
         Ok(())
     }
 
+    /// Cria um buffer Vulkan (D3D11 buffer -> VkBuffer). Retorna handle.
+    pub fn create_buffer(&self, size: u64, usage: u32) -> Result<u64, GraphicsError> {
+        let create = match self.fns.create_buffer {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkCreateBuffer")),
+        };
+        #[repr(C)]
+        struct VkBufferCreateInfo {
+            s_type: i32,
+            p_next: *const c_void,
+            flags: u32,
+            size: u64,
+            usage: u32,
+            sharing_mode: u32,
+            queue_family_index_count: u32,
+            p_queue_family_indices: *const u32,
+        }
+        let ci = VkBufferCreateInfo {
+            s_type: 12, // VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO
+            p_next: std::ptr::null(),
+            flags: 0,
+            size,
+            usage,
+            sharing_mode: 0,
+            queue_family_index_count: 0,
+            p_queue_family_indices: std::ptr::null(),
+        };
+        let mut buf: u64 = 0;
+        let r = unsafe { create(self.device, &ci as *const _ as *const c_void, std::ptr::null(), &mut buf) };
+        if r != VK_SUCCESS {
+            return Err(GraphicsError::VulkanCallFailed(r));
+        }
+        Ok(buf)
+    }
+
+    /// Cria uma imagem Vulkan (D3D11 texture -> VkImage). Retorna handle.
+    pub fn create_image(&self, width: u32, height: u32, format: u32) -> Result<u64, GraphicsError> {
+        let create = match self.fns.create_image {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkCreateImage")),
+        };
+        #[repr(C)]
+        struct VkImageCreateInfo {
+            s_type: i32,
+            p_next: *const c_void,
+            flags: u32,
+            image_type: u32,
+            format: u32,
+            extent: [u32; 3],
+            mip_levels: u32,
+            array_layers: u32,
+            samples: u32,
+            tiling: u32,
+            usage: u32,
+            sharing_mode: u32,
+            queue_family_index_count: u32,
+            p_queue_family_indices: *const u32,
+            initial_layout: u32,
+        }
+        let ci = VkImageCreateInfo {
+            s_type: 14, // VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO
+            p_next: std::ptr::null(),
+            flags: 0,
+            image_type: 1, // 2D
+            format,
+            extent: [width, height, 1],
+            mip_levels: 1,
+            array_layers: 1,
+            samples: 1,
+            tiling: 0, // OPTIMAL
+            usage: 0x00000004, // SAMPLED + COLOR_ATTACHMENT? use SAMPLED
+            sharing_mode: 0,
+            queue_family_index_count: 0,
+            p_queue_family_indices: std::ptr::null(),
+            initial_layout: 0, // UNDEFINED
+        };
+        let mut img: u64 = 0;
+        let r = unsafe { create(self.device, &ci as *const _ as *const c_void, std::ptr::null(), &mut img) };
+        if r != VK_SUCCESS {
+            return Err(GraphicsError::VulkanCallFailed(r));
+        }
+        Ok(img)
+    }
+
     pub fn has_surface(&self) -> bool {
         self.surface.is_some()
     }
     pub fn physical_device(&self) -> u64 {
         self.physical_device
     }
+}
+/// Mapeamento de DXGI_FORMAT -> VkFormat (funcao pura, testavel).
+pub fn dxgi_to_vk_format(dxgi: u32) -> Option<u32> {
+    match dxgi {
+        2 => Some(109),
+        10 => Some(97),
+        28 => Some(37),
+        87 => Some(44),
+        40 => Some(126),
+        45 => Some(129),
+        _ => None,
+    }
+}
+
+/// Mapeamento de D3D11_USAGE -> Vulkan image usage flags (funcao pura).
+pub fn d3d_usage_to_vk_image_usage(d3d_usage: u32) -> u32 {
+    match d3d_usage {
+        0 | 1 => 0x00000010,
+        2 => 0x00000010 | 0x00000020,
+        _ => 0x00000020,
+}
 }
 
 impl Drop for GraphicsContext {
@@ -1522,5 +1637,27 @@ mod tests {
             assert!(ctx.has_surface());
             let _ = ctx.present();
         }
+    }
+
+    #[test]
+    fn dxgi_to_vk_known_formats() {
+        assert_eq!(crate::dxgi_to_vk_format(28), Some(37)); // R8G8B8A8_UNORM
+        assert_eq!(crate::dxgi_to_vk_format(87), Some(44)); // B8G8R8A8_UNORM
+        assert_eq!(crate::dxgi_to_vk_format(2), Some(109)); // R32G32B32A32_FLOAT
+        assert_eq!(crate::dxgi_to_vk_format(10), Some(97)); // R16G16B16A16_FLOAT
+        assert_eq!(crate::dxgi_to_vk_format(40), Some(126)); // D32_FLOAT
+        assert_eq!(crate::dxgi_to_vk_format(45), Some(129)); // D24_UNORM_S8_UINT
+    }
+
+    #[test]
+    fn dxgi_to_vk_unknown_returns_none() {
+        assert_eq!(crate::dxgi_to_vk_format(9999), None);
+        assert_eq!(crate::dxgi_to_vk_format(0), None);
+    }
+
+    #[test]
+    fn d3d_usage_to_vk_image_usage() {
+        assert_eq!(crate::d3d_usage_to_vk_image_usage(0), 0x00000010);
+        assert_eq!(crate::d3d_usage_to_vk_image_usage(3), 0x00000020);
     }
 }
