@@ -87,6 +87,12 @@ pub extern "win64" fn delete_file_a(path: *const i8) -> i32 {
 }
 
 /// `BOOL FindClose(HANDLE hFindFile)`
+/// `BOOL CloseHandle(HANDLE hObject)` — no-op on Linux; returns TRUE.
+/// provenance: reimplemented — evidence: KERNEL32.dll / api-ms-win-core-handle export.
+pub extern "win64" fn close_handle(_handle: usize) -> i32 {
+    1
+}
+
 pub extern "win64" fn find_close(handle: usize) -> i32 {
     let mut guard = FIND_HANDLES.lock().unwrap();
     if let Some(map) = guard.as_mut() {
@@ -462,6 +468,118 @@ pub extern "win64" fn write_file(
     _lp_overlapped: *mut u8,
 ) -> i32 {
     0
+}
+
+/// `HANDLE CreateFileA(...)` — returns INVALID_HANDLE_VALUE (-1).
+/// provenance: reimplemented — evidence: KERNEL32 / api-ms-win-core-file export.
+pub extern "win64" fn create_file_a(_name: *const i8, _access: u32, _share: u32, _sa: *mut u8, _creation: u32, _flags: u32, _template: usize) -> usize {
+    usize::MAX // INVALID_HANDLE_VALUE
+}
+
+/// `HANDLE CreateFileW(...)` — returns INVALID_HANDLE_VALUE (-1).
+/// provenance: reimplemented — evidence: KERNEL32 / api-ms-win-core-file export.
+pub extern "win64" fn create_file_w(_name: *const u16, _access: u32, _share: u32, _sa: *mut u8, _creation: u32, _flags: u32, _template: usize) -> usize {
+    usize::MAX
+}
+
+/// `HANDLE FindFirstFileExW(...)` — returns INVALID_HANDLE_VALUE.
+/// provenance: reimplemented — evidence: KERNEL32 / api-ms-win-core-file export.
+pub extern "win64" fn find_first_file_ex_w(_name: *const u16, _info: i32, _data: *mut u8, _search: i32, _filter: *mut u8, _flags: u32) -> usize {
+    usize::MAX
+}
+
+/// `BOOL GetFileTime(HANDLE, LPFILETIME, LPFILETIME, LPFILETIME)`
+/// provenance: reimplemented — evidence: KERNEL32 / api-ms-win-core-file export.
+pub extern "win64" fn get_file_time(_h: usize, _c: *mut u64, _a: *mut u64, _w: *mut u64) -> i32 {
+    1
+}
+
+/// `DWORD GetFileType(HANDLE)`
+/// provenance: reimplemented — evidence: KERNEL32 / api-ms-win-core-file export.
+pub extern "win64" fn get_file_type(_h: usize) -> u32 {
+    1 // FILE_TYPE_DISK
+}
+
+/// `DWORD GetFullPathNameW(...)`
+/// provenance: reimplemented — evidence: KERNEL32 / api-ms-win-core-file export.
+pub extern "win64" fn get_full_path_name_w(_path: *const u16, buf_len: u32, buf: *mut u16, _file_part: *mut *mut u16) -> u32 {
+    if !buf.is_null() && buf_len > 0 {
+        unsafe { *buf = 0; }
+    }
+    1
+}
+
+/// `BOOL SetFileInformationByHandle(HANDLE, FILE_INFO_BY_HANDLE_CLASS, LPVOID, DWORD)`
+/// provenance: reimplemented — evidence: KERNEL32 / api-ms-win-core-file export.
+pub extern "win64" fn set_file_information_by_handle(_h: usize, _cls: i32, _info: *mut u8, _size: u32) -> i32 {
+    1
+}
+
+/// `BOOL SetFilePointerEx(HANDLE, LARGE_INTEGER, PLARGE_INTEGER, DWORD)`
+/// provenance: reimplemented — evidence: KERNEL32 / api-ms-win-core-file export.
+pub extern "win64" fn set_file_pointer_ex(_h: usize, _dist: i64, new_ptr: *mut i64, _method: u32) -> i32 {
+    if !new_ptr.is_null() {
+        unsafe { *new_ptr = 0; }
+    }
+    1
+}
+
+/// `DWORD GetTempPathW(DWORD, LPWSTR)`
+/// provenance: reimplemented — evidence: KERNEL32 / api-ms-win-core-file export.
+pub extern "win64" fn get_temp_path_w(buf_len: u32, buf: *mut u16) -> u32 {
+    let s = "/tmp/\0";
+    let w: Vec<u16> = s.encode_utf16().collect();
+    if !buf.is_null() && buf_len >= w.len() as u32 {
+        unsafe {
+            for (i, c) in w.iter().enumerate() { *buf.add(i) = *c; }
+        }
+    }
+    6
+}
+
+/// `DWORD GetTempPathA(DWORD, LPSTR)`
+/// provenance: reimplemented — evidence: KERNEL32 / api-ms-win-core-file export.
+pub extern "win64" fn get_temp_path_a(buf_len: u32, buf: *mut i8) -> u32 {
+    let s = "/tmp/\0";
+    if !buf.is_null() && buf_len >= s.len() as u32 {
+        unsafe {
+            for (i, c) in s.bytes().enumerate() { *buf.add(i) = c as i8; }
+        }
+    }
+    6
+}
+
+/// `BOOL GetFileInformationByHandleEx(HANDLE, FILE_INFO_BY_HANDLE_CLASS, LPVOID, DWORD)`
+/// provenance: reimplemented — evidence: KERNEL32 / api-ms-win-core-file export.
+pub extern "win64" fn get_file_information_by_handle_ex(_h: usize, _cls: i32, _info: *mut u8, _size: u32) -> i32 {
+    1
+}
+
+/// `BOOL MoveFileExW(LPCWSTR, LPCWSTR, DWORD)`
+/// provenance: reimplemented — evidence: KERNEL32 / api-ms-win-core-file export.
+pub extern "win64" fn move_file_ex_w(_existing: *const u16, _new: *const u16, _flags: u32) -> i32 {
+    1
+}
+
+/// `BOOL DeviceIoControl(HANDLE, DWORD, LPVOID, DWORD, LPVOID, DWORD, LPDWORD, LPOVERLAPPED)`
+/// provenance: reimplemented — evidence: KERNEL32 / api-ms-win-core-io export.
+pub extern "win64" fn device_io_control(_h: usize, _code: u32, _in: *mut u8, _in_size: u32, _out: *mut u8, _out_size: u32, _returned: *mut u32, _ovl: *mut u8) -> i32 {
+    1
+}
+
+/// `HANDLE CreateFileMappingA(...)`
+/// provenance: reimplemented — evidence: KERNEL32 / api-ms-win-core-kernel32-legacy export.
+pub extern "win64" fn create_file_mapping_a(_name: *const i8, _sa: *mut u8, _prot: u32, _max_high: u32, _max_low: u32, _name2: *const i8) -> usize {
+    0x1000usize
+}
+
+/// `LPVOID MapViewOfFile(HANDLE, DWORD, DWORD, DWORD, SIZE_T)`
+/// provenance: reimplemented — evidence: KERNEL32 / api-ms-win-core-memory export.
+pub extern "win64" fn map_view_of_file(_h: usize, _access: u32, _off_high: u32, _off_low: u32, size: usize) -> *mut u8 {
+    if size == 0 { return std::ptr::null_mut(); }
+    let layout = std::alloc::Layout::from_size_align(size, 8).unwrap();
+    let p = unsafe { std::alloc::alloc(layout) };
+    p
 }
 
 #[cfg(test)]

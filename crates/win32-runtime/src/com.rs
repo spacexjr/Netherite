@@ -128,6 +128,48 @@ pub extern "win64" fn co_create_guid(pguid: *mut u8) -> i32 {
     S_OK
 }
 
+/// `HRESULT CoGetObjectContext(REFIID riid, void **ppv)`
+///
+/// No COM context is tracked on Linux; report no interface available.
+/// provenance: reimplemented — evidence: api-ms-win-core-com-l1-1-0 export.
+pub extern "win64" fn co_get_object_context(
+    _riid: *const u8,
+    ppv: *mut *mut std::ffi::c_void,
+) -> i32 {
+    if !ppv.is_null() {
+        unsafe { *ppv = std::ptr::null_mut(); }
+    }
+    // E_NOINTERFACE
+    0x8000_4002u32 as i32
+}
+
+/// `HRESULT CoCreateFreeThreadedMarshaler(IUnknown *pOuter, IUnknown **ppMarshal)`
+/// provenance: reimplemented — evidence: api-ms-win-core-com-l1-1-0 export.
+pub extern "win64" fn co_create_free_threaded_marshaler(
+    _p_outer: *mut std::ffi::c_void,
+    pp_marshal: *mut *mut std::ffi::c_void,
+) -> i32 {
+    if !pp_marshal.is_null() {
+        unsafe { *pp_marshal = std::ptr::null_mut(); }
+    }
+    0 // S_OK
+}
+
+/// `HRESULT CoGetApartmentType(APTTYPE *pAptType, APTTYPEQUALIFIER *pAptQualifier)`
+pub extern "win64" fn co_get_apartment_type(
+    p_apt_type: *mut i32,
+    p_apt_qualifier: *mut i32,
+) -> i32 {
+    // APTTYPE_MTA = 1, APTTYPEQUALIFIER_NONE = 0
+    if !p_apt_type.is_null() {
+        unsafe { *p_apt_type = 1; }
+    }
+    if !p_apt_qualifier.is_null() {
+        unsafe { *p_apt_qualifier = 0; }
+    }
+    0 // S_OK
+}
+
 pub extern "win64" fn co_task_mem_realloc(
     ptr: *mut core::ffi::c_void,
     size: usize,

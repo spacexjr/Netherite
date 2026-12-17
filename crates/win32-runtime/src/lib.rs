@@ -60,7 +60,10 @@ pub mod teb;
 pub mod tls;
 pub mod unwind;
 pub mod vcruntime;
+pub mod win32_console;
+pub mod win32_memory;
 pub mod win32_process;
+pub mod winrt;
 pub mod win32_file;
 pub mod win32_registry;
 pub mod win32_time;
@@ -914,6 +917,8 @@ fn is_win32_family(library: &str) -> bool {
         || l.starts_with("werhandler")
         || l.contains("shcore")
         || l.contains("ntuser")
+        || l.starts_with("api-ms-win-core-threadpool")
+        || l.starts_with("api-ms-win-security")
 }
 
 /// Table of the implemented symbols.
@@ -950,6 +955,7 @@ const SYMBOLS: &[&str] = &[
     "FlsSetValue",
     "GetSystemInfo",
     "GetNativeSystemInfo",
+    "GlobalMemoryStatusEx",
     "memset",
     "memcpy",
     "memmove",
@@ -1442,7 +1448,10 @@ const SYMBOLS: &[&str] = &[
     "CoTaskMemFree",
     "CoInitializeEx",
     "CoCreateGuid",
+    "CoGetObjectContext",
+    "CoGetApartmentType",
     "GetCurrentPackageFamilyName",
+    "TrySubmitThreadpoolCallback",
 ];
 
 /// Address of a real implementation, or `None`.
@@ -1498,6 +1507,7 @@ pub fn implementation_address(symbol: &str) -> Option<u64> {
         "FlsSetValue" => address_of!(fls_set_value),
         "GetSystemInfo" => address_of!(get_system_info),
         "GetNativeSystemInfo" => address_of!(get_system_info),
+        "GlobalMemoryStatusEx" => address_of!(crate::win32_process::global_memory_status_ex),
         "memset" => address_of!(crate::memory::memset),
         "memcpy" => address_of!(crate::memory::memcpy),
         "memmove" => address_of!(crate::memory::memmove),
@@ -1968,6 +1978,7 @@ pub fn implementation_address(symbol: &str) -> Option<u64> {
         "GetModuleFileNameW" => address_of!(crate::win32_process::get_module_file_name_w),
         "GetModuleFileNameA" => address_of!(crate::win32_process::get_module_file_name_a),
         "GetCurrentPackageFamilyName" => address_of!(crate::win32_process::get_current_package_family_name),
+        "TrySubmitThreadpoolCallback" => address_of!(crate::win32_process::try_submit_threadpool_callback),
         "initWERHandler" => address_of!(crate::errors::init_wer_handler),
         "GetCommandLineW" => address_of!(crate::win32_process::get_command_line_w),
         "CommandLineToArgvW" => address_of!(crate::argv::command_line_to_argv_w),
@@ -1995,7 +2006,29 @@ pub fn implementation_address(symbol: &str) -> Option<u64> {
         "PtInRect" => address_of!(crate::win32_process::pt_in_rect),
         "IntersectRect" => address_of!(crate::win32_process::intersect_rect),
         "MessageBoxW" => address_of!(crate::win32_process::message_box_w),
+        "InitializeSListHead" => address_of!(crate::win32_process::initialize_slist_head),
+        "InterlockedPushEntrySList" => address_of!(crate::win32_process::interlocked_push_entry_slist),
         "MessageBoxA" => address_of!(crate::win32_process::message_box_a),
+        "CloseClipboard" => address_of!(crate::win32_process::close_clipboard),
+        "EmptyClipboard" => address_of!(crate::win32_process::empty_clipboard),
+        "OpenClipboard" => address_of!(crate::win32_process::open_clipboard),
+        "GetClipboardData" => address_of!(crate::win32_process::get_clipboard_data),
+        "SetClipboardData" => address_of!(crate::win32_process::set_clipboard_data),
+        "IsClipboardFormatAvailable" => address_of!(crate::win32_process::is_clipboard_format_available),
+        "ClipCursor" => address_of!(crate::win32_process::clip_cursor),
+        "ScreenToClient" => address_of!(crate::win32_process::screen_to_client),
+        "GetPointerType" => address_of!(crate::win32_process::get_pointer_type),
+        "RegisterRawInputDevices" => address_of!(crate::win32_process::register_raw_input_devices),
+        "GetRawInputData" => address_of!(crate::win32_process::get_raw_input_data),
+        "GetMessageExtraInfo" => address_of!(crate::win32_process::get_message_extra_info),
+        "TrackMouseEvent" => address_of!(crate::win32_process::track_mouse_event),
+        "SetCapture" => address_of!(crate::win32_process::set_capture),
+        "ReleaseCapture" => address_of!(crate::win32_process::release_capture),
+        "GetDpiForWindow" => address_of!(crate::win32_process::get_dpi_for_window),
+        "PeekMessageW" => address_of!(crate::win32_process::peek_message_w),
+        "TranslateMessage" => address_of!(crate::win32_process::translate_message),
+        "PostQuitMessage" => address_of!(crate::win32_process::post_quit_message),
+        "DispatchMessageW" => address_of!(crate::win32_process::dispatch_message_w),
         "GetSystemMetrics" => address_of!(crate::win32_process::get_system_metrics),
         "AdjustWindowRectEx" => address_of!(crate::win32_process::adjust_window_rect_ex),
         "MonitorFromPoint" => address_of!(crate::win32_process::monitor_from_point),
@@ -2004,6 +2037,16 @@ pub fn implementation_address(symbol: &str) -> Option<u64> {
         "LoadIconW" => address_of!(crate::win32_process::load_icon_w),
         "RegisterClassExW" => address_of!(crate::win32_process::register_class_ex_w),
         "CreateWindowExW" => address_of!(crate::win32_process::create_window_ex_w),
+        "CreateWindowExA" => address_of!(crate::win32_process::create_window_ex_a),
+        "MonitorFromRect" => address_of!(crate::win32_process::monitor_from_rect),
+        "MonitorFromWindow" => address_of!(crate::win32_process::monitor_from_window),
+        "SetCursor" => address_of!(crate::win32_process::set_cursor),
+        "GetWindowPlacement" => address_of!(crate::win32_process::get_window_placement),
+        "GetCurrentInputMessageSource" => address_of!(crate::win32_process::get_current_input_message_source),
+        "DwmSetWindowAttribute" => address_of!(crate::win32_process::dwm_set_window_attribute),
+        "WTSRegisterSessionNotification" => address_of!(crate::win32_process::wts_register_session_notification),
+        "WTSUnRegisterSessionNotification" => address_of!(crate::win32_process::wts_un_register_session_notification),
+        "SystemParametersInfoW" => address_of!(crate::win32_process::system_parameters_info_w),
         "RoGetActivationFactory" => address_of!(crate::win32_process::ro_get_activation_factory),
         "RoInitialize" => address_of!(crate::win32_process::ro_initialize),
         "RoUninitialize" => address_of!(crate::win32_process::ro_uninitialize),
@@ -2022,6 +2065,22 @@ pub fn implementation_address(symbol: &str) -> Option<u64> {
         "GetFileAttributesW" => address_of!(crate::win32_file::get_file_attributes_w),
         "CreateDirectoryW" => address_of!(crate::win32_file::create_directory_w),
         "CreateDirectoryA" => address_of!(crate::win32_file::create_directory_a),
+        "CreateFileA" => address_of!(crate::win32_file::create_file_a),
+        "CreateFileW" => address_of!(crate::win32_file::create_file_w),
+        "FindFirstFileExW" => address_of!(crate::win32_file::find_first_file_ex_w),
+        "GetFileTime" => address_of!(crate::win32_file::get_file_time),
+        "GetFileType" => address_of!(crate::win32_file::get_file_type),
+        "GetFullPathNameW" => address_of!(crate::win32_file::get_full_path_name_w),
+        "SetFileInformationByHandle" => address_of!(crate::win32_file::set_file_information_by_handle),
+        "SetFilePointerEx" => address_of!(crate::win32_file::set_file_pointer_ex),
+        "GetTempPathW" => address_of!(crate::win32_file::get_temp_path_w),
+        "GetTempPathA" => address_of!(crate::win32_file::get_temp_path_a),
+        "GetFileInformationByHandleEx" => address_of!(crate::win32_file::get_file_information_by_handle_ex),
+        "MoveFileExW" => address_of!(crate::win32_file::move_file_ex_w),
+        "DeviceIoControl" => address_of!(crate::win32_file::device_io_control),
+        "CreateFileMappingA" => address_of!(crate::win32_file::create_file_mapping_a),
+        "MapViewOfFile" => address_of!(crate::win32_file::map_view_of_file),
+        "UnmapViewOfFile" => address_of!(crate::win32_memory::unmap_view_of_file),
         "DeleteFileW" => address_of!(crate::win32_file::delete_file_w),
         "DeleteFileA" => address_of!(crate::win32_file::delete_file_a),
         "FindClose" => address_of!(crate::win32_file::find_close),
@@ -2041,6 +2100,9 @@ pub fn implementation_address(symbol: &str) -> Option<u64> {
         "CoTaskMemFree" => address_of!(crate::com::co_task_mem_free),
         "CoInitializeEx" => address_of!(crate::com::co_initialize_ex),
         "CoCreateGuid" => address_of!(crate::com::co_create_guid),
+        "CoGetObjectContext" => address_of!(crate::com::co_get_object_context),
+        "CoCreateFreeThreadedMarshaler" => address_of!(crate::com::co_create_free_threaded_marshaler),
+        "CoGetApartmentType" => address_of!(crate::com::co_get_apartment_type),
         "MddBootstrapInitialize2" => {
             address_of!(crate::winappruntime::mdd_bootstrap_initialize2)
         }
@@ -2332,6 +2394,97 @@ pub fn implementation_address(symbol: &str) -> Option<u64> {
         "?_CallInContext@_ContextCallback@details@Concurrency@@QEBAXV?$function@$$A6AXXZ@std@@_N@Z" => {
             address_of!(crate::msvcpp::call_in_context)
         }
+        // Already implemented (registered now)
+        "AllocConsole" => address_of!(crate::win32_console::alloc_console),
+        "GetConsoleMode" => address_of!(crate::win32_console::get_console_mode),
+        "SetConsoleMode" => address_of!(crate::win32_console::set_console_mode),
+        "ReadConsoleA" => address_of!(crate::win32_console::read_console_a),
+        "ReadConsoleW" => address_of!(crate::win32_console::read_console_w),
+        "WriteConsoleA" => address_of!(crate::win32_console::write_console_a),
+        "GetConsoleScreenBufferInfo" => address_of!(crate::win32_console::get_console_screen_buffer_info),
+        "SetConsoleTitleA" => address_of!(crate::win32_console::set_console_title_a),
+        "GetConsoleWindow" => address_of!(crate::win32_console::get_console_window),
+        "DebugBreak" => address_of!(crate::win32_process::debug_break),
+        "CloseHandle" => address_of!(crate::win32_file::close_handle),
+        "UnmapViewOfFile" => address_of!(crate::win32_memory::unmap_view_of_file),
+        "VirtualAlloc" => address_of!(crate::win32_memory::virtual_alloc),
+        "VirtualFree" => address_of!(crate::win32_memory::virtual_free),
+        "VirtualProtect" => address_of!(crate::win32_memory::virtual_protect),
+        "VirtualQuery" => address_of!(crate::win32_memory::virtual_query),
+        "GetCurrentDirectoryW" => address_of!(crate::win32_process::get_current_directory_w),
+        "GetStdHandle" => address_of!(crate::win32_process::get_std_handle),
+        "GetCurrentProcessorNumber" => address_of!(crate::win32_process::get_current_processor_number),
+        "SetThreadAffinityMask" => address_of!(crate::win32_process::set_thread_affinity_mask),
+        "RtlLookupFunctionEntry" => address_of!(crate::unwind::rtl_lookup_function_entry),
+        "RtlVirtualUnwind" => address_of!(crate::unwind::rtl_virtual_unwind),
+        "GetSystemTime" => address_of!(crate::win32_time::get_system_time),
+        "GetSystemTimePreciseAsFileTime" => address_of!(crate::win32_time::get_system_time_precise_as_file_time),
+        "GetTimeZoneInformation" => address_of!(crate::win32_time::get_time_zone_information),
+        "SystemTimeToFileTime" => address_of!(crate::win32_time::system_time_to_file_time),
+        "IsWow64Process2" => address_of!(crate::win32_process::is_wow64_process2),
+        "GetExitCodeProcess" => address_of!(crate::win32_process::get_exit_code_process),
+        "GetExitCodeThread" => address_of!(crate::win32_process::get_exit_code_thread),
+        "OpenProcessToken" => address_of!(crate::win32_process::open_process_token),
+        "OpenThread" => address_of!(crate::win32_process::open_thread),
+        "SetThreadPriority" => address_of!(crate::win32_process::set_thread_priority),
+        "TerminateProcess" => address_of!(crate::win32_process::terminate_process),
+        "K32GetProcessMemoryInfo" => address_of!(crate::win32_process::k32_get_process_memory_info),
+        "CreateThread" => address_of!(crate::win32_process::create_thread),
+        "ConvertThreadToFiber" => address_of!(crate::win32_process::convert_thread_to_fiber),
+        "CreateFiber" => address_of!(crate::win32_process::create_fiber),
+        "DeleteFiber" => address_of!(crate::win32_process::delete_fiber),
+        "SwitchToFiber" => address_of!(crate::win32_process::switch_to_fiber),
+        "ConvertFiberToThread" => address_of!(crate::win32_process::convert_fiber_to_thread),
+        "GetSystemPowerStatus" => address_of!(crate::win32_process::get_system_power_status),
+        "VerifyVersionInfoW" => address_of!(crate::win32_process::verify_version_info_w),
+        "VerifyVersionInfoA" => address_of!(crate::win32_process::verify_version_info_a),
+        "VerSetConditionMask" => address_of!(crate::win32_process::ver_set_condition_mask),
+        "RoFailFastWithErrorContext" => address_of!(crate::win32_process::ro_fail_fast_with_error_context),
+        "AssocQueryStringW" => address_of!(crate::win32_process::assoc_query_string_w),
+        "GetAdaptersAddresses" => address_of!(crate::win32_process::get_adapters_addresses),
+        "RtlCaptureContext" => address_of!(crate::win32_process::rtl_capture_context),
+        "GetLocaleInfoEx" => address_of!(crate::win32_process::get_locale_info_ex),
+        "GetUserDefaultLocaleName" => address_of!(crate::win32_process::get_user_default_locale_name),
+        "CryptAcquireContextA" => address_of!(crate::win32_process::crypt_acquire_context_a),
+        "CryptAcquireContextW" => address_of!(crate::win32_process::crypt_acquire_context_w),
+        "CryptCreateHash" => address_of!(crate::win32_process::crypt_create_hash),
+        "CryptDecrypt" => address_of!(crate::win32_process::crypt_decrypt),
+        "CryptDestroyHash" => address_of!(crate::win32_process::crypt_destroy_hash),
+        "CryptDestroyKey" => address_of!(crate::win32_process::crypt_destroy_key),
+        "CryptEnumProvidersW" => address_of!(crate::win32_process::crypt_enum_providers_w),
+        "CryptExportKey" => address_of!(crate::win32_process::crypt_export_key),
+        "CryptGenRandom" => address_of!(crate::win32_process::crypt_gen_random),
+        "CryptGetProvParam" => address_of!(crate::win32_process::crypt_get_prov_param),
+        "CryptGetUserKey" => address_of!(crate::win32_process::crypt_get_user_key),
+        "CryptReleaseContext" => address_of!(crate::win32_process::crypt_release_context),
+        "CryptSetHashParam" => address_of!(crate::win32_process::crypt_set_hash_param),
+        "CryptSignHashW" => address_of!(crate::win32_process::crypt_sign_hash_w),
+        "AdjustTokenPrivileges" => address_of!(crate::win32_process::adjust_token_privileges),
+        "LookupPrivilegeValueA" => address_of!(crate::win32_process::lookup_privilege_value_a),
+        "CertCloseStore" => address_of!(crate::win32_process::cert_close_store),
+        "CertDuplicateCertificateContext" => address_of!(crate::win32_process::cert_duplicate_certificate_context),
+        "CertEnumCertificatesInStore" => address_of!(crate::win32_process::cert_enum_certificates_in_store),
+        "CertFindCertificateInStore" => address_of!(crate::win32_process::cert_find_certificate_in_store),
+        "CertFreeCertificateContext" => address_of!(crate::win32_process::cert_free_certificate_context),
+        "CertGetCertificateContextProperty" => address_of!(crate::win32_process::cert_get_certificate_context_property),
+        "CertOpenStore" => address_of!(crate::win32_process::cert_open_store),
+        "ChoosePixelFormat" => address_of!(crate::win32_process::choose_pixel_format),
+        "DescribePixelFormat" => address_of!(crate::win32_process::describe_pixel_format),
+        "SetPixelFormat" => address_of!(crate::win32_process::set_pixel_format),
+        "SwapBuffers" => address_of!(crate::win32_process::swap_buffers),
+        "SysFreeString" => address_of!(crate::win32_process::sys_free_string),
+        "SysStringLen" => address_of!(crate::win32_process::sys_string_len),
+        "WSACloseEvent" => address_of!(crate::winsock::wsa_close_event),
+        "WSACreateEvent" => address_of!(crate::winsock::wsa_create_event),
+        "WSAEnumNetworkEvents" => address_of!(crate::winsock::wsa_enum_network_events),
+        "WSAEventSelect" => address_of!(crate::winsock::wsa_event_select),
+        "WSAIoctl" => address_of!(crate::winsock::wsa_ioctl),
+        "WSAResetEvent" => address_of!(crate::winsock::wsa_reset_event),
+        "WSASetEvent" => address_of!(crate::winsock::wsa_set_event),
+        "WSAWaitForMultipleEvents" => address_of!(crate::winsock::wsa_wait_for_multiple_events),
+        "freeaddrinfo" => address_of!(crate::winsock::freeaddrinfo),
+        "getaddrinfo" => address_of!(crate::winsock::getaddrinfo),
+        "inet_ntop" => address_of!(crate::winsock::inet_ntop),
         _ => return None,
     };
     Some(address)
@@ -2379,6 +2532,16 @@ impl NativeImports {
             return implementation_address(symbol);
         }
 
+        // Non-family C/C++ libraries: serve a generic stub so the PE's imports
+        // resolve (returns 0). Real implementations come later.
+        if lib_lower.starts_with("microsoft.xbox.services.c.thunks")
+            || lib_lower.starts_with("libhttpclient")
+            || lib_lower.starts_with("playfabmultiplayergdk")
+            || lib_lower.starts_with("fmod")
+            || lib_lower.starts_with("cohtml")
+        {
+            return Some(crate::win32_process::generic_stub as *const () as usize as u64);
+        }
         if library.is_empty()
             || is_kernel_family(library)
             || is_crt_family(library)
@@ -2404,6 +2567,12 @@ impl NativeImports {
             return crate::winsock::ordinal_address(ordinal);
         }
         if library.eq_ignore_ascii_case("oleaut32.dll") {
+            if ordinal == 6 {
+                return implementation_address("SysFreeString");
+            }
+            if ordinal == 7 {
+                return implementation_address("SysStringLen");
+            }
             if ordinal == 200 {
                 return implementation_address("GetErrorInfo");
             }
@@ -2490,7 +2659,7 @@ mod tests {
             .resolve("KERNEL32.dll", "GetCurrentThreadId")
             .is_some());
         assert!(imports.resolve("d3d11.dll", "GetCurrentThreadId").is_none());
-        assert!(imports.resolve("KERNEL32.dll", "CreateFileW").is_none());
+        assert!(imports.resolve("KERNEL32.dll", "DefinitelyNotARealImport").is_none());
         for symbol in [
             "__stdio_common_vfprintf",
             "__stdio_common_vfprintf_s",
@@ -2540,7 +2709,7 @@ mod tests {
             );
         }
         // The allocator family must not answer unrelated libraries.
-        assert!(imports.resolve("fmod.dll", "malloc").is_none());
+        assert!(imports.resolve("d3d11.dll", "malloc").is_none());
     }
 
     #[test]

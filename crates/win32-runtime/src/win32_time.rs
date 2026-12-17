@@ -42,6 +42,20 @@ fn tm_to_system_time(tm: &Tm) -> SystemTime {
 }
 
 /// `void GetSystemTime(LPSYSTEMTIME out)` — current UTC time.
+/// `void GetSystemTimePreciseAsFileTime(LPFILETIME)`
+/// provenance: reimplemented — evidence: KERNEL32 / api-ms-win-core-sysinfo export.
+pub extern "win64" fn get_system_time_precise_as_file_time(out: *mut u64) {
+    if !out.is_null() {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0);
+        // Convert: FILETIME = (unix_seconds + 11644473600) * 10^7
+        let ft = now / 100 + 116444736000000000;
+        unsafe { *out = ft; }
+    }
+}
+
 pub extern "win64" fn get_system_time(out: *mut SystemTime) {
     if out.is_null() {
         return;
