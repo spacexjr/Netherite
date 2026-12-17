@@ -626,6 +626,15 @@ pub const CANDIDATE_METHODS: &[CandidateMethod] = &[
     ),
     candidate(
         IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0,
+        0xc8,
+        "XUserGetGamertag",
+        Confidence::Low,
+        "RTTI shows XalApiWrapper::userGetGamertag with 5 args (XUser*, enum, \
+         size_t, char*, size_t*); slot 0xc8 forwards 5 pointers, types \
+         unverified",
+    ),
+    candidate(
+        IID_01ACD177_91F9_4763_A38E_CCBB55CE32E0,
         0x110,
         "XUserUnregisterForChangeEvent",
         Confidence::Medium,
