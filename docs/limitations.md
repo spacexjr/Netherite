@@ -87,6 +87,10 @@ evidência. "Arquivo criado" não conta como implementação (AGENTS.md §6).
   aridade compatível com vários slots de 2 args (`0x28`/`0x48`/`0x58`/
   `0x60`/`0x68`/`0x98`/`0xc0`) e não puderam ser atribuídos sem evidência
   de call site — permanecem stubs `E_NOTIMPL`.
+  Análise dos thunks (objdump) confirmou que todos despacham via
+  `QueryApiImpl` + vtable slot correspondente, sem nome embutido; o mapeamento
+  nome→slot exige xref de call site (Ghidra), não disponível sem
+  `GHIDRA_INSTALL_DIR`.
 - Slots sem nome confiável: `0x28`, `0x48`, `0x60`, `0x68`, `0x98`, `0xc0`
   (a aridade não distingue as APIs; RTTI não dá xref direto).
 - Ainda **não** confirmados: o nome da interface `01ACD177…` ("XUser" é
@@ -373,6 +377,16 @@ loader: precisam ser reconstruídos. Estado atual:
   `wcsstr` têm implementação real. `__intrinsic_setjmp`/`longjmp` não
   implementados (sem layout do jmp_buf). `__std_exception_*` assumem layout
   MSVC x64 (vptr@0, _What@8, _DoFree@16).
+  `__std_type_info_*` validados contra MSVC VCRUNTIME140.dll (fixtures em
+  `scripts/vcruntime-msvc-fixture.*`): `__std_type_info_data` tem cached name
+  em +0, marcador '.' em +8 e nome decorado em +9; hash é FNV-1a 64-bit
+  (`0xcbf29ce484222325`/`0x100000001b3`) sobre +9 com fold
+  `hash ^ (hash >> 32)`; compare é strcmp sobre +9. `__std_type_info_name`
+  aceita 2 args (`_Data`, `_RootNode`) por ABI; demangling via `__unDName`
+  **não** implementado — retorna o nome decorado quando não há cached name,
+  portanto `type_info::name()` devolve o nome decorado, não o demangled.
+  `TypeDescriptor` (RTTI) mantém nome em +16 e usa helper separado
+  `type_descriptor_name`.
 - **`basic_ostream`/`basic_istream` e `std::cout`** (`msvcpp_iostream.rs`):
   o layout foi medido no executável original
   (`analysis/reports/exe-ostream-refs.txt`, gerado por

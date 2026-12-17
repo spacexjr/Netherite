@@ -27,22 +27,56 @@ pub extern "win64" fn purecall() -> ! {
     crate::crt_runtime::terminate()
 }
 
-/// `const char* __std_type_info_name(const type_info*)`.
-pub extern "win64" fn std_type_info_name(td: *const TypeDescriptor) -> *const i8 {
+/// `const char* __std_type_info_name(__std_type_info_data*, __type_info_node*)`.
+///
+/// MSVC layout: cached (demangled) name pointer at offset 0, a marker byte
+/// at offset 8, and the decorated name at offset 9. Demangling (`__unDName`)
+/// is not implemented, so when no cached name is present the decorated name
+/// (offset 9) is returned. `_RootNode` is accepted for ABI compatibility and
+/// ignored.
+/// provenance: reconstructed — evidence: VCRUNTIME140.dll `exp___std_type_info_name`
+/// (Hopper decompilation, offset rcx+9, cached ptr at rcx+0).
+pub extern "win64" fn std_type_info_name(
+    data: *mut u8,
+    _root: *mut c_void,
+) -> *const i8 {
+    if data.is_null() {
+        return std::ptr::null();
+    }
+    // SAFETY: data points at a __std_type_info_data (or compatible) buffer.
+    unsafe {
+        let cached = *(data as *const *const i8);
+        if !cached.is_null() {
+            return cached;
+        }
+        data.add(9) as *const i8
+    }
+}
+
+/// Helper for the internal `TypeDescriptor` (RTTI) representation, whose
+/// decorated name lives at offset 16. Used by exception handling; not an
+/// exported VCRUNTIME symbol.
+pub fn type_descriptor_name(td: *const TypeDescriptor) -> *const i8 {
     if td.is_null() {
         return std::ptr::null();
     }
-    // SAFETY: caller passes a valid TypeDescriptor; name starts at offset 16.
+    // SAFETY: TypeDescriptor has the decorated name at offset 16.
     unsafe { (td as *const u8).add(16) as *const i8 }
 }
 
-/// `int __std_type_info_compare(const type_info*, const type_info*)`.
-pub extern "win64" fn std_type_info_compare(
-    a: *const TypeDescriptor,
-    b: *const TypeDescriptor,
-) -> i32 {
-    let na = std_type_info_name(a);
-    let nb = std_type_info_name(b);
+/// `int __std_type_info_compare(__std_type_info_data*, __std_type_info_data*)`.
+pub extern "win64" fn std_type_info_compare(a: *const u8, b: *const u8) -> i32 {
+    if a == b {
+        return 0;
+    }
+    if a.is_null() {
+        return -1;
+    }
+    if b.is_null() {
+        return 1;
+    }
+    let na = unsafe { a.add(9) as *const i8 };
+    let nb = unsafe { b.add(9) as *const i8 };
     if na.is_null() && nb.is_null() {
         return 0;
     }
@@ -56,24 +90,27 @@ pub extern "win64" fn std_type_info_compare(
     unsafe { strcmp(na, nb) }
 }
 
-/// `size_t __std_type_info_hash(const type_info*)`.
-pub extern "win64" fn std_type_info_hash(td: *const TypeDescriptor) -> usize {
-    let name = std_type_info_name(td);
-    if name.is_null() {
+/// `size_t __std_type_info_hash(__std_type_info_data*)`.
+///
+/// FNV-1a 64-bit over the decorated name at offset 9, then folded
+/// (`hash ^ (hash >> 32)`), matching MSVC VCRUNTIME140.
+/// provenance: reconstructed — evidence: VCRUNTIME140.dll `exp___std_type_info_hash`.
+pub extern "win64" fn std_type_info_hash(data: *const u8) -> usize {
+    if data.is_null() {
         return 0;
     }
-    let mut hash: usize = 5381;
-    let mut p = name;
+    let mut h: u64 = 0xcbf29ce484222325;
+    let mut p = unsafe { data.add(9) };
     loop {
-        // SAFETY: name is NUL-terminated.
-        let c = unsafe { *p as u8 };
+        let c = unsafe { *p };
         if c == 0 {
             break;
         }
-        hash = hash.wrapping_mul(33).wrapping_add(c as usize);
+        h ^= c as u64;
+        h = h.wrapping_mul(0x100000001b3);
         p = unsafe { p.add(1) };
     }
-    hash
+    (h ^ (h >> 32)) as usize
 }
 
 /// `__std_exception_copy(dest, src)` — copy an MSVC `std::exception`. The
@@ -271,6 +308,51 @@ mod tests {
     #[test]
     fn std_exception_destroy_null_is_noop() {
         std_exception_destroy(std::ptr::null_mut());
+    }
+
+    #[test]
+    fn std_type_info_name_compare_hash() {
+        // Build two __std_type_info_data buffers: cached ptr @0, marker '.' @8,
+        // decorated name @9.
+        let mut d1 = [0u8; 32];
+        let mut d2 = [0u8; 32];
+        unsafe {
+            // marker + name
+            d1[8] = b'.';
+            std::ptr::copy_nonoverlapping(b"Foo\0".as_ptr(), d1.as_mut_ptr().add(9), 4);
+            d2[8] = b'.';
+            std::ptr::copy_nonoverlapping(b"Bar\0".as_ptr(), d2.as_mut_ptr().add(9), 4);
+        }
+        let p1 = d1.as_mut_ptr();
+        let p2 = d2.as_mut_ptr();
+        // name returns the decorated name (offset 9) when not cached
+        assert_eq!(unsafe { std::ffi::CStr::from_ptr(std_type_info_name(p1, std::ptr::null_mut())) }
+            .to_str().unwrap(), "Foo");
+        // compare returns nonzero for different names
+        assert_ne!(std_type_info_compare(p1, p2), 0);
+        assert_eq!(std_type_info_compare(p1, p1), 0);
+        // hash is deterministic and differs
+        assert_eq!(std_type_info_hash(p1), std_type_info_hash(p1));
+        assert_ne!(std_type_info_hash(p1), std_type_info_hash(p2));
+        // cached-name path: set offset 0 to a cached pointer and verify it's returned
+        let cached = b"cached\0".as_ptr() as *const i8;
+        unsafe { *(p1 as *mut *const i8) = cached; }
+        assert_eq!(unsafe { std::ffi::CStr::from_ptr(std_type_info_name(p1, std::ptr::null_mut())) }
+            .to_str().unwrap(), "cached");
+        // restore for hash check
+        unsafe { *(p1 as *mut *const i8) = std::ptr::null(); }
+        // Known MSVC value: decorated name ".H" -> hash over "H" == 12638232278978672507
+        let mut dh = [0u8; 32];
+        unsafe {
+            dh[8] = b'.';
+            dh[9] = b'H';
+            dh[10] = 0;
+        }
+        assert_eq!(std_type_info_hash(dh.as_ptr()), 12638232278978672507usize);
+        // null handling
+        assert!(std_type_info_name(std::ptr::null_mut(), std::ptr::null_mut()).is_null());
+        assert_eq!(std_type_info_hash(std::ptr::null()), 0);
+        assert_eq!(std_type_info_compare(std::ptr::null(), std::ptr::null()), 0);
     }
 
     #[repr(C, align(16))]

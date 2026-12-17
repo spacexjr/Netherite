@@ -340,7 +340,7 @@ pub extern "win64" fn cxx_frame_handler3(
                 if ct.p_type != 0 {
                     let td_addr = throw_image_base as usize + ct.p_type as usize;
                     let name =
-                        crate::vcruntime::std_type_info_name(td_addr as *const TypeDescriptor);
+                        crate::vcruntime::type_descriptor_name(td_addr as *const TypeDescriptor);
                     thrown_type_names.push(name);
                 }
             }
@@ -365,7 +365,7 @@ pub extern "win64" fn cxx_frame_handler3(
             let matches = if is_ellipsis {
                 true
             } else {
-                let catch_name = crate::vcruntime::std_type_info_name(
+                let catch_name = crate::vcruntime::type_descriptor_name(
                     (image_base as usize + ht.disp_type as usize) as *const TypeDescriptor,
                 );
                 if catch_name.is_null() {
@@ -524,7 +524,7 @@ pub extern "win64" fn cxx_frame_handler4(
                     let ct = unsafe { &*(ct_addr as *const crate::x64_eh::CatchableType) };
                     if ct.p_type != 0 {
                         let td_addr = throw_image_base as usize + ct.p_type as usize;
-                        let name = crate::vcruntime::std_type_info_name(
+                        let name = crate::vcruntime::type_descriptor_name(
                             td_addr as *const crate::x64_eh::TypeDescriptor,
                         );
                         thrown_type_names.push(name);
@@ -657,7 +657,7 @@ pub extern "win64" fn cxx_frame_handler4(
                 let matches = if is_ellipsis {
                     true
                 } else {
-                    let catch_name = crate::vcruntime::std_type_info_name(
+                    let catch_name = crate::vcruntime::type_descriptor_name(
                         image_base.saturating_add(catch_disp_type as u64)
                             as *const crate::x64_eh::TypeDescriptor,
                     );
