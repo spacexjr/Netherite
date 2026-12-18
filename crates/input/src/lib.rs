@@ -253,6 +253,51 @@ pub fn list_event_devices() -> Vec<std::path::PathBuf> {
     out
 }
 
+/// Lista caminhos /dev/input/js* (joydev) disponíveis (gamepads legados).
+pub fn list_js_devices() -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    if let Ok(entries) = std::fs::read_dir("/dev/input") {
+        for e in entries.flatten() {
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with("js") {
+                out.push(e.path());
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// Tenta abrir um gamepad pelo caminho jsN e ler o número de eixos/botões.
+/// Retorna (num_axes, num_buttons) se sucesso.
+pub fn probe_js_device(path: &std::path::Path) -> Option<(u8, u8)> {
+    use std::fs::OpenOptions;
+    use std::os::unix::io::AsRawFd;
+    let f = OpenOptions::new().read(true).open(path).ok()?;
+    // JSIOCGAXES = 0x80016a11, JSIOCGBUTTONS = 0x80016a12 (Linux joydev).
+    const JSIOCGAXES: u64 = 0x80016a11;
+    const JSIOCGBUTTONS: u64 = 0x80016a12;
+    let fd = f.as_raw_fd();
+    let mut axes: u8 = 0;
+    let mut buttons: u8 = 0;
+    unsafe {
+        // ioctl(fd, JSIOCGAXES, &axes)
+        libc_ioctl(fd, JSIOCGAXES, &mut axes as *mut u8 as usize);
+        libc_ioctl(fd, JSIOCGBUTTONS, &mut buttons as *mut u8 as usize);
+    }
+    Some((axes, buttons))
+}
+
+extern "C" {
+    fn ioctl(fd: i32, request: u64, ...) -> i32;
+}
+fn libc_ioctl(fd: i32, request: u64, arg: usize) {
+    unsafe {
+        ioctl(fd, request, arg);
+    }
+}
+
 
 #[cfg(test)]
 mod tests {
