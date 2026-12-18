@@ -16,6 +16,8 @@
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+const SIGTRAP: i32 = 5;
+const SIGABRT: i32 = 6;
 const SIGILL: i32 = 4;
 const SIGBUS: i32 = 7;
 const SIGSEGV: i32 = 11;
@@ -113,7 +115,7 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
         0
     };
     eprintln!(
-        "[netherite] dladdr: ret={dlret} symbol={dlname} +0x{dloffset:x} lib={}",
+        "[netherite] dladdr: ret={dlret} symbol={dlname} +0x{dloffset:x} lib={} fbase=0x{:x}",
         if !dlinfo.dli_fname.is_null() {
             unsafe {
                 std::ffi::CStr::from_ptr(dlinfo.dli_fname)
@@ -122,7 +124,8 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
             }
         } else {
             String::from("<none>")
-        }
+        },
+        dlinfo.dli_fbase as usize
     );
     eprintln!(
         "[netherite] signal {signal}: rip=0x{rip:x} (image+0x{rva:x}) \
@@ -212,7 +215,30 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
         "[netherite]   ret@rsp = 0x{ret0:x} (image+0x{:x})",
         ret0.wrapping_sub(base)
     );
-    // Skip libc backtrace (can hang); rely on rsp return address above.
+    // Print backtrace using libc backtrace().
+    let mut bt: [*mut c_void; 64] = [std::ptr::null_mut(); 64];
+    let n = unsafe { backtrace(bt.as_mut_ptr(), 64) };
+    eprintln!("[netherite] backtrace ({n} frames):");
+    for i in 0..n as usize {
+        let mut dlinfo = DlInfo {
+            dli_fname: std::ptr::null(),
+            dli_fbase: std::ptr::null_mut(),
+            dli_sname: std::ptr::null(),
+            dli_saddr: std::ptr::null_mut(),
+        };
+        let dlret = unsafe { dladdr(bt[i], &mut dlinfo) };
+        let name = if dlret != 0 && !dlinfo.dli_sname.is_null() {
+            unsafe { std::ffi::CStr::from_ptr(dlinfo.dli_sname).to_string_lossy().into_owned() }
+        } else {
+            String::from("<unknown>")
+        };
+        let lib = if dlret != 0 && !dlinfo.dli_fname.is_null() {
+            unsafe { std::ffi::CStr::from_ptr(dlinfo.dli_fname).to_string_lossy().into_owned() }
+        } else {
+            String::from("<none>")
+        };
+        eprintln!("  #{}: 0x{:x} {}+0x{:x} ({})", i, bt[i] as usize, name, bt[i] as usize - dlinfo.dli_saddr as usize, lib);
+    }
     eprintln!("[netherite] no signal handler is faked; aborting");
     std::process::abort();
 }
@@ -227,7 +253,7 @@ pub fn install(image_base: u64) {
         _pad: 0,
         restorer: 0,
     };
-    for signal in [SIGILL, SIGBUS, SIGSEGV] {
+    for signal in [SIGTRAP, SIGABRT, SIGILL, SIGBUS, SIGSEGV] {
         // SAFETY: `action` matches the glibc ABI for `sigaction`.
         unsafe {
             sigaction(signal, &action, std::ptr::null_mut());

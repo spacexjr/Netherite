@@ -369,19 +369,40 @@ const GAME_MARKER: &str = "Minecraft.Windows.exe";
 const GAME_DIR_ENV: &str = "NETHERITE_GAME_DIR";
 const DEFAULT_TARGET: &str = "./Minecraft26.63GDK";
 
-// Helper for the naked guard dispatcher: logs the target, records it, and
-// returns the target if it lies in the PE .text range, otherwise 0.
+// Helper for the naked guard dispatcher: validates `target` against the PE's
+// CFG function table (GuardCFFunctionTable) instead of the whole .text range.
+// Returning the target means "valid, dispatch"; 0 means "invalid, skip".
+// provenance: reconstructed — evidence: Load Config GuardCFFunctionTable/Count.
 extern "C" fn guard_helper(target: usize) -> usize {
-    eprintln!("[guard] dispatch invoked target=0x{target:x}");
     segv::LAST_GUARD_TARGET.store(target as u64, std::sync::atomic::Ordering::Relaxed);
     let base = unsafe { IMAGE_BASE };
-    let ts = base + 0x1000;
-    let te = base + 0xeec7a86;
-    if target >= ts && target < te {
-        target
-    } else {
-        0
+    if base == 0 || target < base {
+        return 0;
     }
+    if target < base {
+        return 0;
+    }
+    let rva = (target - base) as u32;
+    // CFG table: VA 0x14f89d140, count 0x40b87, 4-byte RVAs (GuardFlags 0x10500,
+    // no export-suppression info -> 4 bytes per entry).
+    const TABLE_VA: usize = 0x14f89d140;
+    const COUNT: usize = 0x40b87;
+    let table = TABLE_VA as *const u32;
+    // Binary search in the sorted RVA table.
+    let mut lo: usize = 0;
+    let mut hi: usize = COUNT;
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        let val = unsafe { *table.add(mid) };
+        if val == rva {
+            return target;
+        } else if val < rva {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    0
 }
 
 // Pure-assembly guard dispatcher. We must NOT call a Rust helper here: guard_disp
@@ -393,24 +414,20 @@ extern "C" fn guard_helper(target: usize) -> usize {
 #[unsafe(naked)]
 unsafe extern "C" fn guard_disp() {
     core::arch::naked_asm!(
+        "sub    rsp, 8",                  // align stack before calling Rust fn
+        "mov    rcx, rax",                // rcx = target (1st arg)
         "lea    r11, [rip + {last}]",
         "mov    [r11], rax",              // LAST_GUARD_TARGET = rax
-        // r8 = TEXT_START, r9 = TEXT_END (loaded from statics)
-        "lea    r8,  [rip + {ts}]",
-        "mov    r8,  [r8]",
-        "lea    r9,  [rip + {te}]",
-        "mov    r9,  [r9]",
-        "cmp    rax, r8",
-        "jb     1f",                      // below text range -> fail
-        "cmp    rax, r9",
-        "jae    1f",                      // at/above text end -> fail
-        "jmp    rax",                     // in range: dispatch
+        "call   {helper}",                // guard_helper(target) -> rax
+        "add    rsp, 8",                  // restore stack
+        "test   rax, rax",
+        "jz     1f",                      // invalid -> return 0
+        "jmp    rax",                     // valid -> dispatch
         "1:",
-        "xor    eax, eax",                 // return 0 (failure)
+        "xor    eax, eax",
         "ret",
         last = sym segv::LAST_GUARD_TARGET,
-        ts   = sym TEXT_START,
-        te   = sym TEXT_END,
+        helper = sym guard_helper,
     );
 }
 

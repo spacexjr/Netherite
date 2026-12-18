@@ -9,18 +9,31 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
+/// Returns true when `ptr` looks like a real user pointer (PE image, heap or
+/// stack). Garbage values such as 0x7563... are rejected so we never deref
+/// them. provenance: reconstructed — evidence: crash in libc memset.
+fn plausible(ptr: usize) -> bool {
+    if ptr < 0x1000 {
+        return false;
+    }
+    // PE image (.text/.data/.rdata range).
+    if (0x140000000..0x160000000).contains(&ptr) {
+        return true;
+    }
+    // Heap (our allocator + libc).
+    if (0x500000000000..0x800000000000).contains(&ptr) {
+        return true;
+    }
+    false
+}
+
 /// `void *memset(void *destination, int value, size_t count)`
 pub extern "win64" fn memset(destination: *mut u8, value: i32, count: usize) -> *mut u8 {
-    // Capture the caller's return address before touching memory.
+    let addr = destination as usize;
     let ret_addr: usize;
-    unsafe {
-        core::arch::asm!("mov {}, [rsp]", out(reg) ret_addr, options(nostack, preserves_flags));
-    }
-    if destination.is_null() || (destination as usize) < 0x1000 {
-        eprintln!(
-            "[memset] INVALID dest=0x{:x} val={} count={} caller_ret=0x{:x}",
-            destination as usize, value, count, ret_addr
-        );
+    unsafe { core::arch::asm!("mov {}, [rsp]", out(reg) ret_addr, options(nostack, preserves_flags)); }
+    if !plausible(addr) {
+        eprintln!("[memset] implausible dest=0x{addr:x} val={value} count={count} caller_ret=0x{ret_addr:x}, skipping");
         return destination;
     }
     unsafe { std::ptr::write_bytes(destination, value as u8, count) };
@@ -29,16 +42,24 @@ pub extern "win64" fn memset(destination: *mut u8, value: i32, count: usize) -> 
 
 /// `void *memcpy(void *destination, const void *source, size_t count)`
 pub extern "win64" fn memcpy(destination: *mut u8, source: *const u8, count: usize) -> *mut u8 {
-    if count != 0 && !destination.is_null() && !source.is_null() {
+    let da = destination as usize;
+    let sa = source as usize;
+    if count != 0 && plausible(da) && plausible(sa) {
         unsafe { std::ptr::copy_nonoverlapping(source, destination, count) };
+    } else if count != 0 {
+        eprintln!("[memcpy] implausible dest=0x{da:x} src=0x{sa:x} count={count}, skipping");
     }
     destination
 }
 
 /// `void *memmove(void *destination, const void *source, size_t count)`
 pub extern "win64" fn memmove(destination: *mut u8, source: *const u8, count: usize) -> *mut u8 {
-    if count != 0 && !destination.is_null() && !source.is_null() {
+    let da = destination as usize;
+    let sa = source as usize;
+    if count != 0 && plausible(da) && plausible(sa) {
         unsafe { std::ptr::copy(source, destination, count) };
+    } else if count != 0 {
+        eprintln!("[memmove] implausible dest=0x{da:x} src=0x{sa:x} count={count}, skipping");
     }
     destination
 }

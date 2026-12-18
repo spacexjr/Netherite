@@ -279,6 +279,7 @@ extern "C" fn unimplemented_import(record: *const StubRecord) -> ! {
     };
     eprintln!("[netherite] UNIMPLEMENTED import {library}!{symbol}{kind} (call #{calls})");
     eprintln!("[netherite] refusing to return a fabricated success; aborting");
+    let _ = std::io::Write::flush(&mut std::io::stderr());
     std::process::abort();
 }
 

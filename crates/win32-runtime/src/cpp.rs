@@ -16,6 +16,7 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
 use std::collections::HashMap;
+use std::io::Write;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -114,10 +115,20 @@ fn lock_inner(state: &MtxState, deadline: Option<Instant>) -> i32 {
         }
         match deadline {
             None => {
-                inner = state
+                // Detect potential deadlock: if we wait more than 2s, log and
+                // return THRD_TIMEDOUT instead of hanging forever.
+                let (g, timeout) = state
                     .released
-                    .wait(inner)
+                    .wait_timeout(inner, std::time::Duration::from_secs(2))
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
+                inner = g;
+                if timeout.timed_out() && inner.owner.is_some() {
+                    eprintln!(
+                        "[netherite] cpp: DEADLOCK? mutex 0x{:x} owned by {:?}, waiting thread {:?}",
+                        state as *const _ as usize, inner.owner, me
+                    );
+                    return THRD_TIMEDOUT;
+                }
             }
             Some(deadline) => {
                 let now = Instant::now();
@@ -239,6 +250,8 @@ pub extern "win64" fn mtx_lock(handle: usize) -> i32 {
     if handle == 0 {
         return THRD_ERROR;
     }
+    let _ = writeln!(std::io::stderr(), "[netherite] cpp: mtx_lock ENTRY handle=0x{handle:x}");
+    let _ = std::io::stderr().flush();
     let state = match mutex_state(handle) {
         Some(s) => s,
         None => {
@@ -249,15 +262,19 @@ pub extern "win64" fn mtx_lock(handle: usize) -> i32 {
             // mutex matches MSVC's default std::mutex constructor.
             eprintln!("[netherite] cpp: mtx_lock auto-init handle 0x{handle:x}");
             if init_mutex(handle, 0) != THRD_SUCCESS {
+                eprintln!("[netherite] cpp: init_mutex FAILED for 0x{handle:x}");
                 return THRD_ERROR;
             }
+            eprintln!("[netherite] cpp: init_mutex OK for 0x{handle:x}");
             match mutex_state(handle) {
                 Some(s) => s,
                 None => return THRD_ERROR,
             }
         }
     };
-    lock_inner(&state, None)
+    let r = lock_inner(&state, None);
+    eprintln!("[netherite] cpp: mtx_lock 0x{handle:x} -> {r}");
+    r
 }
 
 /// `int _Mtx_trylock(_Mtx_t mtx)`

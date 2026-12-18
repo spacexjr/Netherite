@@ -140,6 +140,7 @@ pub extern "win64" fn quick_exit(status: i32) -> ! {
 
 /// `void abort(void)` — raise SIGABRT and terminate.
 pub extern "win64" fn abort() -> ! {
+    eprintln!("[netherite] crt: abort() called");
     // SAFETY: on the C runtime `abort` never returns.
     std::process::abort()
 }
@@ -184,12 +185,51 @@ pub extern "win64" fn invalid_parameter_noinfo_noreturn() -> ! {
 
 /// `void _invoke_watson(const wchar_t *, const wchar_t *, const wchar_t *, unsigned int, uintptr_t)`
 pub extern "win64" fn invoke_watson(
-    _expression: *const u16,
-    _function: *const u16,
-    _file: *const u16,
-    _line: u32,
+    expression: *const u16,
+    function: *const u16,
+    file: *const u16,
+    line: u32,
     _reserved: usize,
 ) -> ! {
+    // Decode the wide strings for diagnostics before aborting.
+    let expr = if expression.is_null() {
+        String::from("<null>")
+    } else {
+        let mut len = 0usize;
+        unsafe {
+            while *expression.add(len) != 0 {
+                len += 1;
+            }
+        }
+        String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(expression, len) })
+    };
+    let func = if function.is_null() {
+        String::from("<null>")
+    } else {
+        let mut len = 0usize;
+        unsafe {
+            while *function.add(len) != 0 {
+                len += 1;
+            }
+        }
+        String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(function, len) })
+    };
+    let file_str = if file.is_null() {
+        String::from("<null>")
+    } else {
+        let mut len = 0usize;
+        unsafe {
+            while *file.add(len) != 0 {
+                len += 1;
+            }
+        }
+        String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(file, len) })
+    };
+    eprintln!(
+        "[netherite] crt: invoke_watson called: expr='{}' func='{}' file='{}' line={}",
+        expr, func, file_str, line
+    );
+    let _ = std::io::Write::flush(&mut std::io::stderr());
     std::process::abort()
 }
 
@@ -209,6 +249,7 @@ pub extern "win64" fn set_terminate(handler: usize) -> usize {
 
 /// `void terminate(void)` — invoke the installed handler or abort.
 pub extern "win64" fn terminate() -> ! {
+    eprintln!("[netherite] crt: terminate() called");
     let handler = *TERMINATE_HANDLER
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());

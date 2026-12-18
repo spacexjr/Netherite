@@ -590,3 +590,20 @@ Nenhum desses pontos é declarado "concluído"; são bloqueios documentados.
   - `safe_vtable0`/733 sites COM mantidos.
 - **Estado atual do crash:** rip em heap, `LAST_GUARD_TARGET=0x1409bb7e0` (allocator) ou `0x0`; rax/rdi contêm valor string-like (`0x726f6622...`) tratado como ponteiro/código. Stack mostra `0x14e9eb01e` e `0x14f9a43f0` (área TLS).
 - **Próximo passo:** instrumentar qual chamador executa o ponteiro retornado pelo allocator; identificar se o bloco alocado é usado como instância COM (requer vtable) ou dado. Provável necessidade de distinguir alocações por contexto ou de implementar vtable real para o objeto em `0x15233e1a8` (cujo slot 1 é o allocator).
+
+---
+
+## Bloqueio atual (2026-12-18, atualizado): invoke_watson chamado com argumentos null pelo PE
+
+- **Natureza:** o PE chama `_invoke_watson` diretamente (RVA `0x140073766`, thunk → IAT slot `0x14e9391cf`) com todos os argumentos null (`expression=null`, `function=null`, `file=null`, `line=0`). O `invoke_watson` foi revertido para `-> !` com `abort()` (sem stub silencioso). O crash reporta `SIGABRT` em libc `abort`, com caller PE em `0x140073766`.
+- **Causa raiz (a investigar):** `invoke_watson` é chamado quando um CRT function detecta parâmetro inválido. Como os argumentos são null, o PE provavelmente chama `invoke_watson` diretamente (não via `_invalid_parameter_noinfo`). A cadeia de chamadas: `0x140073766` → thunk (`lea rcx, [rip+0x1284d4d0]; jmp 0x14eea1e49`) → `0x14eea1e49` (`sub rsp,0x30; lea rbp,[rdx+0x80]; lea rcx,[rip+0x11a2f5be]; call 0x14e9391cf`) → IAT slot `0x14e9391cf` → `invoke_watson`.
+- **Progresso nesta rodada:**
+  - `invoke_watson` revertido para `-> !` com `abort()` (sem stub silencioso), com logging dos argumentos (wide strings decodificadas) antes do abort.
+  - Guard de `memset` para `dest=0x3c0` removido (era workaround experimental); `memset` agora rejeita `0x3c0` como implausível.
+  - `pe-loader/src/stubs.rs`: flush de stderr adicionado em `unimplemented_import` antes do abort.
+  - `segv.rs`: handler captura `SIGTRAP` (além de `SIGABRT`, `SIGILL`, `SIGBUS`, `SIGSEGV`).
+  - `cpp.rs`: logs de entry/exit em `mtx_lock`, auto-init com log.
+  - `memory.rs`: `plausible()` guard em `memset`/`memcpy`/`memmove`.
+  - `crt_runtime.rs`: `abort()` e `terminate()` com log de diagnóstico.
+- **Próximo passo:** decompilar `0x140073766` e `0x14eea1e49` via Ghidra/REA para identificar qual função CRT chama `invoke_watson` e qual parâmetro é inválido. Adicionar logging em CRT functions (malloc, free, strcpy, memcpy, etc.) para identificar qual detecta parâmetro inválido. Instrumentar o chamador imediato de `invoke_watson` em tempo de execução.
+- **Estado do boot:** o PE executa até `0x140073766` antes de chamar `invoke_watson` e abortar. O boot passou dos bloqueios anteriores (guard dispatch, 0x1409bb890 null-guard, allocator sem vtable forçada, memset guard).
