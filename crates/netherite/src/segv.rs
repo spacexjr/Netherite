@@ -50,6 +50,17 @@ struct SigAction {
 
 extern "C" {
     fn sigaction(signal: i32, action: *const SigAction, old: *mut SigAction) -> i32;
+    fn dladdr(addr: *const c_void, info: *mut DlInfo) -> i32;
+    fn backtrace(buf: *mut *mut c_void, size: i32) -> i32;
+    fn backtrace_symbols(buf: *const *mut c_void, size: i32) -> *mut *mut i8;
+}
+
+#[repr(C)]
+struct DlInfo {
+    dli_fname: *const i8,
+    dli_fbase: *mut c_void,
+    dli_sname: *const i8,
+    dli_saddr: *mut c_void,
 }
 
 fn reg(ucontext: *const u8, index: usize) -> u64 {
@@ -74,6 +85,32 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
     let ret_on_stack = unsafe { (rsp as *const u64).read_unaligned() };
     let base = IMAGE_BASE.load(Ordering::Relaxed);
     let rva = rip.wrapping_sub(base);
+    // Resolve the faulting address via dladdr to identify the Rust function.
+    let mut dlinfo = DlInfo {
+        dli_fname: std::ptr::null(),
+        dli_fbase: std::ptr::null_mut(),
+        dli_sname: std::ptr::null(),
+        dli_saddr: std::ptr::null_mut(),
+    };
+    let dlret = unsafe { dladdr(rip as *const c_void, &mut dlinfo) };
+    let dlname = if dlret != 0 && !dlinfo.dli_sname.is_null() {
+        unsafe { std::ffi::CStr::from_ptr(dlinfo.dli_sname).to_string_lossy().into_owned() }
+    } else {
+        String::from("<unknown>")
+    };
+    let dloffset = if dlret != 0 {
+        rip.wrapping_sub(dlinfo.dli_saddr as u64)
+    } else {
+        0
+    };
+    eprintln!(
+        "[netherite] dladdr: ret={dlret} symbol={dlname} +0x{dloffset:x} lib={}",
+        if !dlinfo.dli_fname.is_null() {
+            unsafe { std::ffi::CStr::from_ptr(dlinfo.dli_fname).to_string_lossy().into_owned() }
+        } else {
+            String::from("<none>")
+        }
+    );
     eprintln!(
         "[netherite] signal {signal}: rip=0x{rip:x} (image+0x{rva:x}) \
          rsp=0x{rsp:x} rbp=0x{rbp:x} fault=0x{fault:x}"
@@ -178,6 +215,19 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
             // Avoid infinite loops on corrupted chains.
             // (rbp should strictly decrease toward lower addresses.)
         }
+    }
+    // Print a backtrace via libc.
+    let mut bt_buf = [std::ptr::null_mut::<c_void>(); 64];
+    let n = unsafe { backtrace(bt_buf.as_mut_ptr(), 64) };
+    eprintln!("[netherite] backtrace ({n} frames):");
+    let syms = unsafe { backtrace_symbols(bt_buf.as_ptr(), n) };
+    for i in 0..n as usize {
+        let s = if !syms.is_null() {
+            unsafe { std::ffi::CStr::from_ptr(*syms.add(i)).to_string_lossy().into_owned() }
+        } else {
+            String::from("?")
+        };
+        eprintln!("[netherite]   #{i}: {s}");
     }
     eprintln!("[netherite] no signal handler is faked; aborting");
     std::process::abort();

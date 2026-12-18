@@ -19,9 +19,21 @@
 
 use std::ffi::c_void;
 use std::io;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static TLS_SLOTS_PTR: AtomicU64 = AtomicU64::new(0);
 
 /// `DLL_PROCESS_ATTACH`.
 pub const DLL_PROCESS_ATTACH: u32 = 1;
+
+/// Absolute address of the process-wide TLS slots array (index 0).
+///
+/// Worker threads need to point their `TEB.ThreadLocalStoragePointer` at
+/// this array so `gs:[0x58]` resolves to the same TLS block as the main
+/// thread. Returns 0 until `install` has run.
+pub fn slots_ptr() -> u64 {
+    TLS_SLOTS_PTR.load(Ordering::Acquire)
+}
 
 /// `PIMAGE_TLS_CALLBACK`.
 type TlsCallback = unsafe extern "win64" fn(*mut c_void, u32, *mut c_void);
@@ -52,6 +64,7 @@ pub fn install(
 
     // One module is loaded, so its TLS index is 0.
     let slots: &'static mut [*mut u8] = Box::leak(vec![block.as_mut_ptr()].into_boxed_slice());
+    TLS_SLOTS_PTR.store(slots.as_mut_ptr() as u64, Ordering::Release);
     if !crate::teb::set_thread_local_storage_pointer(slots.as_mut_ptr() as u64) {
         return Err(io::Error::other("TEB is not installed"));
     }

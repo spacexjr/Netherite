@@ -1086,7 +1086,13 @@ pub extern "win64" fn create_window_ex_w(
     _h_instance: *mut std::ffi::c_void,
     _lp_param: *mut std::ffi::c_void,
 ) -> *mut std::ffi::c_void {
-    0x2 as *mut std::ffi::c_void
+    // Returning a small integer (0x2) made the PE treat the HWND as a
+    // pointer and dereference it (fault=0x2). Return a leaked, zeroed
+    // block instead so any dereference stays in valid memory. This is a
+    // boot-unblock shim; a real window handle is not modelled yet.
+    // provenance: reconstructed — evidence: crash log rax=rdx=rdi=0x2.
+    let leaked = Box::leak(Box::new([0u8; 64]));
+    leaked.as_mut_ptr() as *mut std::ffi::c_void
 }
 
 pub extern "win64" fn offset_rect(lprc: *mut i32, dx: i32, dy: i32) -> i32 {
@@ -1577,6 +1583,14 @@ pub extern "win64" fn try_submit_threadpool_callback(
     let callback: Callback = unsafe { std::mem::transmute(pfns) };
     let context = pv as usize;
     std::thread::spawn(move || {
+        // Each worker thread needs its own TEB with the process PEB and a
+        // valid ThreadLocalStoragePointer, otherwise PE code that reads
+        // gs:[0x58] faults. Install them before running the callback.
+        let _ = crate::teb::install_thread();
+        let sp = crate::tls::slots_ptr();
+        if sp != 0 {
+            let _ = crate::teb::set_thread_local_storage_pointer(sp);
+        }
         callback(std::ptr::null_mut(), context as *mut std::ffi::c_void);
     });
     1

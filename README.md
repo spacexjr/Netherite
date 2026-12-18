@@ -169,7 +169,7 @@ cargo run -p netherite --bin netherite-run -- --game-dir ./Minecraft26.63GDK
 cargo run -p netherite --bin netherite-run -- --game-dir ./Minecraft26.63GDK --enter
 ```
 
-O `netherite-run` mapeia o PE, aplica relocations, prepara a IAT e as proteções por seção. Com `--enter`, prepara TEB/PEB, base de `gs`, TLS e callbacks TLS antes de chamar o entry point. Atualmente, 26 dos 1.012 imports possuem implementação real; os demais falham explicitamente. O primeiro símbolo ainda não implementado interrompe a execução.
+O `netherite-run` mapeia o PE, aplica relocations, prepara a IAT e as proteções por seção. Com `--enter`, prepara TEB/PEB, base de `gs`, TLS e callbacks TLS antes de chamar o entry point. Todos os 1.012 imports possuem handler (implementação real ou stub de falha explícita). O boot executa o entry point, passa do antigo hang em cnd_wait e chega a chamadas de XUser/slots 073B; o crash atual é em função libc (memset) chamada do PE.
 
 ## Saves
 

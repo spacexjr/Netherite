@@ -212,6 +212,24 @@ unsafe extern "win64" fn slot_073b(this: *mut c_void) -> i32 {
     E_NOTIMPL
 }
 
+// 073B slot 3 (offset 0x18): the PE uses the return value (rax) as a
+// pointer and dereferences/copies it (movups). Returning E_NOTIMPL (0x80004001)
+// left a small integer (2) in rax, which the caller treated as a pointer and
+// crashed. Return a valid leaked buffer instead, mirroring b884_slot_0x18.
+// provenance: reconstructed — evidence: stack scan image+0x7f8f4 and the
+// observed rdi=0x2 at crash time.
+unsafe extern "win64" fn slot_073b_0x18(_this: *mut c_void, out: *mut *mut c_void) -> *mut c_void {
+    eprintln!("[netherite] GDK 073B vtable slot 3 (0x18) called");
+    let boxed = Box::new([0u8; 0x80]);
+    let ptr = Box::leak(boxed).as_mut_ptr();
+    if !out.is_null() {
+        unsafe {
+            std::ptr::write_unaligned(out, ptr as *mut c_void);
+        }
+    }
+    ptr as *mut c_void
+}
+
 // slot-specific logging stubs for tracked slots
 unsafe extern "win64" fn slot_0x18(_this: *mut c_void, _a: *mut c_void, _b: *mut c_void) -> i32 {
     eprintln!("[netherite] GDK XUser vtable 0x18 called — not implemented");
@@ -378,6 +396,151 @@ fn build_e349_vtable() -> *const c_void {
     Box::leak(v).as_ptr() as *const c_void
 }
 
+unsafe extern "win64" fn slot_073b_3(_this: *mut c_void) -> i32 {
+    eprintln!("[netherite] GDK 073B vtable slot 3 called — not implemented");
+    E_NOTIMPL
+}
+
+unsafe extern "win64" fn slot_073b_4(_this: *mut c_void) -> i32 {
+    eprintln!("[netherite] GDK 073B vtable slot 4 called — not implemented");
+    E_NOTIMPL
+}
+
+unsafe extern "win64" fn slot_073b_5(_this: *mut c_void) -> i32 {
+    eprintln!("[netherite] GDK 073B vtable slot 5 called — not implemented");
+    E_NOTIMPL
+}
+
+unsafe extern "win64" fn slot_073b_6(_this: *mut c_void) -> i32 {
+    eprintln!("[netherite] GDK 073B vtable slot 6 called — not implemented");
+    E_NOTIMPL
+}
+
+unsafe extern "win64" fn slot_073b_7(_this: *mut c_void) -> i32 {
+    eprintln!("[netherite] GDK 073B vtable slot 7 called — not implemented");
+    E_NOTIMPL
+}
+
+unsafe extern "win64" fn slot_073b_8(_this: *mut c_void) -> i32 {
+    eprintln!("[netherite] GDK 073B vtable slot 8 called — not implemented");
+    E_NOTIMPL
+}
+
+unsafe extern "win64" fn slot_073b_9(_this: *mut c_void) -> i32 {
+    eprintln!("[netherite] GDK 073B vtable slot 9 called — not implemented");
+    E_NOTIMPL
+}
+
+unsafe extern "win64" fn slot_073b_10(_this: *mut c_void) -> i32 {
+    eprintln!("[netherite] GDK 073B vtable slot 10 called — not implemented");
+    E_NOTIMPL
+}
+
+unsafe extern "win64" fn slot_073b_11(_this: *mut c_void) -> i32 {
+    eprintln!("[netherite] GDK 073B vtable slot 11 called — not implemented");
+    E_NOTIMPL
+}
+
+unsafe extern "win64" fn slot_073b_12(_this: *mut c_void) -> i32 {
+    eprintln!("[netherite] GDK 073B vtable slot 12 called — not implemented");
+    E_NOTIMPL
+}
+
+unsafe extern "win64" fn slot_073b_13(_this: *mut c_void) -> i32 {
+    eprintln!("[netherite] GDK 073B vtable slot 13 called — not implemented");
+    E_NOTIMPL
+}
+
+unsafe extern "win64" fn slot_073b_14(_this: *mut c_void) -> i32 {
+    eprintln!("[netherite] GDK 073B vtable slot 14 called — not implemented");
+    E_NOTIMPL
+}
+
+unsafe extern "win64" fn slot_073b_15(_this: *mut c_void) -> i32 {
+    eprintln!("[netherite] GDK 073B vtable slot 15 called — not implemented");
+    E_NOTIMPL
+}
+
+unsafe extern "win64" fn slot_073b_16(_this: *mut c_void) -> i32 {
+    eprintln!("[netherite] GDK 073B vtable slot 16 called — not implemented");
+    E_NOTIMPL
+}
+
+unsafe extern "win64" fn slot_073b_17(_this: *mut c_void) -> i32 {
+    eprintln!("[netherite] GDK 073B vtable slot 17 called — not implemented");
+    E_NOTIMPL
+}
+
+unsafe extern "win64" fn slot_073b_18(_this: *mut c_void) -> i32 {
+    eprintln!("[netherite] GDK 073B vtable slot 18 called — not implemented");
+    E_NOTIMPL
+}
+
+unsafe extern "win64" fn slot_073b_19(_this: *mut c_void) -> i32 {
+    eprintln!("[netherite] GDK 073B vtable slot 19 called — not implemented");
+    E_NOTIMPL
+}
+
+unsafe extern "win64" fn slot_073b_20(_this: *mut c_void) -> i32 {
+    eprintln!("[netherite] GDK 073B vtable slot 20 called — not implemented");
+    E_NOTIMPL
+}
+
+unsafe extern "win64" fn slot_073b_21(_this: *mut c_void) -> i32 {
+    eprintln!("[netherite] GDK 073B vtable slot 21 called — not implemented");
+    E_NOTIMPL
+}
+
+unsafe extern "win64" fn slot_073b_22(_this: *mut c_void) -> i32 {
+    eprintln!("[netherite] GDK 073B vtable slot 22 called — not implemented");
+    E_NOTIMPL
+}
+
+unsafe extern "win64" fn slot_073b_23(_this: *mut c_void) -> i32 {
+    eprintln!("[netherite] GDK 073B vtable slot 23 called — not implemented");
+    E_NOTIMPL
+}
+
+unsafe extern "win64" fn slot_073b_24(_this: *mut c_void) -> i32 {
+    eprintln!("[netherite] GDK 073B vtable slot 24 called — not implemented");
+    E_NOTIMPL
+}
+
+unsafe extern "win64" fn slot_073b_25(_this: *mut c_void) -> i32 {
+    eprintln!("[netherite] GDK 073B vtable slot 25 called — not implemented");
+    E_NOTIMPL
+}
+
+unsafe extern "win64" fn slot_073b_26(_this: *mut c_void) -> i32 {
+    eprintln!("[netherite] GDK 073B vtable slot 26 called — not implemented");
+    E_NOTIMPL
+}
+
+unsafe extern "win64" fn slot_073b_27(_this: *mut c_void) -> i32 {
+    eprintln!("[netherite] GDK 073B vtable slot 27 called — not implemented");
+    E_NOTIMPL
+}
+
+unsafe extern "win64" fn slot_073b_28(_this: *mut c_void) -> i32 {
+    eprintln!("[netherite] GDK 073B vtable slot 28 called — not implemented");
+    E_NOTIMPL
+}
+
+unsafe extern "win64" fn slot_073b_29(_this: *mut c_void) -> i32 {
+    eprintln!("[netherite] GDK 073B vtable slot 29 called — not implemented");
+    E_NOTIMPL
+}
+
+unsafe extern "win64" fn slot_073b_30(_this: *mut c_void) -> i32 {
+    eprintln!("[netherite] GDK 073B vtable slot 30 called — not implemented");
+    E_NOTIMPL
+}
+
+unsafe extern "win64" fn slot_073b_31(_this: *mut c_void) -> i32 {
+    eprintln!("[netherite] GDK 073B vtable slot 31 called — not implemented");
+    E_NOTIMPL
+}
+
 fn build_i073b_vtable() -> *const c_void {
     // Slots up to 0xe8 => index 29 (0xe8/8=29). Allocate 32.
     let mut v: Box<[usize; 32]> = Box::new([0usize; 32]);
@@ -388,6 +551,38 @@ fn build_i073b_vtable() -> *const c_void {
     v[0] = qi as *const () as usize;
     v[1] = add_ref as *const () as usize;
     v[2] = release as *const () as usize;
+    // Each slot gets a unique function so the boot log identifies exactly
+    // which 073B slot the PE calls (the previous generic stub reported only
+    // the first occurrence). Populated below via the macro invocations.
+    v[3] = slot_073b_3 as *const () as usize;
+    v[4] = slot_073b_4 as *const () as usize;
+    v[5] = slot_073b_5 as *const () as usize;
+    v[6] = slot_073b_6 as *const () as usize;
+    v[7] = slot_073b_7 as *const () as usize;
+    v[8] = slot_073b_8 as *const () as usize;
+    v[9] = slot_073b_9 as *const () as usize;
+    v[10] = slot_073b_10 as *const () as usize;
+    v[11] = slot_073b_11 as *const () as usize;
+    v[12] = slot_073b_12 as *const () as usize;
+    v[13] = slot_073b_13 as *const () as usize;
+    v[14] = slot_073b_14 as *const () as usize;
+    v[15] = slot_073b_15 as *const () as usize;
+    v[16] = slot_073b_16 as *const () as usize;
+    v[17] = slot_073b_17 as *const () as usize;
+    v[18] = slot_073b_18 as *const () as usize;
+    v[19] = slot_073b_19 as *const () as usize;
+    v[20] = slot_073b_20 as *const () as usize;
+    v[21] = slot_073b_21 as *const () as usize;
+    v[22] = slot_073b_22 as *const () as usize;
+    v[23] = slot_073b_23 as *const () as usize;
+    v[24] = slot_073b_24 as *const () as usize;
+    v[25] = slot_073b_25 as *const () as usize;
+    v[26] = slot_073b_26 as *const () as usize;
+    v[27] = slot_073b_27 as *const () as usize;
+    v[28] = slot_073b_28 as *const () as usize;
+    v[29] = slot_073b_29 as *const () as usize;
+    v[30] = slot_073b_30 as *const () as usize;
+    v[31] = slot_073b_31 as *const () as usize;
     Box::leak(v).as_ptr() as *const c_void
 }
 

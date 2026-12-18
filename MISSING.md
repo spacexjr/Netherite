@@ -66,10 +66,13 @@ mas depois · **RISCO** = precisa de investigação antes de estimar.
 **Não funciona**
 
 - O jogo não roda: o entry, os callbacks TLS e boa parte da inicialização
-  estática executam, mas o processo cai hoje em `Minecraft.Windows.exe+0x2424566`
-  (`fault=0x0`): um objeto devolvido por uma chamada virtual tem o primeiro
-  campo nulo e o jogo chama `vtable[0](1)` nele (`delete _Target->_Decref()`).
-  É semântica de objeto C++, não import faltando.
+  estática executam. O boot passa do antigo hang em `cnd_wait`, decodifica
+  HSTRING, instala TEB/TLS em threads worker, desbloqueia slots 073B e
+  chega a chamadas de XUser. O crash atual é em função libc (`memset`/
+  `memcpy`, rip=0x7ff07a37f00c) chamada a partir de código PE em
+  0x14f9a43f0 (fault=0x0, ponteiro nulo dentro da libc). A causa é um
+  ponteiro inválido passado pelo PE, provavelmente retorno de slot GDK/
+  WinRT não implementado.
 - `std::cout` existe como objeto real (`basic_ostream` de 0x70 bytes, vbtable
   verificada no executável) e escreve/sincroniza no `FILE*` do `stdout` C,
   mas o streambuf é o reconstruído (não o `filebuf` da Microsoft).

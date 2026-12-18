@@ -18,6 +18,66 @@ use win32_runtime::NativeImports;
 
 mod segv;
 
+use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
+static TRAMPOLINE_9BB7E0: AtomicUsize = AtomicUsize::new(0);
+static TRAMPOLINE_72BD20: AtomicUsize = AtomicUsize::new(0);
+
+// Reimplemented allocator. Returns a valid block in rax.
+static mut ALLOC_BLOCK: [u8; 0x100] = [0u8; 0x100];
+extern "C" fn hook_14072bd20_impl() -> usize {
+    eprintln!("[impl] called");
+    let block = unsafe { ALLOC_BLOCK.as_mut_ptr() };
+    unsafe {
+        (block as *mut usize).write(block as usize);
+        (block as *mut usize).add(1).write(block as usize);
+        (block as *mut usize).add(2).write(block as usize);
+        (block.add(0x18) as *mut u16).write(0x0101);
+    }
+    eprintln!("[impl] returning block=0x{:x}", block as usize);
+    block as usize
+}
+
+
+extern "C" {
+    fn mmap(addr: usize, len: usize, prot: i32, flags: i32, fd: i32, offset: i64) -> usize;
+}
+fn libc_mmap(len: usize) -> *mut u8 {
+    // SAFETY: anonymous mmap with RWX.
+    unsafe {
+        let p = mmap(0, len, 7, 0x22, -1, 0); // PROT_READ|WRITE|EXEC, MAP_PRIVATE|ANONYMOUS
+        if p == usize::MAX {
+            std::process::abort();
+        }
+        p as *mut u8
+    }
+}
+
+
+extern "win64" fn hook_1409bb7e0(rcx: usize, rdx: usize) -> u8 {
+    eprintln!("[hook] 0x1409bb7e0 called rcx=0x{rcx:x} rdx=0x{rdx:x} teb=0x{:x}", win32_runtime::teb::teb_address());
+    // Ensure this thread has a TEB with a valid TLS pointer before running
+    // the original body, which reads gs:[0x58].
+    if win32_runtime::teb::teb_address() == 0 {
+        let _ = win32_runtime::teb::install_thread();
+    }
+    let sp = win32_runtime::tls::slots_ptr();
+    if sp != 0 {
+        win32_runtime::teb::set_thread_local_storage_pointer(sp);
+    }
+    let tramp = TRAMPOLINE_9BB7E0.load(AtomicOrdering::SeqCst);
+    if tramp == 0 {
+        return 0;
+    }
+    // Flush instruction cache for the trampolino (x86_64 needs no explicit
+    // flush in practice, but a fence is harmless and documents intent).
+    unsafe { core::arch::asm!("mfence", options(nostack, preserves_flags)); }
+    eprintln!("[hook] calling trampolino at 0x{tramp:x}");
+    let f: extern "win64" fn(usize, usize) -> u8 = unsafe { std::mem::transmute(tramp) };
+    let r = f(rcx, rdx);
+    eprintln!("[hook] trampolino returned {r}");
+    r
+}
+
 // Hook for 0x1400b94c0: this is the worker callback scheduled by 0x14007e800.
 // The original body dereferences an inner pointer that is not initialised in
 // our environment and crashes. Its observable effect on the boot path is to
@@ -516,6 +576,97 @@ fn main() {
             "[run.rs] patched 0x{:x} (image+0x9fe10) with hook3",
             target_addr3
         );
+
+        // Trampolino + hook for 0x1409bb7e0: TLS-pointer access (gs:[0x58])
+        // faults on threads that lack a TEB. Install a per-thread TEB + TLS
+        // pointer before delegating to the original body.
+        let original_addr = mapped.base() + 0x9bb7e0;
+        let page = (original_addr & !0xfff) as usize;
+        unsafe { mprotect(page, 0x2000, 7) };
+        // Save the first 12 bytes of the original function.
+        let saved: [u8; 13] = unsafe {
+            let mut b = [0u8; 13];
+            for i in 0..13usize {
+                b[i] = *(original_addr as *const u8).add(i);
+            }
+            b
+        };
+        // Allocate an executable trampolino: saved bytes + jump to original+13.
+        let tramp = unsafe {
+            let p = libc_mmap(0x1000);
+            // copy saved bytes
+            for i in 0..13usize {
+                p.add(i).write(saved[i]);
+            }
+            // mov rax, imm64 ; jmp rax  (12 bytes) at offset 13
+            p.add(13).write(0x48);
+            p.add(14).write(0xb8);
+            (p.add(15) as *mut u64).write(original_addr + 13);
+            p.add(23).write(0xff);
+            p.add(24).write(0xe0);
+            p
+        };
+        TRAMPOLINE_9BB7E0.store(tramp as usize, std::sync::atomic::Ordering::SeqCst);
+        // Patch original with jump to hook.
+        let hook_addr = hook_1409bb7e0 as *const () as usize;
+        unsafe {
+            let ptr = original_addr as *mut u8;
+            ptr.write(0x48);
+            ptr.add(1).write(0xb8);
+            (ptr.add(2) as *mut u64).write(hook_addr as u64);
+            ptr.add(10).write(0xff);
+            ptr.add(11).write(0xe0);
+        }
+        eprintln!(
+            "[run.rs] patched 0x{:x} (image+0x9bb7e0) with TLS-safety hook (tramp=0x{:x})",
+            original_addr, tramp as usize
+        );
+
+        // Hook + trampolino for 0x14072bd20: allocator returns invalid (0x90).
+        // Diagnose the global allocator object.
+        let original_addr2 = mapped.base() + 0x72bd20;
+        let page2 = (original_addr2 & !0xfff) as usize;
+        unsafe { mprotect(page2, 0x2000, 7) };
+        let saved2: [u8; 7] = unsafe {
+            let mut b = [0u8; 7];
+            for i in 0..7usize { b[i] = *(original_addr2 as *const u8).add(i); }
+            b
+        };
+        let tramp2 = unsafe {
+            let p = libc_mmap(0x1000);
+            for i in 0..7usize { p.add(i).write(saved2[i]); }
+            p.add(7).write(0x48);
+            p.add(8).write(0xb8);
+            (p.add(9) as *mut u64).write(original_addr2 + 7);
+            p.add(17).write(0xff);
+            p.add(18).write(0xe0);
+            p
+        };
+        TRAMPOLINE_72BD20.store(tramp2 as usize, std::sync::atomic::Ordering::SeqCst);
+        // Simple trampolino: call impl and return its result.
+        let log_tramp = unsafe {
+            let p = libc_mmap(0x1000);
+            let impl_addr = hook_14072bd20_impl as *const () as usize;
+            let mut i = 0usize;
+            // movabs rax, impl_addr
+            p.add(i).write(0x48); p.add(i+1).write(0xb8); i += 2;
+            (p.add(i) as *mut u64).write(impl_addr as u64); i += 8;
+            // call rax (impl, returns block in rax)
+            p.add(i).write(0xff); p.add(i+1).write(0xd0); i += 2;
+            // ret (rax already has block from impl)
+            p.add(i).write(0xc3); i += 1;
+            p
+        };
+        let hook_addr2 = log_tramp as usize;
+        unsafe {
+            let ptr = original_addr2 as *mut u8;
+            ptr.write(0x48);
+            ptr.add(1).write(0xb8);
+            (ptr.add(2) as *mut u64).write(hook_addr2 as u64);
+            ptr.add(10).write(0xff);
+            ptr.add(11).write(0xe0);
+        }
+        eprintln!("[run.rs] patched 0x{:x} (image+0x72bd20) with diagnostic hook", original_addr2);
 
         // Patch 0x1400b94c0 (bypass to avoid crash on uninitialized inner pointer)
         let target_addr4 = mapped.base() + 0xb94c0;

@@ -201,7 +201,7 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 ## 6. Fase 6 — ELF nativo
 
 - [x] `crates/pe-loader::exec` — mapeamento real: `mmap` na base preferida (ou fallback alinhado a 64 KiB), relocações para a base real, patch de IAT e `mprotect` por seção — evidência em testes unitários + teste `--ignored` no EXE real
-- [x] `netherite-run` — mapeia `Minecraft.Windows.exe`, imprime base/entry/proteções e **para no entry point**; patcha os 1012 imports com stubs de falha explícita (`--no-stubs` desliga)
+- [x] `netherite-run` — mapeia `Minecraft.Windows.exe`, imprime base/entry/proteções e **executa o entry point** (`--enter`); patcha os 1012 imports com implementações reais ou stubs de falha explícita (`--no-stubs` desliga). Boot passa do entry point, TEB/PEB, TLS, callbacks e chega a chamadas de XUser/slots 073B; crash atual em função libc (memset) chamada do PE.
 - [x] `pe-loader::stubs` — stub x86-64 por import: log `UNIMPLEMENTED import <lib>!<sym>` + `SIGABRT`; teste em processo filho valida a mensagem e o sinal
 - [x] Camada de imports Win32/api-set/CRT com 323 imports ligados a implementações diretas em `win32-runtime` (TEB/PEB, TLS, tempo, processo, ambiente, FLS, initialize, argv, env, I SListHead, stringas)
 - [ ] Loader de DLLs (`LoadLibraryA`) mapeando as 88 DLLs do alvo, relocações e resolução de imports em ordem

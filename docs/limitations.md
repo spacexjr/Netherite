@@ -521,7 +521,23 @@ Nenhum desses pontos é declarado "concluído"; são bloqueios documentados.
 - **Não é import não implementado:** nenhum stub é atingido antes do crash (484 stubs permanecem, mas nenhum é chamado antes da armadilha).
 - **Etapa 4 segue bloqueada.** Próximo passo: instrumentar `0x14e9836c0`/`0x14e983600` em tempo de execução para capturar o valor de retorno do ponteiro `[bloco+0x08]` e identificar qual função de locale/codepage falha; ou comparar com execução sob Wine/Proton (ferramenta auxiliar permitida) para obter o comportamento esperado. Sem essa evidência não é possível implementar a inicialização faltante sem inventar comportamento.
 
-## Bloqueio atual (2026-12-18): crash por ponteiro 0x2 após desbloqueio de cnd_wait
+## Bloqueio atual (2026-12-18, atualizado): crash em função libc (memset) chamada do PE
+
+- **Natureza:** segfault em função libc (`0x7ff07a37f00c`, provavelmente `memset`/`memcpy`) chamada a partir de código PE em `0x14f9a43f0`. fault=0x0 (desreferência de ponteiro nulo dentro da libc). O dladdr não resolve o símbodo (endereço fora do binário Rust).
+- **Progresso desde o bloqueio anterior:**
+  - Hook de `0x1400b94c0` (worker de `0x14007e800`) sinaliza o contador `rbp+0x118` e faz `cnd_broadcast` na condição `rbp+0x80`, destravando o wait loop.
+  - `RoGetActivationFactory` decodifica o HSTRING (layout inline: `flags:u32, length:u32, buffer u16[length]` a partir do offset 8).
+  - Acessos em `winrt.rs` usam `write_unaligned`, removendo panic de ponteiro desalinhado em `get_iids`.
+  - `create_window_ex_w` retorna bloco leakado em vez de `0x2`, eliminando crash `fault=0x2`.
+  - `try_submit_threadpool_callback` instala TEB + TLS pointer em threads spawned.
+  - Hook em `0x1409bb7e0` instala TEB/TLS pointer por thread (trampolino de 13 bytes).
+  - Hook em `0x14072bd20` reimplementado: alocador retornava `0x90` inválido; agora retorna bloco estático válido em rax.
+  - `tls::slots_ptr()` exposto para reuso do array de slots em threads worker.
+  - `segv.rs` integrado com `dladdr` + `backtrace`/`backtrace_symbols` para resolução de símbodos.
+- **Stack scan do crash anterior (0x2):** valores em faixa de imagem em `rsp+0x128 = 0x14007f8f4` e `rsp+0x1a0 = 0x14efca470`. Em `0x14007f8d0..0x14007f8ee` o código faz `mov 0x3a0(%rbx),%rdx`, `mov (%rdi),%rax`, `mov 0x18(%rax),%rax` (slot 3 da vtable de rdi) e `call *0xf92067c(%rip)` (import via IAT).
+- **Estado dos registradores no crash (0x2):** `rax=0x2, rdx=0x2, rdi=0x2, rcx=0`. Indício de que um valor pequeno (2) foi tratado como ponteiro.
+- **Próximo passo:** instrumentar qual slot/import devolve 2 imediatamente antes do crash; implementar o serviço real ou o slot correspondente em vez de `E_NOTIMPL` cego. O crash atual em libc (memset) sugere que o PE passou da fase anterior e agora chama uma função de memória com ponteiro inválido.
+- **WinRT factory:** segue genérica (placeholder documentado), decodifica HSTRING mas nome de classe ainda ilegível.
 
 - **Natureza:** segfault por desreferência de endereço `0x2` (fault=0x2), rip em código host (`0x56...`), após o boot passar do antigo hang em `cnd_wait` (image+0x7ea1b).
 - **Progresso que levou até aqui:**
