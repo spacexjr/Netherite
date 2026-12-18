@@ -460,13 +460,14 @@ Nenhum desses pontos é declarado "concluído"; são bloqueios documentados.
 - Swapchain + present (`present`, `create_swapchain`).
 - Command buffer + `clear_color` (vkCmdClearColorImage) + semáforos.
 - `create_buffer` / `create_image` (VkBuffer/VkImage).
+- `create_sampler` / `destroy_sampler` (VkSampler com filtragem, addressing, anisotropia, mip levels).
 - Memória: `allocate_memory`, `free_memory`, `bind_buffer_memory`, `bind_image_memory`, `map_memory`, `unmap_memory`, `cmd_copy_buffer`, `cmd_copy_buffer_to_image` (upload de vértices/texturas).
 - Mapeamentos puros D3D->Vulkan testáveis: `dxgi_to_vk_format` (6 formatos), `dxgi_to_vk_format_ext` (+17), `d3d_usage_to_vk_image_usage`, `d3d_primitive_topology_to_vk`, `d3d_cull_mode_to_vk`, `d3d_fill_mode_to_vk`, `d3d_filter_to_vk`, `d3d_address_mode_to_vk`, `d3d_compare_func_to_vk`, `d3d_blend_to_vk_factor`, `d3d_blend_op_to_vk`, `d3d_bind_flags_to_vk_buffer_usage`, `d3d_bind_flags_to_vk_image_usage`, `d3d_usage_to_vk_memory_properties`, `d3d12_heap_type_to_vk_memory_properties`.
 - Testes: 25 (headless + X11/Wayland condicionais + mapeamentos + memória).
 
 **Não existe (ainda)**
 - D3D11/12 context completo: draw/dispatch com dados reais do jogo, resource binding, UAV, stream output.
-- Descriptor sets, fences/barreiras explícitas, MSAA, mipmaps, profundidade/stencil real, blending em pipeline configurável, sampler objects (apenas mapeamento de enum).
+- Descriptor sets, MSAA, mipmaps, profundidade/stencil real, blending em pipeline configurável. (Fences e samplers já implementados.)
 - Interceptação das chamadas D3D do jogo (ainda não conectado ao run).
 
 **Já existe (implementado, contrariando versão anterior do doc)**

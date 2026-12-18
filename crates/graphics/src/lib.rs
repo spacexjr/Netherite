@@ -290,6 +290,10 @@ struct VulkanFns {
     wait_for_fences:
         Option<unsafe extern "C" fn(VkDevice, u32, *const VkFence, u32, u64) -> VkResult>,
     reset_fences: Option<unsafe extern "C" fn(VkDevice, u32, *const VkFence) -> VkResult>,
+    create_sampler: Option<
+        unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult,
+    >,
+    destroy_sampler: Option<unsafe extern "C" fn(VkDevice, u64, *const c_void)>,
     cmd_pipeline_barrier: Option<
         unsafe extern "C" fn(
             u64,
@@ -563,6 +567,14 @@ impl VulkanFns {
             reset_fences: vsym_opt!(
                 "vkResetFences",
                 unsafe extern "C" fn(VkDevice, u32, *const VkFence) -> VkResult
+            ),
+            create_sampler: vsym_opt!(
+                "vkCreateSampler",
+                unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult
+            ),
+            destroy_sampler: vsym_opt!(
+                "vkDestroySampler",
+                unsafe extern "C" fn(VkDevice, u64, *const c_void)
             ),
             cmd_pipeline_barrier: vsym_opt!(
                 "vkCmdPipelineBarrier",
@@ -1707,6 +1719,82 @@ impl GraphicsContext {
     pub fn destroy_fence(&self, fence: VkFence) {
         if let Some(f) = self.fns.destroy_fence {
             unsafe { f(self.device, fence, std::ptr::null()) };
+        }
+    }
+
+    /// Cria um sampler Vulkan (filtragem, addressing, mip levels).
+    pub fn create_sampler(
+        &self,
+        mag_filter: u32,
+        min_filter: u32,
+        address_mode: u32,
+        max_anisotropy: f32,
+        max_lod: f32,
+    ) -> Result<u64, GraphicsError> {
+        let f = match self.fns.create_sampler {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkCreateSampler")),
+        };
+        #[repr(C)]
+        struct VkSamplerCreateInfo {
+            s_type: i32,
+            p_next: *const c_void,
+            flags: u32,
+            mag_filter: u32,
+            min_filter: u32,
+            mipmap_mode: u32,
+            address_mode_u: u32,
+            address_mode_v: u32,
+            address_mode_w: u32,
+            mip_lod_bias: f32,
+            anisotropy_enable: u32,
+            max_anisotropy: f32,
+            compare_enable: u32,
+            compare_op: u32,
+            min_lod: f32,
+            max_lod: f32,
+            border_color: u32,
+            unnormalized_coordinates: u32,
+        }
+        let ci = VkSamplerCreateInfo {
+            s_type: 31, // VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO
+            p_next: std::ptr::null(),
+            flags: 0,
+            mag_filter,
+            min_filter,
+            mipmap_mode: 0, // VK_SAMPLER_MIPMAP_MODE_NEAREST
+            address_mode_u: address_mode,
+            address_mode_v: address_mode,
+            address_mode_w: address_mode,
+            mip_lod_bias: 0.0,
+            anisotropy_enable: if max_anisotropy > 1.0 { 1 } else { 0 },
+            max_anisotropy,
+            compare_enable: 0,
+            compare_op: 0,
+            min_lod: 0.0,
+            max_lod,
+            border_color: 0,
+            unnormalized_coordinates: 0,
+        };
+        let mut sampler: u64 = 0;
+        let r = unsafe {
+            f(
+                self.device,
+                &ci as *const _ as *const c_void,
+                std::ptr::null(),
+                &mut sampler,
+            )
+        };
+        if r != VK_SUCCESS {
+            return Err(GraphicsError::VulkanCallFailed(r));
+        }
+        Ok(sampler)
+    }
+
+    /// Destroi um sampler Vulkan.
+    pub fn destroy_sampler(&self, sampler: u64) {
+        if let Some(f) = self.fns.destroy_sampler {
+            unsafe { f(self.device, sampler, std::ptr::null()) };
         }
     }
 
