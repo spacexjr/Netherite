@@ -1405,6 +1405,20 @@ impl GraphicsContext {
         Ok(buf)
     }
 
+    /// Cria um vertex buffer Vulkan com memória alocada e bindada.
+    /// Retorna (buffer_handle, memory_handle) ou erro.
+    pub fn create_vertex_buffer(&self, size: u64) -> Result<(u64, u64), GraphicsError> {
+        let usage = 0x00000080u32; // VK_BUFFER_USAGE_VERTEX_BUFFER_BIT
+        let buf = self.create_buffer(size, usage)?;
+        // Memory type 0 (host-visible) — may fail on some devices; tolerate.
+        let mem = match self.allocate_memory(size, 0) {
+            Ok(m) => m,
+            Err(e) => return Err(e),
+        };
+        self.bind_buffer_memory(buf, mem, 0)?;
+        Ok((buf, mem))
+    }
+
     /// Cria uma imagem Vulkan (D3D11 texture -> VkImage). Retorna handle.
     pub fn create_image(&self, width: u32, height: u32, format: u32) -> Result<u64, GraphicsError> {
         let create = match self.fns.create_image {

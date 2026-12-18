@@ -593,6 +593,7 @@ dependencies = [
  "audio",
  "dependency-analyzer",
  "gdk-runtime",
+ "graphics",
  "pe-analyzer",
  "pe-loader",
  "win32-runtime",
@@ -1326,6 +1327,7 @@ name = "win32-runtime"
 version = "0.1.0"
 dependencies = [
  "gdk-runtime",
+ "graphics",
  "pe-analyzer",
  "pe-loader",
  "task-queue",
