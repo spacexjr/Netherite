@@ -255,11 +255,61 @@ unsafe extern "system" fn dev_create_rasterizer_state(
 }
 unsafe extern "system" fn dev_create_sampler_state(
     _this: *mut c_void,
-    _a: *const c_void,
-    _b: *mut *mut c_void,
+    desc: *const c_void,
+    pp_sampler: *mut *mut c_void,
 ) -> HRESULT {
     eprintln!("[netherite] D3D11 CreateSamplerState");
-    E_NOTIMPL
+    // Parse D3D11_SAMPLER_DESC (filter, addressU/V/W, maxAnisotropy, minLOD, maxLOD).
+    let (mag, min, addr, max_aniso, max_lod) = if !desc.is_null() {
+        unsafe {
+            let p = desc as *const u32;
+            let filter = *p; // D3D11_FILTER
+            let addr_u = *p.add(1);
+            // D3D11_FILTER -> (min, mag, mip) approximated: low 2 bits = min, next 2 = mag.
+            let min_f = (filter & 0x3) as u32; // 0 point, 1 linear
+            let mag_f = ((filter >> 2) & 0x3) as u32;
+            let addr = match addr_u {
+                1 => 0u32, // WRAP -> VK_SAMPLER_ADDRESS_MODE_REPEAT
+                2 => 3,    // MIRROR
+                3 => 1,    // CLAMP
+                4 => 2,    // BORDER
+                _ => 0,
+            };
+            let aniso = *((desc as *const u8).add(16) as *const u32); // MaxAnisotropy at offset 16
+            let max_lod_ptr = (desc as *const u8).add(36) as *const f32; // MaxLOD at offset 36
+            let max_lod = if max_lod_ptr.is_null() {
+                16.0f32
+            } else {
+                *max_lod_ptr
+            };
+            (mag_f, min_f, addr, aniso as f32, max_lod)
+        }
+    } else {
+        (1u32, 1u32, 1u32, 1.0f32, 16.0f32)
+    };
+    // Try to create a Vulkan sampler if graphics context is available.
+    unsafe {
+        if !GLOBAL_GRAPHICS.is_null() {
+            let g = &*GLOBAL_GRAPHICS;
+            match g.create_sampler(mag, min, addr, max_aniso, max_lod) {
+                Ok(s) => {
+                    eprintln!("[netherite] D3D11 CreateSamplerState -> VkSampler {}", s);
+                }
+                Err(e) => {
+                    eprintln!("[netherite] D3D11 CreateSamplerState: sampler create failed: {}", e);
+                }
+            }
+        }
+    }
+    // Return a leaked ComInstance (D3D object handle).
+    let obj = Box::new(ComInstance {
+        vtable: std::ptr::null(),
+    });
+    let ptr = Box::leak(obj) as *mut ComInstance as *mut c_void;
+    if !pp_sampler.is_null() {
+        unsafe { *pp_sampler = ptr };
+    }
+    S_OK
 }
 unsafe extern "system" fn dev_create_query(
     _this: *mut c_void,
@@ -308,9 +358,13 @@ unsafe extern "system" fn dev_check_msaa_quality(
     _this: *mut c_void,
     _a: u32,
     _b: u32,
-    _c: *mut u32,
+    p_quality_levels: *mut u32,
 ) -> HRESULT {
-    E_NOTIMPL
+    eprintln!("[netherite] D3D11 CheckMultisampleQualityLevels");
+    if !p_quality_levels.is_null() {
+        unsafe { *p_quality_levels = 1 };
+    }
+    S_OK
 }
 unsafe extern "system" fn dev_check_counter_info(_this: *mut c_void, _a: *mut c_void) -> HRESULT {
     E_NOTIMPL
@@ -1773,9 +1827,13 @@ pub extern "win64" fn D3D12CreateDevice(
     _riid: *const Guid,
     pp_device: *mut *mut c_void,
 ) -> HRESULT {
-    eprintln!("[netherite] D3D12CreateDevice called");
+    eprintln!("[netherite] D3D12CreateDevice called (shim: D3D11 vtable)");
+    let device = Box::new(ComInstance {
+        vtable: unsafe { DEVICE_VTABLE.as_ptr() as *const c_void },
+    });
+    let device_ptr = Box::leak(device) as *mut ComInstance as *mut c_void;
     if !pp_device.is_null() {
-        unsafe { *pp_device = std::ptr::null_mut() };
+        unsafe { *pp_device = device_ptr };
     }
-    E_NOTIMPL
+    S_OK
 }

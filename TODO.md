@@ -205,7 +205,7 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 - [x] `pe-loader::stubs` — stub x86-64 por import: log `UNIMPLEMENTED import <lib>!<sym>` + `SIGABRT`; teste em processo filho valida a mensagem e o sinal
 - [x] Camada de imports Win32/api-set/CRT com 323 imports ligados a implementações diretas em `win32-runtime` (TEB/PEB, TLS, tempo, processo, ambiente, FLS, initialize, argv, env, I SListHead, stringas)
 - [ ] Loader de DLLs (`LoadLibraryA`) mapeando as 88 DLLs do alvo, relocações e resolução de imports em ordem
-- [ ] `crates/graphics`: mapear D3D11/DXGI usados → Vulkan; shaders, buffers, texturas, sincronização
+- [~] `crates/graphics`: Vulkan bootstrap + swapchain + clear color + buffers/images/samplers + descriptor sets (pool/layout/sets/write) + MSAA image helper + D3D11 sampler-state wiring + D3D12CreateDevice shim. Pendente: mipmaps, depth/stencil real, blending configurável, resource binding, UAV, stream output, draw/dispatch com dados reais.
 - [ ] `crates/audio`: FMOD → PipeWire (fallback PulseAudio/ALSA)
 - [ ] `crates/input`: teclado, mouse, gamepad Xbox/genérico, hotplug, mapeamento
 - [ ] `crates/elf-builder`: link final, `rpath`, versionamento de `.so`

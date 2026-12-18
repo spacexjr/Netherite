@@ -466,9 +466,11 @@ Nenhum desses pontos é declarado "concluído"; são bloqueios documentados.
 - Testes: 25 (headless + X11/Wayland condicionais + mapeamentos + memória).
 
 **Não existe (ainda)**
-- D3D11/12 context completo: draw/dispatch com dados reais do jogo, resource binding, UAV, stream output.
-- Descriptor sets, MSAA, mipmaps, profundidade/stencil real, blending em pipeline configurável. (Fences e samplers já implementados.)
-- Interceptação das chamadas D3D do jogo (ainda não conectado ao run).
+- D3D11/12 context: sampler state agora chama `graphics::create_sampler`; MSAA quality levels reportados; D3D12CreateDevice retorna instância (shim). Draw/dispatch com dados reais, resource binding, UAV, stream output ainda pendentes.
+- Descriptor sets (pool/layout/sets/write) implementados em `crates/graphics` (`create_descriptor_set_layout`, `create_descriptor_pool`, `allocate_descriptor_sets`, `update_descriptor_sets`).
+- MSAA: `create_image_msaa(width, height, format, usage, samples)` com sample count configurável.
+- Mipmaps, profundidade/stencil real, blending em pipeline configurável ainda pendentes. (Fences e samplers já implementados.)
+- Interceptação das chamadas D3D do jogo: D3D11/D3D12/DXGI exports presentes; D3D12CreateDevice shimeado para evitar null. Conexão completa ao run ainda pendente.
 
 **Já existe (implementado, contrariando versão anterior do doc)**
 - Shaders (SPIR-V via create_shader_module), pipelines (create_graphics_pipeline), render pass (create_render_pass), framebuffers (create_framebuffer), command buffer com clear/draw/viewport/scissor, sincronização básica (semáforos em present).

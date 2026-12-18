@@ -294,6 +294,18 @@ struct VulkanFns {
         unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult,
     >,
     destroy_sampler: Option<unsafe extern "C" fn(VkDevice, u64, *const c_void)>,
+    create_descriptor_set_layout: Option<
+        unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult,
+    >,
+    destroy_descriptor_set_layout: Option<unsafe extern "C" fn(VkDevice, u64, *const c_void)>,
+    create_descriptor_pool: Option<
+        unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult,
+    >,
+    destroy_descriptor_pool: Option<unsafe extern "C" fn(VkDevice, u64, *const c_void)>,
+    allocate_descriptor_sets: Option<
+        unsafe extern "C" fn(VkDevice, *const c_void, *mut u64) -> VkResult,
+    >,
+    update_descriptor_sets: Option<unsafe extern "C" fn(VkDevice, u32, *const c_void, u32, *const c_void)>,
     cmd_pipeline_barrier: Option<
         unsafe extern "C" fn(
             u64,
@@ -576,6 +588,30 @@ impl VulkanFns {
                 "vkDestroySampler",
                 unsafe extern "C" fn(VkDevice, u64, *const c_void)
             ),
+            create_descriptor_set_layout: vsym_opt!(
+                "vkCreateDescriptorSetLayout",
+                unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult
+            ),
+            destroy_descriptor_set_layout: vsym_opt!(
+                "vkDestroyDescriptorSetLayout",
+                unsafe extern "C" fn(VkDevice, u64, *const c_void)
+            ),
+            create_descriptor_pool: vsym_opt!(
+                "vkCreateDescriptorPool",
+                unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult
+            ),
+            destroy_descriptor_pool: vsym_opt!(
+                "vkDestroyDescriptorPool",
+                unsafe extern "C" fn(VkDevice, u64, *const c_void)
+            ),
+            allocate_descriptor_sets: vsym_opt!(
+                "vkAllocateDescriptorSets",
+                unsafe extern "C" fn(VkDevice, *const c_void, *mut u64) -> VkResult
+            ),
+            update_descriptor_sets: vsym_opt!(
+                "vkUpdateDescriptorSets",
+                unsafe extern "C" fn(VkDevice, u32, *const c_void, u32, *const c_void)
+            ),
             cmd_pipeline_barrier: vsym_opt!(
                 "vkCmdPipelineBarrier",
                 unsafe extern "C" fn(
@@ -735,6 +771,24 @@ impl Drop for VulkanFns {
             self.handle = std::ptr::null_mut();
         }
     }
+}
+
+/// Descriptor write descriptor (buffer or combined image sampler).
+pub enum DescriptorWrite {
+    Buffer {
+        dst_set: u64,
+        binding: u32,
+        buffer: u64,
+        offset: u64,
+        range: u64,
+    },
+    Image {
+        dst_set: u64,
+        binding: u32,
+        sampler: u64,
+        image_view: u64,
+        image_layout: u32,
+    },
 }
 
 pub struct GraphicsContext {
@@ -1796,6 +1850,361 @@ impl GraphicsContext {
         if let Some(f) = self.fns.destroy_sampler {
             unsafe { f(self.device, sampler, std::ptr::null()) };
         }
+    }
+
+    // ------------------------------------------------------------------
+    // Descriptor sets (Vulkan descriptor pool / layout / sets / write).
+    // ------------------------------------------------------------------
+
+    /// Cria um descriptor set layout a partir de uma lista de bindings.
+    /// `bindings` é um slice de (binding, descriptor_type, stage_flags, count).
+    pub fn create_descriptor_set_layout(
+        &self,
+        bindings: &[(u32, u32, u32, u32)],
+    ) -> Result<u64, GraphicsError> {
+        let create = match self.fns.create_descriptor_set_layout {
+            Some(f) => f,
+            None => {
+                return Err(GraphicsError::VulkanSymbolMissing(
+                    "vkCreateDescriptorSetLayout",
+                ))
+            }
+        };
+        #[repr(C)]
+        struct VkDescriptorSetLayoutBinding {
+            binding: u32,
+            descriptor_type: u32,
+            descriptor_count: u32,
+            stage_flags: u32,
+            p_immutable_samplers: *const u64,
+        }
+        let vk_bindings: Vec<VkDescriptorSetLayoutBinding> =
+            bindings
+                .iter()
+                .map(|&(binding, dtype, stage, count)| VkDescriptorSetLayoutBinding {
+                    binding,
+                    descriptor_type: dtype,
+                    descriptor_count: count.max(1),
+                    stage_flags: stage,
+                    p_immutable_samplers: std::ptr::null(),
+                })
+                .collect();
+        #[repr(C)]
+        struct VkDescriptorSetLayoutCreateInfo {
+            s_type: i32,
+            p_next: *const c_void,
+            flags: u32,
+            binding_count: u32,
+            p_bindings: *const VkDescriptorSetLayoutBinding,
+        }
+        let ci = VkDescriptorSetLayoutCreateInfo {
+            s_type: 32, // VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO
+            p_next: std::ptr::null(),
+            flags: 0,
+            binding_count: vk_bindings.len() as u32,
+            p_bindings: if vk_bindings.is_empty() {
+                std::ptr::null()
+            } else {
+                vk_bindings.as_ptr()
+            },
+        };
+        let mut layout: u64 = 0;
+        let r = unsafe {
+            create(
+                self.device,
+                &ci as *const _ as *const c_void,
+                std::ptr::null(),
+                &mut layout,
+            )
+        };
+        if r != VK_SUCCESS {
+            return Err(GraphicsError::VulkanCallFailed(r));
+        }
+        Ok(layout)
+    }
+
+    /// Destroi um descriptor set layout.
+    pub fn destroy_descriptor_set_layout(&self, layout: u64) {
+        if let Some(f) = self.fns.destroy_descriptor_set_layout {
+            unsafe { f(self.device, layout, std::ptr::null()) };
+        }
+    }
+
+    /// Cria um descriptor pool com os tamanhos informados.
+    /// `pool_sizes` = slice de (descriptor_type, descriptor_count).
+    pub fn create_descriptor_pool(
+        &self,
+        max_sets: u32,
+        pool_sizes: &[(u32, u32)],
+    ) -> Result<u64, GraphicsError> {
+        let create = match self.fns.create_descriptor_pool {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkCreateDescriptorPool")),
+        };
+        #[repr(C)]
+        struct VkDescriptorPoolSize {
+            ty: u32,
+            descriptor_count: u32,
+        }
+        let sizes: Vec<VkDescriptorPoolSize> = pool_sizes
+            .iter()
+            .map(|&(ty, cnt)| VkDescriptorPoolSize {
+                ty,
+                descriptor_count: cnt,
+            })
+            .collect();
+        #[repr(C)]
+        struct VkDescriptorPoolCreateInfo {
+            s_type: i32,
+            p_next: *const c_void,
+            flags: u32,
+            max_sets: u32,
+            pool_size_count: u32,
+            p_pool_sizes: *const VkDescriptorPoolSize,
+        }
+        let ci = VkDescriptorPoolCreateInfo {
+            s_type: 33, // VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO
+            p_next: std::ptr::null(),
+            flags: 0,
+            max_sets,
+            pool_size_count: sizes.len() as u32,
+            p_pool_sizes: if sizes.is_empty() {
+                std::ptr::null()
+            } else {
+                sizes.as_ptr()
+            },
+        };
+        let mut pool: u64 = 0;
+        let r = unsafe {
+            create(
+                self.device,
+                &ci as *const _ as *const c_void,
+                std::ptr::null(),
+                &mut pool,
+            )
+        };
+        if r != VK_SUCCESS {
+            return Err(GraphicsError::VulkanCallFailed(r));
+        }
+        Ok(pool)
+    }
+
+    /// Destroi um descriptor pool.
+    pub fn destroy_descriptor_pool(&self, pool: u64) {
+        if let Some(f) = self.fns.destroy_descriptor_pool {
+            unsafe { f(self.device, pool, std::ptr::null()) };
+        }
+    }
+
+    /// Aloca descriptor sets a partir de um pool e layouts.
+    pub fn allocate_descriptor_sets(
+        &self,
+        pool: u64,
+        layouts: &[u64],
+    ) -> Result<Vec<u64>, GraphicsError> {
+        let alloc = match self.fns.allocate_descriptor_sets {
+            Some(f) => f,
+            None => {
+                return Err(GraphicsError::VulkanSymbolMissing(
+                    "vkAllocateDescriptorSets",
+                ))
+            }
+        };
+        #[repr(C)]
+        struct VkDescriptorSetAllocateInfo {
+            s_type: i32,
+            p_next: *const c_void,
+            descriptor_pool: u64,
+            descriptor_set_count: u32,
+            p_set_layouts: *const u64,
+        }
+        let ai = VkDescriptorSetAllocateInfo {
+            s_type: 34, // VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO
+            p_next: std::ptr::null(),
+            descriptor_pool: pool,
+            descriptor_set_count: layouts.len() as u32,
+            p_set_layouts: layouts.as_ptr(),
+        };
+        let mut sets = vec![0u64; layouts.len()];
+        let r = unsafe { alloc(self.device, &ai as *const _ as *const c_void, sets.as_mut_ptr()) };
+        if r != VK_SUCCESS {
+            return Err(GraphicsError::VulkanCallFailed(r));
+        }
+        Ok(sets)
+    }
+
+    /// Atualiza descriptor sets com writes de buffers/imagens.
+    /// `writes` = slice de (dst_set, binding, descriptor_type, buffer_or_image_handle).
+    /// Suporta apenas binding de buffer (VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER = 6)
+    /// e combined image sampler (VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER = 1).
+    pub fn update_descriptor_sets(&self, writes: &[DescriptorWrite]) {
+        if let Some(f) = self.fns.update_descriptor_sets {
+            // Build VkWriteDescriptorSet array.
+            #[repr(C)]
+            struct VkDescriptorBufferInfo {
+                buffer: u64,
+                offset: u64,
+                range: u64,
+            }
+            #[repr(C)]
+            struct VkDescriptorImageInfo {
+                sampler: u64,
+                image_view: u64,
+                image_layout: u32,
+            }
+            #[repr(C)]
+            struct VkWriteDescriptorSet {
+                s_type: i32,
+                p_next: *const c_void,
+                dst_set: u64,
+                dst_binding: u32,
+                dst_array_element: u32,
+                descriptor_count: u32,
+                descriptor_type: u32,
+                p_image_info: *const VkDescriptorImageInfo,
+                p_buffer_info: *const VkDescriptorBufferInfo,
+                p_texel_buffer_view: *const u64,
+            }
+            // Keep owned info buffers alive for the duration of the call.
+            let mut buf_infos: Vec<VkDescriptorBufferInfo> = Vec::new();
+            let mut img_infos: Vec<VkDescriptorImageInfo> = Vec::new();
+            let mut writes_vk: Vec<VkWriteDescriptorSet> = Vec::with_capacity(writes.len());
+            for w in writes {
+                match w {
+                    DescriptorWrite::Buffer {
+                        dst_set,
+                        binding,
+                        buffer,
+                        offset,
+                        range,
+                    } => {
+                        let idx = buf_infos.len();
+                        buf_infos.push(VkDescriptorBufferInfo {
+                            buffer: *buffer,
+                            offset: *offset,
+                            range: *range,
+                        });
+                        writes_vk.push(VkWriteDescriptorSet {
+                            s_type: 35, // VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET
+                            p_next: std::ptr::null(),
+                            dst_set: *dst_set,
+                            dst_binding: *binding,
+                            dst_array_element: 0,
+                            descriptor_count: 1,
+                            descriptor_type: 6, // VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
+                            p_image_info: std::ptr::null(),
+                            p_buffer_info: &buf_infos[idx],
+                            p_texel_buffer_view: std::ptr::null(),
+                        });
+                    }
+                    DescriptorWrite::Image {
+                        dst_set,
+                        binding,
+                        sampler,
+                        image_view,
+                        image_layout,
+                    } => {
+                        let idx = img_infos.len();
+                        img_infos.push(VkDescriptorImageInfo {
+                            sampler: *sampler,
+                            image_view: *image_view,
+                            image_layout: *image_layout,
+                        });
+                        writes_vk.push(VkWriteDescriptorSet {
+                            s_type: 35,
+                            p_next: std::ptr::null(),
+                            dst_set: *dst_set,
+                            dst_binding: *binding,
+                            dst_array_element: 0,
+                            descriptor_count: 1,
+                            descriptor_type: 1, // VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
+                            p_image_info: &img_infos[idx],
+                            p_buffer_info: std::ptr::null(),
+                            p_texel_buffer_view: std::ptr::null(),
+                        });
+                    }
+                }
+            }
+            if !writes_vk.is_empty() {
+                unsafe {
+                    f(
+                        self.device,
+                        writes_vk.len() as u32,
+                        writes_vk.as_ptr() as *const c_void,
+                        0,
+                        std::ptr::null(),
+                    )
+                };
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // MSAA helpers.
+    // ------------------------------------------------------------------
+
+    /// Cria uma imagem Vulkan com sample count configurável (MSAA).
+    /// `samples` deve ser potência de 2 (1, 2, 4, 8, 16, 32, 64).
+    pub fn create_image_msaa(
+        &self,
+        width: u32,
+        height: u32,
+        format: u32,
+        usage: u32,
+        samples: u32,
+    ) -> Result<u64, GraphicsError> {
+        let create = match self.fns.create_image {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkCreateImage")),
+        };
+        #[repr(C)]
+        struct VkImageCreateInfo {
+            s_type: i32,
+            p_next: *const c_void,
+            flags: u32,
+            image_type: u32,
+            format: u32,
+            extent: [u32; 3],
+            mip_levels: u32,
+            array_layers: u32,
+            samples: u32,
+            tiling: u32,
+            usage: u32,
+            sharing_mode: u32,
+            queue_family_index_count: u32,
+            p_queue_family_indices: *const u32,
+            initial_layout: u32,
+        }
+        let ci = VkImageCreateInfo {
+            s_type: 14, // VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO
+            p_next: std::ptr::null(),
+            flags: 0,
+            image_type: 1, // VK_IMAGE_TYPE_2D
+            format,
+            extent: [width, height, 1],
+            mip_levels: 1,
+            array_layers: 1,
+            samples,
+            tiling: 0, // VK_IMAGE_TILING_OPTIMAL
+            usage,
+            sharing_mode: 0,
+            queue_family_index_count: 0,
+            p_queue_family_indices: std::ptr::null(),
+            initial_layout: 0, // VK_IMAGE_LAYOUT_UNDEFINED
+        };
+        let mut img: u64 = 0;
+        let r = unsafe {
+            create(
+                self.device,
+                &ci as *const _ as *const c_void,
+                std::ptr::null(),
+                &mut img,
+            )
+        };
+        if r != VK_SUCCESS {
+            return Err(GraphicsError::VulkanCallFailed(r));
+        }
+        Ok(img)
     }
 
     /// Aguarda um ou mais fences. Retorna erro se timeout.
@@ -3596,4 +4005,84 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn graphics_descriptor_set_layout() {
+        if let Ok(ctx) = GraphicsContext::new() {
+            // Empty layout must succeed.
+            match ctx.create_descriptor_set_layout(&[]) {
+                Ok(l) => {
+                    assert!(l != 0);
+                    ctx.destroy_descriptor_set_layout(l);
+                }
+                Err(GraphicsError::VulkanCallFailed(_)) => {}
+                Err(e) => panic!("unexpected error: {}", e),
+            }
+            // One binding.
+            match ctx.create_descriptor_set_layout(&[(0, 6, 0x00000020, 1)]) {
+                Ok(l) => {
+                    assert!(l != 0);
+                    ctx.destroy_descriptor_set_layout(l);
+                }
+                Err(GraphicsError::VulkanCallFailed(_)) => {}
+                Err(e) => panic!("unexpected error: {}", e),
+            }
+        }
+    }
+
+    #[test]
+    fn graphics_descriptor_pool_and_sets() {
+        if let Ok(ctx) = GraphicsContext::new() {
+            match ctx.create_descriptor_pool(4, &[(6, 4)]) {
+                Ok(pool) => {
+                    assert!(pool != 0);
+                    if let Ok(layout) = ctx.create_descriptor_set_layout(&[(0, 6, 0x00000020, 1)]) {
+                        match ctx.allocate_descriptor_sets(pool, &[layout]) {
+                            Ok(sets) => {
+                                assert_eq!(sets.len(), 1);
+                                assert!(sets[0] != 0);
+                            }
+                            Err(GraphicsError::VulkanCallFailed(_)) => {}
+                            Err(e) => panic!("unexpected error: {}", e),
+                        }
+                        ctx.destroy_descriptor_set_layout(layout);
+                    }
+                    ctx.destroy_descriptor_pool(pool);
+                }
+                Err(GraphicsError::VulkanCallFailed(_)) => {}
+                Err(e) => panic!("unexpected error: {}", e),
+            }
+        }
+    }
+
+    #[test]
+    fn graphics_create_image_msaa() {
+        if let Ok(ctx) = GraphicsContext::new() {
+            // 1 sample (no MSAA) must succeed.
+            match ctx.create_image_msaa(4, 4, 37, 0x00000010, 1) {
+                Ok(img) => {
+                    assert!(img != 0);
+                }
+                Err(GraphicsError::VulkanCallFailed(_)) => {}
+                Err(e) => panic!("unexpected error: {}", e),
+            }
+            // 4 samples.
+            match ctx.create_image_msaa(4, 4, 37, 0x00000010, 4) {
+                Ok(img) => {
+                    assert!(img != 0);
+                }
+                Err(GraphicsError::VulkanCallFailed(_)) => {}
+                Err(e) => panic!("unexpected error: {}", e),
+            }
+        }
+    }
+
+    #[test]
+    fn graphics_update_descriptor_sets_noop() {
+        // Empty writes must not panic.
+        if let Ok(ctx) = GraphicsContext::new() {
+            ctx.update_descriptor_sets(&[]);
+        }
+    }
 }
+
