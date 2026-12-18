@@ -130,8 +130,12 @@ unsafe extern "system" fn dev_get_feature_level(_this: *mut c_void) -> u32 { D3D
 unsafe extern "system" fn dev_get_creation_flags(_this: *mut c_void) -> u32 { 0 }
 unsafe extern "system" fn dev_get_device_removed_reason(_this: *mut c_void) -> HRESULT { S_OK }
 unsafe extern "system" fn dev_get_immediate_context(_this: *mut c_void, pp_ctx: *mut *mut c_void) {
-    // Return null honestly for now; full context vtable comes next.
-    if !pp_ctx.is_null() { unsafe { *pp_ctx = std::ptr::null_mut() }; }
+    if !pp_ctx.is_null() {
+        let ctx = Box::new(ComInstance {
+            vtable: unsafe { CTX_VTABLE.as_ptr() as *const c_void },
+        });
+        unsafe { *pp_ctx = Box::leak(ctx) as *mut ComInstance as *mut c_void };
+    }
 }
 unsafe extern "system" fn dev_set_exception_mode(_this: *mut c_void, _raise: u32) -> HRESULT { S_OK }
 unsafe extern "system" fn dev_get_exception_mode(_this: *mut c_void) -> u32 { 0 }
@@ -732,7 +736,7 @@ pub extern "win64" fn D3D11CreateDevice(
     if !p_feature_level.is_null() {
         unsafe { *p_feature_level = D3D_FEATURE_LEVEL_11_0 };
     }
-    // Build device instance.
+    // Build device instance pointing at DEVICE_VTABLE.
     let device = Box::new(ComInstance {
         vtable: unsafe { DEVICE_VTABLE.as_ptr() as *const c_void },
     });
@@ -740,9 +744,13 @@ pub extern "win64" fn D3D11CreateDevice(
     if !pp_device.is_null() {
         unsafe { *pp_device = device_ptr };
     }
-    // Build context instance (minimal — returns null for now until vtable wired).
+    // Build context instance pointing at CTX_VTABLE.
+    let ctx = Box::new(ComInstance {
+        vtable: unsafe { CTX_VTABLE.as_ptr() as *const c_void },
+    });
+    let ctx_ptr = Box::leak(ctx) as *mut ComInstance as *mut c_void;
     if !pp_context.is_null() {
-        unsafe { *pp_context = std::ptr::null_mut() };
+        unsafe { *pp_context = ctx_ptr };
     }
     S_OK
 }
