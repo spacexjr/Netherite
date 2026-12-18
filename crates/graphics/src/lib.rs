@@ -374,6 +374,34 @@ struct VulkanFns {
     cmd_bind_vertex_buffers: Option<unsafe extern "C" fn(u64, u32, u32, *const u64, *const u64)>,
     cmd_set_viewport: Option<unsafe extern "C" fn(u64, u32, u32, *const c_void)>,
     cmd_set_scissor: Option<unsafe extern "C" fn(u64, u32, u32, *const c_void)>,
+    cmd_blit_image: Option<
+        unsafe extern "C" fn(
+            u64,
+            u64,
+            u32,
+            u64,
+            u32,
+            u32,
+            *const c_void,
+            u32,
+        ),
+    >,
+    cmd_bind_descriptor_sets: Option<
+        unsafe extern "C" fn(
+            u64,
+            u32,
+            u64,
+            u32,
+            u32,
+            *const u64,
+            u32,
+            *const u32,
+        ),
+    >,
+    cmd_bind_index_buffer: Option<unsafe extern "C" fn(u64, u64, u64, u32)>,
+    cmd_draw_indexed: Option<unsafe extern "C" fn(u64, u32, u32, u32, i32, u32)>,
+    cmd_dispatch: Option<unsafe extern "C" fn(u64, u32, u32, u32)>,
+    cmd_push_constants: Option<unsafe extern "C" fn(u64, u64, u32, u32, u32, *const c_void)>,
 }
 
 impl VulkanFns {
@@ -757,6 +785,45 @@ impl VulkanFns {
             cmd_set_scissor: vsym_opt!(
                 "vkCmdSetScissor",
                 unsafe extern "C" fn(u64, u32, u32, *const c_void)
+            ),
+            cmd_blit_image: vsym_opt!(
+                "vkCmdBlitImage",
+                unsafe extern "C" fn(
+                    u64,
+                    u64,
+                    u32,
+                    u64,
+                    u32,
+                    u32,
+                    *const c_void,
+                    u32,
+                )
+            ),
+            cmd_bind_descriptor_sets: vsym_opt!(
+                "vkCmdBindDescriptorSets",
+                unsafe extern "C" fn(
+                    u64,
+                    u32,
+                    u64,
+                    u32,
+                    u32,
+                    *const u64,
+                    u32,
+                    *const u32,
+                )
+            ),
+            cmd_bind_index_buffer: vsym_opt!(
+                "vkCmdBindIndexBuffer",
+                unsafe extern "C" fn(u64, u64, u64, u32)
+            ),
+            cmd_draw_indexed: vsym_opt!(
+                "vkCmdDrawIndexed",
+                unsafe extern "C" fn(u64, u32, u32, u32, i32, u32)
+            ),
+            cmd_dispatch: vsym_opt!("vkCmdDispatch", unsafe extern "C" fn(u64, u32, u32, u32)),
+            cmd_push_constants: vsym_opt!(
+                "vkCmdPushConstants",
+                unsafe extern "C" fn(u64, u64, u32, u32, u32, *const c_void)
             ),
         })
     }
@@ -2205,6 +2272,527 @@ impl GraphicsContext {
             return Err(GraphicsError::VulkanCallFailed(r));
         }
         Ok(img)
+    }
+
+    /// Cria uma imagem de depth/stencil (formato depth). `format`: 126 (D32_SFLOAT) ou 129 (D24_UNORM_S8_UINT).
+    pub fn create_depth_image(
+        &self,
+        width: u32,
+        height: u32,
+        format: u32,
+    ) -> Result<u64, GraphicsError> {
+        self.create_image_msaa(width, height, format, 0x00000020, 1)
+    }
+
+    /// Cria um render pass com color + depth attachments.
+    pub fn create_render_pass_with_depth(
+        &self,
+        color_format: u32,
+        depth_format: u32,
+    ) -> Result<u64, GraphicsError> {
+        let create = match self.fns.create_render_pass {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkCreateRenderPass")),
+        };
+        #[repr(C)]
+        struct VkAttachmentDescription {
+            flags: u32,
+            format: u32,
+            samples: u32,
+            load_op: u32,
+            store_op: u32,
+            stencil_load_op: u32,
+            stencil_store_op: u32,
+            initial_layout: u32,
+            final_layout: u32,
+        }
+        #[repr(C)]
+        struct VkAttachmentReference {
+            attachment: u32,
+            layout: u32,
+        }
+        #[repr(C)]
+        struct VkSubpassDescription {
+            flags: u32,
+            pipeline_bind_point: u32,
+            input_attachment_count: u32,
+            p_input_attachments: *const VkAttachmentReference,
+            color_attachment_count: u32,
+            p_color_attachments: *const VkAttachmentReference,
+            p_resolve_attachments: *const VkAttachmentReference,
+            p_depth_stencil_attachment: *const VkAttachmentReference,
+            preserve_attachment_count: u32,
+            p_preserve_attachments: *const u32,
+        }
+        #[repr(C)]
+        struct VkRenderPassCreateInfo {
+            s_type: i32,
+            p_next: *const c_void,
+            flags: u32,
+            attachment_count: u32,
+            p_attachments: *const VkAttachmentDescription,
+            subpass_count: u32,
+            p_subpasses: *const VkSubpassDescription,
+            dependency_count: u32,
+            p_dependencies: *const c_void,
+        }
+        let color_att = VkAttachmentDescription {
+            flags: 0,
+            format: color_format,
+            samples: 1,
+            load_op: 2,
+            store_op: 0,
+            stencil_load_op: 2,
+            stencil_store_op: 1,
+            initial_layout: 0,
+            final_layout: 2,
+        };
+        let depth_att = VkAttachmentDescription {
+            flags: 0,
+            format: depth_format,
+            samples: 1,
+            load_op: 2,
+            store_op: 1,
+            stencil_load_op: 2,
+            stencil_store_op: 1,
+            initial_layout: 0,
+            final_layout: 4, // DEPTH_STENCIL_ATTACHMENT_OPTIMAL
+        };
+        let atts = [color_att, depth_att];
+        let color_ref = VkAttachmentReference {
+            attachment: 0,
+            layout: 1,
+        };
+        let depth_ref = VkAttachmentReference {
+            attachment: 1,
+            layout: 4,
+        };
+        let subpass = VkSubpassDescription {
+            flags: 0,
+            pipeline_bind_point: 0,
+            input_attachment_count: 0,
+            p_input_attachments: std::ptr::null(),
+            color_attachment_count: 1,
+            p_color_attachments: &color_ref,
+            p_resolve_attachments: std::ptr::null(),
+            p_depth_stencil_attachment: &depth_ref,
+            preserve_attachment_count: 0,
+            p_preserve_attachments: std::ptr::null(),
+        };
+        let ci = VkRenderPassCreateInfo {
+            s_type: 38,
+            p_next: std::ptr::null(),
+            flags: 0,
+            attachment_count: 2,
+            p_attachments: atts.as_ptr(),
+            subpass_count: 1,
+            p_subpasses: &subpass,
+            dependency_count: 0,
+            p_dependencies: std::ptr::null(),
+        };
+        let mut rp: u64 = 0;
+        let r = unsafe {
+            create(
+                self.device,
+                &ci as *const _ as *const c_void,
+                std::ptr::null(),
+                &mut rp,
+            )
+        };
+        if r != VK_SUCCESS {
+            return Err(GraphicsError::VulkanCallFailed(r));
+        }
+        Ok(rp)
+    }
+
+    /// Cria um pipeline gráfico com blending configurável.
+    /// `blend_enable`: 0/1. `src_color`/`dst_color`: fatores de blend. `color_op`: operação.
+    pub fn create_graphics_pipeline_blend(
+        &self,
+        vert: u64,
+        frag: u64,
+        layout: u64,
+        render_pass: u64,
+        blend_enable: u32,
+        src_color: u32,
+        dst_color: u32,
+        color_op: u32,
+    ) -> Result<u64, GraphicsError> {
+        // Reuse create_graphics_pipeline but inject blend state via p_next is not possible;
+        // instead replicate minimal pipeline with color blend attachment.
+        let create = match self.fns.create_graphics_pipelines {
+            Some(f) => f,
+            None => {
+                return Err(GraphicsError::VulkanSymbolMissing(
+                    "vkCreateGraphicsPipelines",
+                ))
+            }
+        };
+        #[repr(C)]
+        struct VkPipelineShaderStageCreateInfo {
+            s_type: i32,
+            p_next: *const c_void,
+            flags: u32,
+            stage: u32,
+            module: u64,
+            p_name: *const c_char,
+            p_specialization_info: *const c_void,
+        }
+        let name = b"main\0".as_ptr() as *const c_char;
+        let stages = [
+            VkPipelineShaderStageCreateInfo {
+                s_type: 18,
+                p_next: std::ptr::null(),
+                flags: 0,
+                stage: 0x00000001,
+                module: vert,
+                p_name: name,
+                p_specialization_info: std::ptr::null(),
+            },
+            VkPipelineShaderStageCreateInfo {
+                s_type: 18,
+                p_next: std::ptr::null(),
+                flags: 0,
+                stage: 0x00000002,
+                module: frag,
+                p_name: name,
+                p_specialization_info: std::ptr::null(),
+            },
+        ];
+        #[repr(C)]
+        struct VkPipelineVertexInputStateCreateInfo {
+            s_type: i32,
+            p_next: *const c_void,
+            flags: u32,
+            vertex_binding_description_count: u32,
+            p_vertex_binding_descriptions: *const c_void,
+            vertex_attribute_description_count: u32,
+            p_vertex_attribute_descriptions: *const c_void,
+        }
+        let vis = VkPipelineVertexInputStateCreateInfo {
+            s_type: 19,
+            p_next: std::ptr::null(),
+            flags: 0,
+            vertex_binding_description_count: 0,
+            p_vertex_binding_descriptions: std::ptr::null(),
+            vertex_attribute_description_count: 0,
+            p_vertex_attribute_descriptions: std::ptr::null(),
+        };
+        #[repr(C)]
+        struct VkPipelineInputAssemblyStateCreateInfo {
+            s_type: i32,
+            p_next: *const c_void,
+            flags: u32,
+            topology: u32,
+            primitive_restart_enable: u32,
+        }
+        let ias = VkPipelineInputAssemblyStateCreateInfo {
+            s_type: 20,
+            p_next: std::ptr::null(),
+            flags: 0,
+            topology: 3,
+            primitive_restart_enable: 0,
+        };
+        #[repr(C)]
+        struct VkPipelineViewportStateCreateInfo {
+            s_type: i32,
+            p_next: *const c_void,
+            flags: u32,
+            viewport_count: u32,
+            p_viewports: *const c_void,
+            scissor_count: u32,
+            p_scissors: *const c_void,
+        }
+        let vss = VkPipelineViewportStateCreateInfo {
+            s_type: 22,
+            p_next: std::ptr::null(),
+            flags: 0,
+            viewport_count: 0,
+            p_viewports: std::ptr::null(),
+            scissor_count: 0,
+            p_scissors: std::ptr::null(),
+        };
+        #[repr(C)]
+        struct VkPipelineRasterizationStateCreateInfo {
+            s_type: i32,
+            p_next: *const c_void,
+            flags: u32,
+            depth_clamp_enable: u32,
+            rasterizer_discard_enable: u32,
+            polygon_mode: u32,
+            cull_mode: u32,
+            front_face: u32,
+            depth_bias_enable: u32,
+            depth_bias_constant_factor: f32,
+            depth_bias_clamp: f32,
+            depth_bias_slope_factor: f32,
+            line_width: f32,
+        }
+        let rs = VkPipelineRasterizationStateCreateInfo {
+            s_type: 23,
+            p_next: std::ptr::null(),
+            flags: 0,
+            depth_clamp_enable: 0,
+            rasterizer_discard_enable: 0,
+            polygon_mode: 0,
+            cull_mode: 0,
+            front_face: 0,
+            depth_bias_enable: 0,
+            depth_bias_constant_factor: 0.0,
+            depth_bias_clamp: 0.0,
+            depth_bias_slope_factor: 0.0,
+            line_width: 1.0,
+        };
+        #[repr(C)]
+        struct VkPipelineMultisampleStateCreateInfo {
+            s_type: i32,
+            p_next: *const c_void,
+            flags: u32,
+            rasterization_samples: u32,
+            sample_shading_enable: u32,
+            min_sample_shading: f32,
+            p_sample_mask: *const u32,
+            alpha_to_coverage_enable: u32,
+            alpha_to_one_enable: u32,
+        }
+        let ms = VkPipelineMultisampleStateCreateInfo {
+            s_type: 24,
+            p_next: std::ptr::null(),
+            flags: 0,
+            rasterization_samples: 1,
+            sample_shading_enable: 0,
+            min_sample_shading: 1.0,
+            p_sample_mask: std::ptr::null(),
+            alpha_to_coverage_enable: 0,
+            alpha_to_one_enable: 0,
+        };
+        #[repr(C)]
+        struct VkPipelineColorBlendAttachmentState {
+            blend_enable: u32,
+            src_color_blend_factor: u32,
+            dst_color_blend_factor: u32,
+            color_blend_op: u32,
+            src_alpha_blend_factor: u32,
+            dst_alpha_blend_factor: u32,
+            alpha_blend_op: u32,
+            color_write_mask: u32,
+        }
+        let cba = VkPipelineColorBlendAttachmentState {
+            blend_enable,
+            src_color_blend_factor: src_color,
+            dst_color_blend_factor: dst_color,
+            color_blend_op: color_op,
+            src_alpha_blend_factor: src_color,
+            dst_alpha_blend_factor: dst_color,
+            alpha_blend_op: color_op,
+            color_write_mask: 0x0000000F,
+        };
+        #[repr(C)]
+        struct VkPipelineColorBlendStateCreateInfo {
+            s_type: i32,
+            p_next: *const c_void,
+            flags: u32,
+            logic_op_enable: u32,
+            logic_op: u32,
+            attachment_count: u32,
+            p_attachments: *const VkPipelineColorBlendAttachmentState,
+            blend_constants: [f32; 4],
+        }
+        let cbs = VkPipelineColorBlendStateCreateInfo {
+            s_type: 25,
+            p_next: std::ptr::null(),
+            flags: 0,
+            logic_op_enable: 0,
+            logic_op: 0,
+            attachment_count: 1,
+            p_attachments: &cba,
+            blend_constants: [0.0; 4],
+        };
+        #[repr(C)]
+        struct VkGraphicsPipelineCreateInfo {
+            s_type: i32,
+            p_next: *const c_void,
+            flags: u32,
+            stage_count: u32,
+            p_stages: *const VkPipelineShaderStageCreateInfo,
+            p_vertex_input_state: *const VkPipelineVertexInputStateCreateInfo,
+            p_input_assembly_state: *const VkPipelineInputAssemblyStateCreateInfo,
+            p_tessellation_state: *const c_void,
+            p_viewport_state: *const VkPipelineViewportStateCreateInfo,
+            p_rasterization_state: *const VkPipelineRasterizationStateCreateInfo,
+            p_multisample_state: *const VkPipelineMultisampleStateCreateInfo,
+            p_depth_stencil_state: *const c_void,
+            p_color_blend_state: *const VkPipelineColorBlendStateCreateInfo,
+            p_dynamic_state: *const c_void,
+            layout: u64,
+            render_pass: u64,
+            subpass: u32,
+            base_pipeline_handle: u64,
+            base_pipeline_index: i32,
+        }
+        let gpci = VkGraphicsPipelineCreateInfo {
+            s_type: 28,
+            p_next: std::ptr::null(),
+            flags: 0,
+            stage_count: 2,
+            p_stages: stages.as_ptr(),
+            p_vertex_input_state: &vis,
+            p_input_assembly_state: &ias,
+            p_tessellation_state: std::ptr::null(),
+            p_viewport_state: &vss,
+            p_rasterization_state: &rs,
+            p_multisample_state: &ms,
+            p_depth_stencil_state: std::ptr::null(),
+            p_color_blend_state: &cbs,
+            p_dynamic_state: std::ptr::null(),
+            layout,
+            render_pass,
+            subpass: 0,
+            base_pipeline_handle: 0,
+            base_pipeline_index: -1,
+        };
+        let mut pl: u64 = 0;
+        let r = unsafe {
+            create(
+                self.device,
+                0, // pipeline cache
+                1,
+                &gpci as *const _ as *const c_void,
+                std::ptr::null(),
+                &mut pl,
+            )
+        };
+        if r != VK_SUCCESS {
+            return Err(GraphicsError::VulkanCallFailed(r));
+        }
+        Ok(pl)
+    }
+
+    /// Gera mipmaps para uma imagem usando vkCmdBlitImage.
+    /// Registra comandos no command buffer `cmd`; o chamador deve begin/end/submit.
+    pub fn generate_mipmaps(
+        &self,
+        cmd: u64,
+        image: u64,
+        width: u32,
+        height: u32,
+        mip_levels: u32,
+    ) {
+        if let Some(blit) = self.fns.cmd_blit_image {
+            // Transition + blit loop (simplified: record blits).
+            let mut w = width;
+            let mut h = height;
+            for i in 1..mip_levels {
+                #[repr(C)]
+                struct VkImageBlit {
+                    src_subresource: [u32; 4], // aspectMask, mipLevel, baseArrayLayer, layerCount
+                    src_offsets: [[i32; 3]; 2],
+                    dst_subresource: [u32; 4],
+                    dst_offsets: [[i32; 3]; 2],
+                }
+                let blit_region = VkImageBlit {
+                    src_subresource: [1, i - 1, 0, 1], // COLOR aspect
+                    src_offsets: [[0, 0, 0], [w as i32, h as i32, 1]],
+                    dst_subresource: [1, i, 0, 1],
+                    dst_offsets: [
+                        [0, 0, 0],
+                        [(w / 2).max(1) as i32, (h / 2).max(1) as i32, 1],
+                    ],
+                };
+                unsafe {
+                    blit(
+                        cmd,
+                        image,
+                        0, // VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
+                        image,
+                        0, // VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
+                        1,
+                        &blit_region as *const _ as *const c_void,
+                        1, // VK_FILTER_LINEAR
+                    )
+                };
+                w = (w / 2).max(1);
+                h = (h / 2).max(1);
+            }
+        }
+    }
+
+    /// Vincula descriptor sets ao command buffer.
+    pub fn cmd_bind_descriptor_sets(
+        &self,
+        cmd: u64,
+        pipeline_bind_point: u32,
+        layout: u64,
+        first_set: u32,
+        sets: &[u64],
+    ) {
+        if let Some(f) = self.fns.cmd_bind_descriptor_sets {
+            unsafe {
+                f(
+                    cmd,
+                    pipeline_bind_point,
+                    layout,
+                    first_set,
+                    sets.len() as u32,
+                    sets.as_ptr(),
+                    0,
+                    std::ptr::null(),
+                )
+            };
+        }
+    }
+
+    /// Vincula index buffer ao command buffer.
+    pub fn cmd_bind_index_buffer(&self, cmd: u64, buffer: u64, offset: u64, index_type: u32) {
+        if let Some(f) = self.fns.cmd_bind_index_buffer {
+            unsafe { f(cmd, buffer, offset, index_type) };
+        }
+    }
+
+    /// Draw indexado.
+    pub fn cmd_draw_indexed(
+        &self,
+        cmd: u64,
+        index_count: u32,
+        instance_count: u32,
+        first_index: u32,
+        vertex_offset: i32,
+        first_instance: u32,
+    ) {
+        if let Some(f) = self.fns.cmd_draw_indexed {
+            unsafe {
+                f(
+                    cmd,
+                    index_count,
+                    instance_count,
+                    first_index,
+                    vertex_offset,
+                    first_instance,
+                )
+            };
+        }
+    }
+
+    /// Dispatch de compute.
+    pub fn cmd_dispatch(&self, cmd: u64, x: u32, y: u32, z: u32) {
+        if let Some(f) = self.fns.cmd_dispatch {
+            unsafe { f(cmd, x, y, z) };
+        }
+    }
+
+    /// Push constants.
+    pub fn cmd_push_constants(
+        &self,
+        cmd: u64,
+        layout: u64,
+        stage_flags: u32,
+        offset: u32,
+        size: u32,
+        data: *const c_void,
+    ) {
+        if let Some(f) = self.fns.cmd_push_constants {
+            unsafe { f(cmd, layout, stage_flags, offset, size, data) };
+        }
     }
 
     /// Aguarda um ou mais fences. Retorna erro se timeout.

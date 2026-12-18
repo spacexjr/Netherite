@@ -469,7 +469,12 @@ Nenhum desses pontos é declarado "concluído"; são bloqueios documentados.
 - D3D11/12 context: sampler state agora chama `graphics::create_sampler`; MSAA quality levels reportados; D3D12CreateDevice retorna instância (shim). Draw/dispatch com dados reais, resource binding, UAV, stream output ainda pendentes.
 - Descriptor sets (pool/layout/sets/write) implementados em `crates/graphics` (`create_descriptor_set_layout`, `create_descriptor_pool`, `allocate_descriptor_sets`, `update_descriptor_sets`).
 - MSAA: `create_image_msaa(width, height, format, usage, samples)` com sample count configurável.
-- Mipmaps, profundidade/stencil real, blending em pipeline configurável ainda pendentes. (Fences e samplers já implementados.)
+- Mipmaps: `generate_mipmaps` (cmd_blit_image) disponível.
+- Profundidade/stencil real: `create_depth_image` + `create_render_pass_with_depth`.
+- Blending configurável: `create_graphics_pipeline_blend`.
+- Resource binding: `cmd_bind_descriptor_sets`, `cmd_push_constants`.
+- Draw indexado e dispatch: `cmd_bind_index_buffer`, `cmd_draw_indexed`, `cmd_dispatch`.
+- (Fences e samplers já implementados.)
 - Interceptação das chamadas D3D do jogo: D3D11/D3D12/DXGI exports presentes; D3D12CreateDevice shimeado para evitar null. Conexão completa ao run ainda pendente.
 
 **Já existe (implementado, contrariando versão anterior do doc)**
