@@ -1013,11 +1013,16 @@ fn main() {
         unsafe {
             (guard_slot as *mut u64).write(guard_disp as u64);
             // Also patch the original thunk location in case anything calls it directly.
+            // Make it safe: jump to guard_disp instead of `jmp rax` (which would
+            // execute arbitrary rax, including heap pointers).
             let thunk_addr = mapped.base() + 0xeea64f0;
             let thunk_page = (thunk_addr & !0xfff) as usize;
             mprotect(thunk_page, 0x2000, 7);
-            (thunk_addr as *mut u8).write(0xff);
-            (thunk_addr as *mut u8).add(1).write(0xe0);
+            (thunk_addr as *mut u8).write(0x48);
+            (thunk_addr as *mut u8).add(1).write(0xb8);
+            (thunk_addr as *mut u8).add(2).cast::<u64>().write(guard_disp as u64);
+            (thunk_addr as *mut u8).add(10).write(0xff);
+            (thunk_addr as *mut u8).add(11).write(0xe0);
         }
         // Verify the slot readback.
         let slot_val = unsafe { *(guard_slot as *const u64) };
