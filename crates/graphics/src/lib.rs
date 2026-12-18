@@ -856,6 +856,19 @@ pub enum DescriptorWrite {
         image_view: u64,
         image_layout: u32,
     },
+    StorageBuffer {
+        dst_set: u64,
+        binding: u32,
+        buffer: u64,
+        offset: u64,
+        range: u64,
+    },
+    StorageImage {
+        dst_set: u64,
+        binding: u32,
+        image_view: u64,
+        image_layout: u32,
+    },
 }
 
 pub struct GraphicsContext {
@@ -2190,6 +2203,57 @@ impl GraphicsContext {
                             p_texel_buffer_view: std::ptr::null(),
                         });
                     }
+                    DescriptorWrite::StorageBuffer {
+                        dst_set,
+                        binding,
+                        buffer,
+                        offset,
+                        range,
+                    } => {
+                        let idx = buf_infos.len();
+                        buf_infos.push(VkDescriptorBufferInfo {
+                            buffer: *buffer,
+                            offset: *offset,
+                            range: *range,
+                        });
+                        writes_vk.push(VkWriteDescriptorSet {
+                            s_type: 35,
+                            p_next: std::ptr::null(),
+                            dst_set: *dst_set,
+                            dst_binding: *binding,
+                            dst_array_element: 0,
+                            descriptor_count: 1,
+                            descriptor_type: 7, // VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
+                            p_image_info: std::ptr::null(),
+                            p_buffer_info: &buf_infos[idx],
+                            p_texel_buffer_view: std::ptr::null(),
+                        });
+                    }
+                    DescriptorWrite::StorageImage {
+                        dst_set,
+                        binding,
+                        image_view,
+                        image_layout,
+                    } => {
+                        let idx = img_infos.len();
+                        img_infos.push(VkDescriptorImageInfo {
+                            sampler: 0,
+                            image_view: *image_view,
+                            image_layout: *image_layout,
+                        });
+                        writes_vk.push(VkWriteDescriptorSet {
+                            s_type: 35,
+                            p_next: std::ptr::null(),
+                            dst_set: *dst_set,
+                            dst_binding: *binding,
+                            dst_array_element: 0,
+                            descriptor_count: 1,
+                            descriptor_type: 3, // VK_DESCRIPTOR_TYPE_STORAGE_IMAGE
+                            p_image_info: &img_infos[idx],
+                            p_buffer_info: std::ptr::null(),
+                            p_texel_buffer_view: std::ptr::null(),
+                        });
+                    }
                 }
             }
             if !writes_vk.is_empty() {
@@ -2272,6 +2336,28 @@ impl GraphicsContext {
             return Err(GraphicsError::VulkanCallFailed(r));
         }
         Ok(img)
+    }
+
+    /// Cria um storage buffer (UAV) para compute/shader writes.
+    pub fn create_storage_buffer(&self, size: u64) -> Result<u64, GraphicsError> {
+        // VK_BUFFER_USAGE_STORAGE_BUFFER_BIT = 0x00000020 | TRANSFER_DST = 0x00000002
+        self.create_buffer(size, 0x00000022)
+    }
+
+    /// Buffer para stream output (emulado via storage buffer; Vulkan não tem transform feedback nativo).
+    pub fn create_stream_output_buffer(&self, size: u64) -> Result<u64, GraphicsError> {
+        self.create_storage_buffer(size)
+    }
+
+    /// Cria uma storage image (UAV image) para compute writes.
+    pub fn create_storage_image(
+        &self,
+        width: u32,
+        height: u32,
+        format: u32,
+    ) -> Result<u64, GraphicsError> {
+        // VK_IMAGE_USAGE_STORAGE_BIT = 0x00000008 | SAMPLED = 0x00000004
+        self.create_image_msaa(width, height, format, 0x0000000C, 1)
     }
 
     /// Cria uma imagem de depth/stencil (formato depth). `format`: 126 (D32_SFLOAT) ou 129 (D24_UNORM_S8_UINT).

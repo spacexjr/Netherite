@@ -1802,6 +1802,15 @@ pub extern "win64" fn D3D11CreateDevice(
     if !p_feature_level.is_null() {
         unsafe { *p_feature_level = D3D_FEATURE_LEVEL_11_0 };
     }
+    // Initialize a headless Vulkan context for this device if none exists.
+    unsafe {
+        if GLOBAL_GRAPHICS.is_null() {
+            if let Ok(ctx) = graphics::GraphicsContext::new() {
+                let leaked = Box::leak(Box::new(ctx));
+                GLOBAL_GRAPHICS = leaked;
+            }
+        }
+    }
     // Build device instance pointing at DEVICE_VTABLE.
     let device = Box::new(ComInstance {
         vtable: unsafe { DEVICE_VTABLE.as_ptr() as *const c_void },
