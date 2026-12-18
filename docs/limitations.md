@@ -569,3 +569,12 @@ Nenhum desses pontos é declarado "concluído"; são bloqueios documentados.
 - **Stack scan do crash:** valores em faixa de imagem em `rsp+0x128 = 0x14007f8f4` e `rsp+0x1a0 = 0x14efca470`. Em `0x14007f8d0..0x14007f8ee` o código faz `mov 0x3a0(%rbx),%rdx` (rbx = bloco alocado), `mov (%rdi),%rax`, `mov 0x18(%rax),%rax` (slot 3 da vtable de rdi) e `call *0xf92067c(%rip)` (import via IAT).
 - **Estado dos registradores no crash:** `rax=0x2, rdx=0x2, rdi=0x2, rcx=0`. Indício de que um valor pequeno (2) foi tratado como ponteiro, provavelmente retorno de um slot GDK/WinRT não implementado (073B genérico, E349 0x28, XUserAddAsync) cujo resultado é usado diretamente como ponteiro pelo PE.
 - **Próximo passo:** instrumentar qual slot/import devolve 2 imediatamente antes do crash; implementar o serviço real ou o slot correspondente em vez de `E_NOTIMPL` cego. Enquanto isso, a WinRT factory segue genérica (placeholder documentado).
+
+## Bloqueio atual (2026-12-18, atualizado): crash em execução de código em heap
+
+- **Natureza:** segfault executando endereço de heap (`0x55...`) como código, após o boot passar dos bloqueios anteriores (0xcccccc COM deref). fault = endereço de heap. Indício de que um ponteiro de vtable/slot foi sobrescrito ou lido de memória não inicializada e usado como alvo de chamada indireta.
+- **Progresso nesta rodada:**
+  - `safe_vtable0` reescrito em assembly puro (sem frame SSE), evitando crash por desalinhamento de stack no trampolino.
+  - 733 sites COM de deref de vtable (`mov rax,[rcx]; mov rax,[rax]; mov rbx,rdx; call guard`) patchados para usar `safe_vtable0`.
+  - Site `0x14011d87e` (instância nula) pulado para o epílogo.
+- **Próximo passo:** instrumentar o slot/vtable que aponta para heap; identificar origem do ponteiro executado.

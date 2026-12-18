@@ -55,6 +55,9 @@ pub extern "win64" fn memcmp(left: *const u8, right: *const u8, count: usize) ->
 
 /// `void *memchr(const void *buffer, int value, size_t count)`
 pub extern "win64" fn memchr(buffer: *const u8, value: i32, count: usize) -> *const u8 {
+    if buffer.is_null() {
+        return std::ptr::null();
+    }
     for index in 0..count {
         // SAFETY: the caller guarantees `count` readable bytes.
         if unsafe { *buffer.add(index) } == value as u8 {
@@ -152,6 +155,11 @@ pub extern "win64" fn wcslen(text: *const u16) -> usize {
 
 /// `int strcmp(const char *left, const char *right)`
 pub extern "win64" fn strcmp(left: *const u8, right: *const u8) -> i32 {
+    if left.is_null() || right.is_null() {
+        if left == right { return 0; }
+        if left.is_null() { return -1; }
+        return 1;
+    }
     let mut index = 0;
     loop {
         let a = unsafe { *left.add(index) };
@@ -165,6 +173,11 @@ pub extern "win64" fn strcmp(left: *const u8, right: *const u8) -> i32 {
 
 /// `int strncmp(const char *left, const char *right, size_t count)`
 pub extern "win64" fn strncmp(left: *const u8, right: *const u8, count: usize) -> i32 {
+    if left.is_null() || right.is_null() {
+        if left == right { return 0; }
+        if left.is_null() { return -1; }
+        return 1;
+    }
     for index in 0..count {
         let a = unsafe { *left.add(index) };
         let b = unsafe { *right.add(index) };
@@ -177,6 +190,9 @@ pub extern "win64" fn strncmp(left: *const u8, right: *const u8, count: usize) -
 
 /// `char *strcpy(char *destination, const char *source)`
 pub extern "win64" fn strcpy(destination: *mut u8, source: *const u8) -> *mut u8 {
+    if destination.is_null() || source.is_null() {
+        return destination;
+    }
     let mut index = 0;
     loop {
         let byte = unsafe { *source.add(index) };
@@ -190,6 +206,9 @@ pub extern "win64" fn strcpy(destination: *mut u8, source: *const u8) -> *mut u8
 
 /// `char *strncpy(char *destination, const char *source, size_t count)`
 pub extern "win64" fn strncpy(destination: *mut u8, source: *const u8, count: usize) -> *mut u8 {
+    if destination.is_null() || source.is_null() {
+        return destination;
+    }
     let mut index = 0;
     while index < count {
         let byte = unsafe { *source.add(index) };
@@ -258,6 +277,9 @@ pub extern "win64" fn strncpy_s(
 
 /// `char *strcat(char *destination, const char *source)`
 pub extern "win64" fn strcat(destination: *mut u8, source: *const u8) -> *mut u8 {
+    if destination.is_null() || source.is_null() {
+        return destination;
+    }
     let length = strlen(destination.cast());
     strcpy(destination.wrapping_add(length), source);
     destination
@@ -265,6 +287,9 @@ pub extern "win64" fn strcat(destination: *mut u8, source: *const u8) -> *mut u8
 
 /// `char *strchr(const char *text, int character)`
 pub extern "win64" fn strchr(text: *const u8, character: i32) -> *mut u8 {
+    if text.is_null() {
+        return std::ptr::null_mut();
+    }
     let mut index = 0;
     loop {
         let byte = unsafe { *text.add(index) };
@@ -280,6 +305,9 @@ pub extern "win64" fn strchr(text: *const u8, character: i32) -> *mut u8 {
 
 /// `char *strrchr(const char *text, int character)`
 pub extern "win64" fn strrchr(text: *const u8, character: i32) -> *mut u8 {
+    if text.is_null() {
+        return std::ptr::null_mut();
+    }
     let mut found = std::ptr::null_mut();
     let mut index = 0;
     loop {

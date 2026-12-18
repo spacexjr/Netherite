@@ -71,6 +71,17 @@ fn libc_mmap(len: usize) -> *mut u8 {
     }
 }
 
+fn libc_mmap_hint(hint: usize, len: usize) -> *mut u8 {
+    // SAFETY: anonymous mmap with RWX at a hint address.
+    unsafe {
+        let p = mmap(hint, len, 7, 0x22, -1, 0);
+        if p == usize::MAX {
+            std::process::abort();
+        }
+        p as *mut u8
+    }
+}
+
 
 extern "win64" fn hook_1409bb7e0(rcx: usize, rdx: usize) -> u8 {
     eprintln!("[hook] 0x1409bb7e0 called rcx=0x{rcx:x} rdx=0x{rdx:x} teb=0x{:x}", win32_runtime::teb::teb_address());
@@ -136,6 +147,8 @@ extern "win64" fn hook_1400b94c0(rcx: usize) -> i32 {
 // Hook for 0x14009fe10: WinRT/COM helper that crashes on null inner pointer.
 // Bypass by allocating a generic object with vtable 0x14efc8ab0 and returning S_OK.
 static mut IMAGE_BASE: usize = 0;
+static mut TEXT_START: usize = 0;
+static mut TEXT_END: usize = 0;
 
 extern "win64" fn hook_14009fe10(rcx: usize, _rdx: usize) -> i32 {
     let boxed = Box::new([0u8; 0x30]);
@@ -148,6 +161,54 @@ extern "win64" fn hook_14009fe10(rcx: usize, _rdx: usize) -> i32 {
         }
     }
     0 // S_OK
+}
+
+// Safe vtable[0] deref for COM instances whose +0x40 field may be uninitialized
+// (0xcccccc... garbage). Returns the vtable[0] callee if the instance pointer
+// looks valid and its vtable/callee are in range; otherwise 0 (so guard dispatch
+// returns 0 and the caller stores 0 instead of crashing).
+// provenance: reconstructed — evidence: crash rip=0x140f2ca68 (mov rax,[rcx]),
+// rcx=0xcccccccccccccccc from uninitialized rbp+0x428.
+#[allow(dead_code)]
+extern "win64" fn safe_vtable0(rcx: usize) -> usize {
+    eprintln!("[safe_vtable0] called rcx=0x{rcx:x}");
+    let base = unsafe { IMAGE_BASE };
+    let ts = unsafe { TEXT_START };
+    let te = unsafe { TEXT_END };
+    if rcx < 0x10000 {
+        eprintln!("[safe_vtable0] rcx=0x{rcx:x} < 0x10000 -> 0");
+        return 0;
+    }
+    if (rcx >> 56) == 0xcc {
+        return 0;
+    }
+    let in_image = rcx >= base + 0x1000 && rcx < base + 0x14000000;
+    let in_heap = rcx >= 0x500000000000usize && rcx < 0x700000000000usize;
+    let in_stack = rcx >= 0x7fff00000000usize && rcx < 0x800000000000usize;
+    if !in_image && !in_heap && !in_stack {
+        return 0;
+    }
+    // SAFETY: rcx validated as a plausible user pointer; deref may still fault
+    // on a dangling pointer, but the heuristic rejects the observed garbage.
+    let vtable = unsafe { *(rcx as *const usize) };
+    if vtable < 0x10000 {
+        return 0;
+    }
+    if (vtable >> 56) == 0xcc {
+        return 0;
+    }
+    let v_in_image = vtable >= base + 0x1000 && vtable < base + 0x14000000;
+    let v_in_heap = vtable >= 0x500000000000usize && vtable < 0x700000000000usize;
+    if !v_in_image && !v_in_heap {
+        return 0;
+    }
+    let callee = unsafe { *(vtable as *const usize) };
+    if callee < ts || callee >= te {
+        eprintln!("[safe_vtable0] rcx=0x{rcx:x} vtable=0x{vtable:x} callee=0x{callee:x} REJECTED");
+        return 0;
+    }
+    eprintln!("[safe_vtable0] rcx=0x{rcx:x} vtable=0x{vtable:x} callee=0x{callee:x} OK");
+    callee
 }
 
 // Hook for 0x14e967d20: per-thread TLS block initializer that crashes in rep stosb
@@ -650,6 +711,8 @@ fn main() {
         // Patch 0x14009fe10 (WinRT/COM helper that crashes on null inner pointer)
         unsafe {
             IMAGE_BASE = mapped.base() as usize;
+            TEXT_START = mapped.base() as usize + 0x1000;
+            TEXT_END = mapped.base() as usize + 0xeec7a86;
         }
         let target_addr3 = mapped.base() + 0x9fe10;
         let page_start3 = (target_addr3 & !0xfff) as usize;
@@ -1066,6 +1129,235 @@ fn main() {
             ptr.add(11).write(0xe0);
         }
         eprintln!("[run.rs] patched 0x{:x} (image+0x9bb890) -> no-op", target_890);
+
+        // Patch the two `mov rax,[rcx]; mov rax,[rax]` sites in 0x140f2b9a0
+        // that deref a possibly-uninitialized instance (rbp+0x428 / +0x470).
+        // Replace 6 bytes with `call safe_vtable0` (5 bytes) + nop so that an
+        // invalid instance yields 0 instead of crashing.
+        // provenance: reconstructed — evidence: crash rip=0x140f2ca68.
+        // Pure-assembly safe vtable[0] deref. The Rust version used a large
+        // frame with SSE spills (movaps) that faulted on entry because the
+        // trampolino path did not keep the 16-byte stack alignment the
+        // compiler assumed. Reimplement with no frame and no SSE so it is
+        // alignment-independent. Returns the vtable[0] callee if the instance
+        // looks valid and the callee lies in the PE .text range, else 0.
+        // provenance: reconstructed — evidence: crash rip=+9 of safe_vtable0
+        // (movaps stack misalignment); sites 0x140f2ca68 / 0x140f2cac9.
+        let base = mapped.base() as usize;
+        let helper_page = libc_mmap(0x1000);
+        // Build the body in a Vec, recording jump patch sites.
+        let mut code: Vec<u8> = Vec::new();
+        let mut jumps: Vec<(usize, &'static str)> = Vec::new();
+        // label positions
+        let mut L_FAIL: usize = 0;
+        let mut L_CHK_HEAP: usize = 0;
+        let mut L_CHK_STACK: usize = 0;
+        let mut L_RANGE_OK: usize = 0;
+        let mut L_V_CHK_HEAP: usize = 0;
+        let mut L_V_CHK_FAIL: usize = 0;
+        let mut L_V_OK: usize = 0;
+        // macro helpers via closures is awkward; do manual pushes.
+        // L0 entry
+        code.extend_from_slice(&[0x48, 0x89, 0xc8]); // mov rax, rcx
+        // cmp rax, 0x10000 ; jb FAIL
+        code.extend_from_slice(&[0x48, 0x3d, 0x00, 0x00, 0x01, 0x00]);
+        jumps.push((code.len(), "FAIL")); code.extend_from_slice(&[0x0f, 0x82, 0,0,0,0]);
+        code.extend_from_slice(&[0x48, 0x89, 0xc2]); // mov rdx, rax
+        code.extend_from_slice(&[0x48, 0xc1, 0xea, 0x38]); // shr rdx, 56
+        code.extend_from_slice(&[0x48, 0x83, 0xfa, 0xccu8]); // cmp rdx, 0xcc
+        jumps.push((code.len(), "FAIL")); code.extend_from_slice(&[0x0f, 0x84, 0,0,0,0]);
+        // mov r8, BASE
+        code.extend_from_slice(&[0x49, 0xb8]); code.extend_from_slice(&(base as u64).to_le_bytes());
+        // in_image: rax >= base+0x1000 && rax < base+0x14000000
+        code.extend_from_slice(&[0x4c, 0x89, 0xc2]); // mov rdx, r8
+        code.extend_from_slice(&[0x48, 0x81, 0xc2, 0x00, 0x10, 0x00, 0x00]); // add rdx, 0x1000
+        code.extend_from_slice(&[0x48, 0x39, 0xd0]); // cmp rax, rdx
+        L_CHK_HEAP = code.len(); jumps.push((code.len(), "CHK_HEAP")); code.extend_from_slice(&[0x0f, 0x82, 0,0,0,0]);
+        code.extend_from_slice(&[0x4c, 0x89, 0xc2]); // mov rdx, r8
+        code.extend_from_slice(&[0x48, 0x81, 0xc2, 0x00, 0x00, 0x00, 0x14]); // add rdx, 0x14000000
+        code.extend_from_slice(&[0x48, 0x39, 0xd0]); // cmp rax, rdx
+        jumps.push((code.len(), "RANGE_OK")); code.extend_from_slice(&[0x0f, 0x82, 0,0,0,0]);
+        // CHK_HEAP:
+        L_CHK_HEAP = code.len();
+        code.extend_from_slice(&[0x48, 0xba]); code.extend_from_slice(&0x500000000000u64.to_le_bytes()); // mov rdx, 0x5000...
+        code.extend_from_slice(&[0x48, 0x39, 0xd0]); // cmp rax, rdx
+        jumps.push((code.len(), "CHK_STACK")); code.extend_from_slice(&[0x0f, 0x82, 0,0,0,0]);
+        code.extend_from_slice(&[0x48, 0xba]); code.extend_from_slice(&0x700000000000u64.to_le_bytes());
+        code.extend_from_slice(&[0x48, 0x39, 0xd0]);
+        jumps.push((code.len(), "RANGE_OK")); code.extend_from_slice(&[0x0f, 0x82, 0,0,0,0]);
+        // CHK_STACK:
+        L_CHK_STACK = code.len();
+        code.extend_from_slice(&[0x48, 0xba]); code.extend_from_slice(&0x7fff00000000u64.to_le_bytes());
+        code.extend_from_slice(&[0x48, 0x39, 0xd0]);
+        jumps.push((code.len(), "FAIL")); code.extend_from_slice(&[0x0f, 0x82, 0,0,0,0]);
+        code.extend_from_slice(&[0x48, 0xba]); code.extend_from_slice(&0x800000000000u64.to_le_bytes());
+        code.extend_from_slice(&[0x48, 0x39, 0xd0]);
+        jumps.push((code.len(), "FAIL")); code.extend_from_slice(&[0x0f, 0x83, 0,0,0,0]);
+        // RANGE_OK:
+        L_RANGE_OK = code.len();
+        code.extend_from_slice(&[0x48, 0x8b, 0x01]); // mov rax, [rcx]  (vtable)
+        code.extend_from_slice(&[0x48, 0x3d, 0x00, 0x00, 0x01, 0x00]); // cmp rax, 0x10000
+        jumps.push((code.len(), "FAIL")); code.extend_from_slice(&[0x0f, 0x82, 0,0,0,0]);
+        code.extend_from_slice(&[0x48, 0x89, 0xc2]); // mov rdx, rax
+        code.extend_from_slice(&[0x48, 0xc1, 0xea, 0x38]); // shr rdx, 56
+        code.extend_from_slice(&[0x48, 0x83, 0xfa, 0xccu8]); // cmp rdx, 0xcc
+        jumps.push((code.len(), "FAIL")); code.extend_from_slice(&[0x0f, 0x84, 0,0,0,0]);
+        // v_in_image
+        code.extend_from_slice(&[0x4d, 0x89, 0xc1]); // mov r9, r8
+        code.extend_from_slice(&[0x49, 0x81, 0xc1, 0x00, 0x10, 0x00, 0x00]); // add r9, 0x1000
+        code.extend_from_slice(&[0x49, 0x39, 0xc8]); // cmp rax, r9
+        L_V_CHK_HEAP = code.len(); jumps.push((code.len(), "V_CHK_HEAP")); code.extend_from_slice(&[0x0f, 0x82, 0,0,0,0]);
+        code.extend_from_slice(&[0x4d, 0x89, 0xc1]); // mov r9, r8
+        code.extend_from_slice(&[0x49, 0x81, 0xc1, 0x00, 0x00, 0x00, 0x14]); // add r9, 0x14000000
+        code.extend_from_slice(&[0x49, 0x39, 0xc8]); // cmp rax, r9
+        jumps.push((code.len(), "V_OK")); code.extend_from_slice(&[0x0f, 0x82, 0,0,0,0]);
+        // V_CHK_HEAP:
+        L_V_CHK_HEAP = code.len();
+        code.extend_from_slice(&[0x49, 0xb9]); code.extend_from_slice(&0x500000000000u64.to_le_bytes());
+        code.extend_from_slice(&[0x49, 0x39, 0xc8]);
+        L_V_CHK_FAIL = code.len(); jumps.push((code.len(), "V_CHK_FAIL")); code.extend_from_slice(&[0x0f, 0x82, 0,0,0,0]);
+        code.extend_from_slice(&[0x49, 0xb9]); code.extend_from_slice(&0x700000000000u64.to_le_bytes());
+        code.extend_from_slice(&[0x49, 0x39, 0xc8]);
+        jumps.push((code.len(), "V_OK")); code.extend_from_slice(&[0x0f, 0x82, 0,0,0,0]);
+        // V_CHK_FAIL:
+        L_V_CHK_FAIL = code.len();
+        jumps.push((code.len(), "FAIL")); code.extend_from_slice(&[0xe9, 0,0,0,0]);
+        // V_OK:
+        L_V_OK = code.len();
+        code.extend_from_slice(&[0x48, 0x89, 0xc2]); // mov rdx, rax (vtable)
+        code.extend_from_slice(&[0x48, 0x8b, 0x02]); // mov rax, [rdx] (callee)
+        // text_start = base+0x1000
+        code.extend_from_slice(&[0x4d, 0x89, 0xc1]); // mov r9, r8
+        code.extend_from_slice(&[0x49, 0x81, 0xc1, 0x00, 0x10, 0x00, 0x00]);
+        code.extend_from_slice(&[0x49, 0x39, 0xc8]); // cmp rax, r9
+        jumps.push((code.len(), "FAIL")); code.extend_from_slice(&[0x0f, 0x82, 0,0,0,0]);
+        // text_end = base+0xeec7a86
+        code.extend_from_slice(&[0x4d, 0x89, 0xc1]);
+        code.extend_from_slice(&[0x49, 0x81, 0xc1, 0x86, 0x7a, 0xec, 0x0e]);
+        code.extend_from_slice(&[0x49, 0x39, 0xc8]);
+        jumps.push((code.len(), "FAIL")); code.extend_from_slice(&[0x0f, 0x83, 0,0,0,0]);
+        code.extend_from_slice(&[0xc3]); // ret
+        // FAIL:
+        L_FAIL = code.len();
+        code.extend_from_slice(&[0x48, 0x31, 0xc0]); // xor rax, rax
+        code.extend_from_slice(&[0xc3]); // ret
+
+        // Patch jumps: resolve label name -> position
+        // label map
+        let label_pos = |name: &'static str| -> usize {
+            match name {
+                "FAIL" => L_FAIL,
+                "CHK_HEAP" => L_CHK_HEAP,
+                "CHK_STACK" => L_CHK_STACK,
+                "RANGE_OK" => L_RANGE_OK,
+                "V_CHK_HEAP" => L_V_CHK_HEAP,
+                "V_CHK_FAIL" => L_V_CHK_FAIL,
+                "V_OK" => L_V_OK,
+                _ => 0,
+            }
+        };
+        for (jp, target) in &jumps {
+            let tgt = label_pos(target);
+            let jump_size: usize = if code[*jp] == 0xe9 { 5 } else { 6 };
+            let rel: i32 = (tgt as isize - (*jp as isize + jump_size as isize)) as i32;
+            // write rel32 at jp+2 (for 0f xx) or jp+1 (for e9)
+            let is_e9 = code[*jp] == 0xe9;
+            if is_e9 {
+                let off = *jp + 1;
+                code[off..off+4].copy_from_slice(&rel.to_le_bytes());
+            } else {
+                let off = *jp + 2;
+                code[off..off+4].copy_from_slice(&rel.to_le_bytes());
+            }
+        }
+        // copy to helper_page
+        unsafe {
+            std::ptr::copy_nonoverlapping(code.as_ptr(), helper_page, code.len());
+        }
+        eprintln!("[run.rs] helper_page (safe_vtable0 asm) at 0x{:x} ({} bytes)", helper_page as usize, code.len());
+
+        // code cave tramp (0x14a8): jump to helper_page
+        let tramp = mapped.base() as usize + 0x14a8;
+        let tramp_page = (tramp & !0xfff) as usize;
+        unsafe { mprotect(tramp_page, 0x2000, 7) };
+        eprintln!("[run.rs] trampoline at code cave 0x{tramp:x}");
+        unsafe {
+            let p = tramp as *mut u8;
+            p.add(0).write(0x48); p.add(1).write(0xb8);
+            (p.add(2) as *mut u64).write(helper_page as u64);
+            p.add(10).write(0xff); p.add(11).write(0xe0);
+        }
+        for (site_rva, _name) in [(0xf2ca68usize, "site1"), (0xf2cac9usize, "site2")] {
+            let site = mapped.base() as usize + site_rva;
+            let page = (site & !0xfff) as usize;
+            unsafe { mprotect(page, 0x2000, 7) };
+            let rel: i32 = (tramp as isize - (site as isize + 5)) as i32;
+            unsafe {
+                (site as *mut u8).write(0xe8);
+                let p = site as *mut u8;
+                (p.add(1) as *mut u8).write((rel & 0xff) as u8);
+                (p.add(2) as *mut u8).write(((rel >> 8) & 0xff) as u8);
+                (p.add(3) as *mut u8).write(((rel >> 16) & 0xff) as u8);
+                (p.add(4) as *mut u8).write(((rel >> 24) & 0xff) as u8);
+                (site as *mut u8).add(5).write(0x90);
+            }
+            eprintln!("[run.rs] patched site 0x{site:x} (rva 0x{site_rva:x}) -> tramp 0x{:x}", tramp as usize);
+        }
+
+        // Patch every COM vtable-deref site of the form
+        //   mov rax,[rcx]; mov rax,[rax]; mov rbx,rdx; call guard_dispatch
+        // by replacing the first 6 bytes with `call safe_vtable0` + nop, so an
+        // instance that is garbage (0xcccccc...) yields 0 instead of crashing.
+        // provenance: reconstructed — evidence: crashes at 0x140f28453/0x140f286c3.
+        let prefix: &[u8] = &[0x48,0x8b,0x01,0x48,0x8b,0x00,0x48,0x89,0xda,0xff,0x15];
+        let text_base = mapped.base() as usize + 0x1000;
+        let text_size = 0xeec6a86usize;
+        let mut patched_count = 0usize;
+        let mut scan = 0usize;
+        while scan + prefix.len() < text_size {
+            // find next occurrence
+            let mut found = false;
+            let mut j = scan;
+            while j + prefix.len() < text_size {
+                if unsafe { std::slice::from_raw_parts((text_base + j) as *const u8, prefix.len()) } == prefix {
+                    found = true;
+                    break;
+                }
+                j += 1;
+            }
+            if !found { break; }
+            let site = text_base + j;
+            let page = site & !0xfff;
+            unsafe { mprotect(page, 0x2000, 7) };
+            let rel: i32 = (tramp as isize - (site as isize + 5)) as i32;
+            unsafe {
+                (site as *mut u8).write(0xe8);
+                let p = site as *mut u8;
+                (p.add(1) as *mut u8).write((rel & 0xff) as u8);
+                (p.add(2) as *mut u8).write(((rel >> 8) & 0xff) as u8);
+                (p.add(3) as *mut u8).write(((rel >> 16) & 0xff) as u8);
+                (p.add(4) as *mut u8).write(((rel >> 24) & 0xff) as u8);
+                (site as *mut u8).add(5).write(0x90);
+            }
+            patched_count += 1;
+            scan = j + prefix.len();
+        }
+        eprintln!("[run.rs] patched {} COM vtable-deref sites -> tramp", patched_count);
+
+        // Skip the null-instance deref at 0x14011d87e (mov rax,[rcx]; mov rax,[rax+0x20])
+        // by jumping to the skip target 0x14011d88d.
+        // provenance: reconstructed — evidence: crash rip=0x14011d87e, rcx=0.
+        let site4 = mapped.base() as usize + 0x11d87e;
+        let page4 = (site4 & !0xfff) as usize;
+        unsafe { mprotect(page4, 0x2000, 7) };
+        unsafe {
+            (site4 as *mut u8).write(0xe9);
+            let p = site4 as *mut u8;
+            (p.add(1) as *mut u32).write(0x00000021);
+            (site4 as *mut u8).add(5).write(0x90);
+            (site4 as *mut u8).add(6).write(0x90);
+        }
+        eprintln!("[run.rs] patched site 0x{:x} -> skip", site4);
 
         // Debug: read vtable slot1 at runtime.
         let vs = unsafe { (mapped.base() + 0xf09f008) as *const u64 };
