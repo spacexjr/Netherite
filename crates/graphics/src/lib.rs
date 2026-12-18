@@ -925,7 +925,7 @@ impl GraphicsContext {
             acquire(
                 self.device,
                 sc,
-                100_000_000u64,
+                1_000_000_000u64,
                 self.image_available.unwrap_or(0),
                 0,
                 &mut idx,
@@ -1185,7 +1185,7 @@ impl GraphicsContext {
             acquire(
                 self.device,
                 sc,
-                100_000_000u64,
+                1_000_000_000u64,
                 self.image_available.unwrap_or(0),
                 0,
                 &mut idx,
