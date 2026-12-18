@@ -539,8 +539,7 @@ use std::io::{Read, Seek, SeekFrom, Write as IoWrite};
 
 static FILE_HANDLES: Mutex<std::collections::BTreeMap<usize, File>> =
     Mutex::new(std::collections::BTreeMap::new());
-static FILE_COUNTER: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(0x1000);
+static FILE_COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0x1000);
 
 fn alloc_handle(f: File) -> usize {
     let h = FILE_COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -617,7 +616,6 @@ pub extern "win64" fn create_file_a(
     let wide: Vec<u16> = s.encode_utf16().chain(std::iter::once(0)).collect();
     create_file_w(wide.as_ptr(), access, share, sa, creation, flags, template)
 }
-
 
 /// `HANDLE FindFirstFileExW(...)` — returns INVALID_HANDLE_VALUE.
 /// provenance: reimplemented — evidence: KERNEL32 / api-ms-win-core-file export.

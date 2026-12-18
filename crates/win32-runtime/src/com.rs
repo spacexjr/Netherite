@@ -24,6 +24,7 @@ thread_local! {
 
 /// `HRESULT CoInitializeEx(LPVOID pvReserved, DWORD dwCoInit)`
 pub extern "win64" fn co_initialize_ex(_reserved: usize, co_init: u32) -> i32 {
+    eprintln!("[win32] CoInitializeEx(0x{co_init:x})");
     APARTMENT.with(|apartment| {
         let current = apartment.get();
         if current == UNINITIALIZED {

@@ -18,8 +18,39 @@ use win32_runtime::NativeImports;
 
 mod segv;
 
-// Hook for 0x1400b94c0: bypass to avoid crash on uninitialized inner pointer.
-extern "win64" fn hook_1400b94c0(_rcx: usize) -> i32 {
+// Hook for 0x1400b94c0: this is the worker callback scheduled by 0x14007e800.
+// The original body dereferences an inner pointer that is not initialised in
+// our environment and crashes. Its observable effect on the boot path is to
+// signal completion by making the wait loop's counter (at the caller's frame
+// rbp+0x118) nonzero. The worker receives rcx = the scheduled block; block+0x140
+// holds a pointer into the caller's stack (rbp+0x130), so the counter lives
+// 0x18 bytes before that pointer. Signal it here instead of running the body.
+// provenance: reconstructed — evidence: objdump of 0x14007e800..0x14007ea29
+// (counter at rbp+0x118, block[0x140]=rbp+0x130) and the hang in cnd_wait.
+extern "win64" fn hook_1400b94c0(rcx: usize) -> i32 {
+    if rcx != 0 {
+        // SAFETY: rcx is the block pointer handed to this worker; block+0x140
+        // is the pointer the original code reads (see disassembly). Guard every
+        // dereference so a bad pointer cannot take down the process.
+        let inner = unsafe { *(rcx as *const usize).add(0x140 / std::mem::size_of::<usize>()) };
+        if inner != 0 && inner > 0x1000 {
+            let counter = inner as usize - 0x18;
+            let cond = inner as usize - 0xb0; // rbp+0x80
+            let mutex = inner as usize - 0x68; // rbp+0xc8
+            unsafe {
+                *(counter as *mut u32) = 1;
+            }
+            let r = win32_runtime::cpp::cnd_broadcast(cond);
+            eprintln!(
+                "[hook] 0x1400b94c0: signalled counter at 0x{counter:x}, cnd_broadcast(cond=0x{cond:x})={r} (inner=0x{inner:x})"
+            );
+            let _ = mutex;
+        } else {
+            eprintln!(
+                "[hook] 0x1400b94c0: inner pointer 0x{inner:x} unusable, no signal"
+            );
+        }
+    }
     0 // S_OK
 }
 
@@ -205,7 +236,9 @@ fn main() {
                 let n = 4410usize;
                 let mut samples = Vec::with_capacity(n);
                 for i in 0..n {
-                    samples.push((2.0 * std::f32::consts::PI * 440.0 * i as f32 / 44100.0).sin() * 0.3);
+                    samples.push(
+                        (2.0 * std::f32::consts::PI * 440.0 * i as f32 / 44100.0).sin() * 0.3,
+                    );
                 }
                 match out.play_pcm(1, 44100, &samples) {
                     Ok(()) => println!("audio test: OK"),

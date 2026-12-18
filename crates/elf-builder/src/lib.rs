@@ -183,7 +183,10 @@ mod tests {
     #[test]
     fn missing_output() {
         let input = LinkInput::new(PathBuf::new(), ElfKind::Executable);
-        assert!(matches!(link_args(&input), Err(ElfBuildError::MissingOutput)));
+        assert!(matches!(
+            link_args(&input),
+            Err(ElfBuildError::MissingOutput)
+        ));
     }
 
     #[test]

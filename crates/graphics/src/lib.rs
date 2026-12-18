@@ -249,28 +249,13 @@ struct VulkanFns {
     >,
     destroy_surface: Option<unsafe extern "C" fn(VkInstance, VkSurfaceKHR, *const c_void)>,
     #[allow(dead_code)]
-    get_surface_capabilities: Option<
-        unsafe extern "C" fn(
-            VkPhysicalDevice,
-            VkSurfaceKHR,
-            *mut c_void,
-        ) -> VkResult,
-    >,
+    get_surface_capabilities:
+        Option<unsafe extern "C" fn(VkPhysicalDevice, VkSurfaceKHR, *mut c_void) -> VkResult>,
     get_surface_formats: Option<
-        unsafe extern "C" fn(
-            VkPhysicalDevice,
-            VkSurfaceKHR,
-            *mut u32,
-            *mut c_void,
-        ) -> VkResult,
+        unsafe extern "C" fn(VkPhysicalDevice, VkSurfaceKHR, *mut u32, *mut c_void) -> VkResult,
     >,
     get_surface_present_modes: Option<
-        unsafe extern "C" fn(
-            VkPhysicalDevice,
-            VkSurfaceKHR,
-            *mut u32,
-            *mut u32,
-        ) -> VkResult,
+        unsafe extern "C" fn(VkPhysicalDevice, VkSurfaceKHR, *mut u32, *mut u32) -> VkResult,
     >,
     create_swapchain: Option<
         unsafe extern "C" fn(
@@ -298,32 +283,73 @@ struct VulkanFns {
         unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut VkSemaphore) -> VkResult,
     >,
     destroy_semaphore: Option<unsafe extern "C" fn(VkDevice, VkSemaphore, *const c_void)>,
-    create_command_pool: Option<unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult>,
-    allocate_command_buffers: Option<unsafe extern "C" fn(VkDevice, *const c_void, *mut u64) -> VkResult>,
+    create_fence: Option<
+        unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut VkFence) -> VkResult,
+    >,
+    destroy_fence: Option<unsafe extern "C" fn(VkDevice, VkFence, *const c_void)>,
+    wait_for_fences:
+        Option<unsafe extern "C" fn(VkDevice, u32, *const VkFence, u32, u64) -> VkResult>,
+    reset_fences: Option<unsafe extern "C" fn(VkDevice, u32, *const VkFence) -> VkResult>,
+    cmd_pipeline_barrier: Option<
+        unsafe extern "C" fn(
+            u64,
+            u32,
+            u32,
+            u32,
+            u32,
+            *const c_void,
+            u32,
+            *const c_void,
+            u32,
+            *const c_void,
+        ),
+    >,
+    create_command_pool:
+        Option<unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult>,
+    allocate_command_buffers:
+        Option<unsafe extern "C" fn(VkDevice, *const c_void, *mut u64) -> VkResult>,
     begin_command_buffer: Option<unsafe extern "C" fn(u64, *const c_void) -> VkResult>,
     end_command_buffer: Option<unsafe extern "C" fn(u64) -> VkResult>,
-    cmd_clear_color_image: Option<unsafe extern "C" fn(u64, VkImage, u32, *const c_void, u32, *const c_void) -> ()>,
+    cmd_clear_color_image:
+        Option<unsafe extern "C" fn(u64, VkImage, u32, *const c_void, u32, *const c_void) -> ()>,
     queue_submit: Option<unsafe extern "C" fn(VkQueue, u32, *const c_void, VkFence) -> VkResult>,
     queue_wait_idle: Option<unsafe extern "C" fn(VkQueue) -> VkResult>,
-    create_buffer: Option<unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult>,
-    create_image: Option<unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult>,
-    allocate_memory: Option<unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult>,
+    create_buffer:
+        Option<unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult>,
+    create_image:
+        Option<unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult>,
+    allocate_memory:
+        Option<unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult>,
     free_memory: Option<unsafe extern "C" fn(VkDevice, u64, *const c_void)>,
     bind_buffer_memory: Option<unsafe extern "C" fn(VkDevice, u64, u64, u64) -> VkResult>,
     bind_image_memory: Option<unsafe extern "C" fn(VkDevice, u64, u64, u64) -> VkResult>,
-    map_memory: Option<unsafe extern "C" fn(VkDevice, u64, u64, u64, u32, *mut *mut c_void) -> VkResult>,
+    map_memory:
+        Option<unsafe extern "C" fn(VkDevice, u64, u64, u64, u32, *mut *mut c_void) -> VkResult>,
     unmap_memory: Option<unsafe extern "C" fn(VkDevice, u64)>,
     cmd_copy_buffer: Option<unsafe extern "C" fn(u64, u64, u64, u32, *const c_void)>,
     cmd_copy_buffer_to_image: Option<unsafe extern "C" fn(u64, u64, u64, u32, u32, *const c_void)>,
-    create_shader_module: Option<unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult>,
+    create_shader_module:
+        Option<unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult>,
     destroy_shader_module: Option<unsafe extern "C" fn(VkDevice, u64, *const c_void)>,
-    create_pipeline_layout: Option<unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult>,
+    create_pipeline_layout:
+        Option<unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult>,
     destroy_pipeline_layout: Option<unsafe extern "C" fn(VkDevice, u64, *const c_void)>,
-    create_render_pass: Option<unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult>,
+    create_render_pass:
+        Option<unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult>,
     destroy_render_pass: Option<unsafe extern "C" fn(VkDevice, u64, *const c_void)>,
-    create_graphics_pipelines: Option<unsafe extern "C" fn(VkDevice, u64, u32, *const c_void, *const c_void, *mut u64) -> VkResult>,
+    create_graphics_pipelines: Option<
+        unsafe extern "C" fn(
+            VkDevice,
+            u64,
+            u32,
+            *const c_void,
+            *const c_void,
+            *mut u64,
+        ) -> VkResult,
+    >,
     destroy_pipeline: Option<unsafe extern "C" fn(VkDevice, u64, *const c_void)>,
-    create_framebuffer: Option<unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult>,
+    create_framebuffer:
+        Option<unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult>,
     destroy_framebuffer: Option<unsafe extern "C" fn(VkDevice, u64, *const c_void)>,
     cmd_begin_render_pass: Option<unsafe extern "C" fn(u64, *const c_void, u32)>,
     cmd_end_render_pass: Option<unsafe extern "C" fn(u64)>,
@@ -386,24 +412,39 @@ impl VulkanFns {
         } else {
             (None, None)
         };
-        let (get_surface_capabilities, get_surface_formats, get_surface_present_modes) = if want_surface {
-            (
-                vsym_opt!(
-                    "vkGetPhysicalDeviceSurfaceCapabilitiesKHR",
-                    unsafe extern "C" fn(VkPhysicalDevice, VkSurfaceKHR, *mut c_void) -> VkResult
-                ),
-                vsym_opt!(
-                    "vkGetPhysicalDeviceSurfaceFormatsKHR",
-                    unsafe extern "C" fn(VkPhysicalDevice, VkSurfaceKHR, *mut u32, *mut c_void) -> VkResult
-                ),
-                vsym_opt!(
-                    "vkGetPhysicalDeviceSurfacePresentModesKHR",
-                    unsafe extern "C" fn(VkPhysicalDevice, VkSurfaceKHR, *mut u32, *mut u32) -> VkResult
-                ),
-            )
-        } else {
-            (None, None, None)
-        };
+        let (get_surface_capabilities, get_surface_formats, get_surface_present_modes) =
+            if want_surface {
+                (
+                    vsym_opt!(
+                        "vkGetPhysicalDeviceSurfaceCapabilitiesKHR",
+                        unsafe extern "C" fn(
+                            VkPhysicalDevice,
+                            VkSurfaceKHR,
+                            *mut c_void,
+                        ) -> VkResult
+                    ),
+                    vsym_opt!(
+                        "vkGetPhysicalDeviceSurfaceFormatsKHR",
+                        unsafe extern "C" fn(
+                            VkPhysicalDevice,
+                            VkSurfaceKHR,
+                            *mut u32,
+                            *mut c_void,
+                        ) -> VkResult
+                    ),
+                    vsym_opt!(
+                        "vkGetPhysicalDeviceSurfacePresentModesKHR",
+                        unsafe extern "C" fn(
+                            VkPhysicalDevice,
+                            VkSurfaceKHR,
+                            *mut u32,
+                            *mut u32,
+                        ) -> VkResult
+                    ),
+                )
+            } else {
+                (None, None, None)
+            };
         Ok(Self {
             handle,
             create_instance: vsym!(
@@ -502,6 +543,42 @@ impl VulkanFns {
                 "vkDestroySemaphore",
                 unsafe extern "C" fn(VkDevice, VkSemaphore, *const c_void)
             ),
+            create_fence: vsym_opt!(
+                "vkCreateFence",
+                unsafe extern "C" fn(
+                    VkDevice,
+                    *const c_void,
+                    *const c_void,
+                    *mut VkFence,
+                ) -> VkResult
+            ),
+            destroy_fence: vsym_opt!(
+                "vkDestroyFence",
+                unsafe extern "C" fn(VkDevice, VkFence, *const c_void)
+            ),
+            wait_for_fences: vsym_opt!(
+                "vkWaitForFences",
+                unsafe extern "C" fn(VkDevice, u32, *const VkFence, u32, u64) -> VkResult
+            ),
+            reset_fences: vsym_opt!(
+                "vkResetFences",
+                unsafe extern "C" fn(VkDevice, u32, *const VkFence) -> VkResult
+            ),
+            cmd_pipeline_barrier: vsym_opt!(
+                "vkCmdPipelineBarrier",
+                unsafe extern "C" fn(
+                    u64,
+                    u32,
+                    u32,
+                    u32,
+                    u32,
+                    *const c_void,
+                    u32,
+                    *const c_void,
+                    u32,
+                    *const c_void,
+                )
+            ),
             create_command_pool: vsym_opt!(
                 "vkCreateCommandPool",
                 unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult
@@ -558,10 +635,7 @@ impl VulkanFns {
                 "vkMapMemory",
                 unsafe extern "C" fn(VkDevice, u64, u64, u64, u32, *mut *mut c_void) -> VkResult
             ),
-            unmap_memory: vsym_opt!(
-                "vkUnmapMemory",
-                unsafe extern "C" fn(VkDevice, u64)
-            ),
+            unmap_memory: vsym_opt!("vkUnmapMemory", unsafe extern "C" fn(VkDevice, u64)),
             cmd_copy_buffer: vsym_opt!(
                 "vkCmdCopyBuffer",
                 unsafe extern "C" fn(u64, u64, u64, u32, *const c_void)
@@ -596,7 +670,14 @@ impl VulkanFns {
             ),
             create_graphics_pipelines: vsym_opt!(
                 "vkCreateGraphicsPipelines",
-                unsafe extern "C" fn(VkDevice, u64, u32, *const c_void, *const c_void, *mut u64) -> VkResult
+                unsafe extern "C" fn(
+                    VkDevice,
+                    u64,
+                    u32,
+                    *const c_void,
+                    *const c_void,
+                    *mut u64,
+                ) -> VkResult
             ),
             destroy_pipeline: vsym_opt!(
                 "vkDestroyPipeline",
@@ -614,18 +695,9 @@ impl VulkanFns {
                 "vkCmdBeginRenderPass",
                 unsafe extern "C" fn(u64, *const c_void, u32)
             ),
-            cmd_end_render_pass: vsym_opt!(
-                "vkCmdEndRenderPass",
-                unsafe extern "C" fn(u64)
-            ),
-            cmd_bind_pipeline: vsym_opt!(
-                "vkCmdBindPipeline",
-                unsafe extern "C" fn(u64, u32, u64)
-            ),
-            cmd_draw: vsym_opt!(
-                "vkCmdDraw",
-                unsafe extern "C" fn(u64, u32, u32, u32, u32)
-            ),
+            cmd_end_render_pass: vsym_opt!("vkCmdEndRenderPass", unsafe extern "C" fn(u64)),
+            cmd_bind_pipeline: vsym_opt!("vkCmdBindPipeline", unsafe extern "C" fn(u64, u32, u64)),
+            cmd_draw: vsym_opt!("vkCmdDraw", unsafe extern "C" fn(u64, u32, u32, u32, u32)),
             cmd_bind_vertex_buffers: vsym_opt!(
                 "vkCmdBindVertexBuffers",
                 unsafe extern "C" fn(u64, u32, u32, *const u64, *const u64)
@@ -1069,12 +1141,35 @@ impl GraphicsContext {
         if let Some(get_fmts) = self.fns.get_surface_formats {
             #[repr(C)]
             #[derive(Clone, Copy)]
-            struct VkSurfaceFormatKHR { format: u32, color_space: u32 }
+            struct VkSurfaceFormatKHR {
+                format: u32,
+                color_space: u32,
+            }
             let mut count: u32 = 0;
-            let r = unsafe { get_fmts(self.physical_device, surface, &mut count, std::ptr::null_mut()) };
+            let r = unsafe {
+                get_fmts(
+                    self.physical_device,
+                    surface,
+                    &mut count,
+                    std::ptr::null_mut(),
+                )
+            };
             if r == 0 && count > 0 {
-                let mut fmts = vec![VkSurfaceFormatKHR { format: 0, color_space: 0 }; count as usize];
-                let r = unsafe { get_fmts(self.physical_device, surface, &mut count, fmts.as_mut_ptr() as *mut _) };
+                let mut fmts = vec![
+                    VkSurfaceFormatKHR {
+                        format: 0,
+                        color_space: 0
+                    };
+                    count as usize
+                ];
+                let r = unsafe {
+                    get_fmts(
+                        self.physical_device,
+                        surface,
+                        &mut count,
+                        fmts.as_mut_ptr() as *mut _,
+                    )
+                };
                 if r == 0 && !fmts.is_empty() {
                     // Prefer B8G8R8A8_SRGB (44) if available.
                     if let Some(f) = fmts.iter().find(|f| f.format == 44) {
@@ -1091,10 +1186,24 @@ impl GraphicsContext {
         let mut present_mode: u32 = 2; // FIFO
         if let Some(get_modes) = self.fns.get_surface_present_modes {
             let mut count: u32 = 0;
-            let r = unsafe { get_modes(self.physical_device, surface, &mut count, std::ptr::null_mut()) };
+            let r = unsafe {
+                get_modes(
+                    self.physical_device,
+                    surface,
+                    &mut count,
+                    std::ptr::null_mut(),
+                )
+            };
             if r == 0 && count > 0 {
                 let mut modes = vec![0u32; count as usize];
-                let r = unsafe { get_modes(self.physical_device, surface, &mut count, modes.as_mut_ptr()) };
+                let r = unsafe {
+                    get_modes(
+                        self.physical_device,
+                        surface,
+                        &mut count,
+                        modes.as_mut_ptr(),
+                    )
+                };
                 if r == 0 {
                     // MAILBOX = 3 (preferred for low latency), FIFO = 2 (always present)
                     if modes.contains(&3) {
@@ -1182,7 +1291,11 @@ impl GraphicsContext {
         };
         let alloc = match self.fns.allocate_command_buffers {
             Some(f) => f,
-            None => return Err(GraphicsError::VulkanSymbolMissing("vkAllocateCommandBuffers")),
+            None => {
+                return Err(GraphicsError::VulkanSymbolMissing(
+                    "vkAllocateCommandBuffers",
+                ))
+            }
         };
         let begin = match self.fns.begin_command_buffer {
             Some(f) => f,
@@ -1221,7 +1334,12 @@ impl GraphicsContext {
             };
             let mut pool: u64 = 0;
             let r = unsafe {
-                create_pool(self.device, &cpci as *const _ as *const c_void, std::ptr::null(), &mut pool)
+                create_pool(
+                    self.device,
+                    &cpci as *const _ as *const c_void,
+                    std::ptr::null(),
+                    &mut pool,
+                )
             };
             if r != VK_SUCCESS {
                 return Err(GraphicsError::VulkanCallFailed(r));
@@ -1294,7 +1412,11 @@ impl GraphicsContext {
         self.current_image = Some(idx);
         let image = match self.swap_images.get(idx as usize) {
             Some(&img) => img,
-            None => return Err(GraphicsError::NotImplemented("swap image index out of range")),
+            None => {
+                return Err(GraphicsError::NotImplemented(
+                    "swap image index out of range",
+                ))
+            }
         };
         // Clear color image.
         #[repr(C)]
@@ -1398,7 +1520,14 @@ impl GraphicsContext {
             p_queue_family_indices: std::ptr::null(),
         };
         let mut buf: u64 = 0;
-        let r = unsafe { create(self.device, &ci as *const _ as *const c_void, std::ptr::null(), &mut buf) };
+        let r = unsafe {
+            create(
+                self.device,
+                &ci as *const _ as *const c_void,
+                std::ptr::null(),
+                &mut buf,
+            )
+        };
         if r != VK_SUCCESS {
             return Err(GraphicsError::VulkanCallFailed(r));
         }
@@ -1411,10 +1540,7 @@ impl GraphicsContext {
         let usage = 0x00000080u32; // VK_BUFFER_USAGE_VERTEX_BUFFER_BIT
         let buf = self.create_buffer(size, usage)?;
         // Memory type 0 (host-visible) — may fail on some devices; tolerate.
-        let mem = match self.allocate_memory(size, 0) {
-            Ok(m) => m,
-            Err(e) => return Err(e),
-        };
+        let mem = self.allocate_memory(size, 0)?;
         self.bind_buffer_memory(buf, mem, 0)?;
         Ok((buf, mem))
     }
@@ -1453,7 +1579,7 @@ impl GraphicsContext {
             mip_levels: 1,
             array_layers: 1,
             samples: 1,
-            tiling: 0, // OPTIMAL
+            tiling: 0,         // OPTIMAL
             usage: 0x00000004, // SAMPLED + COLOR_ATTACHMENT? use SAMPLED
             sharing_mode: 0,
             queue_family_index_count: 0,
@@ -1461,7 +1587,14 @@ impl GraphicsContext {
             initial_layout: 0, // UNDEFINED
         };
         let mut img: u64 = 0;
-        let r = unsafe { create(self.device, &ci as *const _ as *const c_void, std::ptr::null(), &mut img) };
+        let r = unsafe {
+            create(
+                self.device,
+                &ci as *const _ as *const c_void,
+                std::ptr::null(),
+                &mut img,
+            )
+        };
         if r != VK_SUCCESS {
             return Err(GraphicsError::VulkanCallFailed(r));
         }
@@ -1496,7 +1629,14 @@ impl GraphicsContext {
             memory_type_index,
         };
         let mut mem: u64 = 0;
-        let r = unsafe { alloc(self.device, &ai as *const _ as *const c_void, std::ptr::null(), &mut mem) };
+        let r = unsafe {
+            alloc(
+                self.device,
+                &ai as *const _ as *const c_void,
+                std::ptr::null(),
+                &mut mem,
+            )
+        };
         if r != VK_SUCCESS {
             return Err(GraphicsError::VulkanCallFailed(r));
         }
@@ -1510,8 +1650,142 @@ impl GraphicsContext {
         }
     }
 
+    /// Destroi um swapchain Vulkan.
+    pub fn destroy_swapchain(&self, swapchain: VkSwapchainKHR) {
+        if let Some(f) = self.fns.destroy_swapchain {
+            unsafe { f(self.device, swapchain, std::ptr::null()) };
+        }
+    }
+
+    /// Destroi uma superfície Vulkan.
+    pub fn destroy_surface(&self, surface: VkSurfaceKHR) {
+        if let Some(f) = self.fns.destroy_surface {
+            unsafe { f(self.instance, surface, std::ptr::null()) };
+        }
+    }
+
+    /// Destroi um semáforo Vulkan.
+    pub fn destroy_semaphore(&self, semaphore: VkSemaphore) {
+        if let Some(f) = self.fns.destroy_semaphore {
+            unsafe { f(self.device, semaphore, std::ptr::null()) };
+        }
+    }
+
+    /// Cria um fence Vulkan (sinalizado ou não).
+    pub fn create_fence(&self, signaled: bool) -> Result<VkFence, GraphicsError> {
+        let f = match self.fns.create_fence {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkCreateFence")),
+        };
+        #[repr(C)]
+        struct VkFenceCreateInfo {
+            s_type: i32,
+            p_next: *const c_void,
+            flags: u32,
+        }
+        let ci = VkFenceCreateInfo {
+            s_type: 10, // VK_STRUCTURE_TYPE_FENCE_CREATE_INFO
+            p_next: std::ptr::null(),
+            flags: if signaled { 1 } else { 0 }, // VK_FENCE_CREATE_SIGNALED_BIT = 1
+        };
+        let mut fence: VkFence = 0;
+        let r = unsafe {
+            f(
+                self.device,
+                &ci as *const _ as *const c_void,
+                std::ptr::null(),
+                &mut fence,
+            )
+        };
+        if r != VK_SUCCESS {
+            return Err(GraphicsError::VulkanCallFailed(r));
+        }
+        Ok(fence)
+    }
+
+    /// Destroi um fence Vulkan.
+    pub fn destroy_fence(&self, fence: VkFence) {
+        if let Some(f) = self.fns.destroy_fence {
+            unsafe { f(self.device, fence, std::ptr::null()) };
+        }
+    }
+
+    /// Aguarda um ou mais fences. Retorna erro se timeout.
+    pub fn wait_for_fences(
+        &self,
+        fences: &[VkFence],
+        wait_all: bool,
+        timeout_ns: u64,
+    ) -> Result<(), GraphicsError> {
+        let f = match self.fns.wait_for_fences {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkWaitForFences")),
+        };
+        let r = unsafe {
+            f(
+                self.device,
+                fences.len() as u32,
+                fences.as_ptr(),
+                if wait_all { 1 } else { 0 },
+                timeout_ns,
+            )
+        };
+        // VK_SUCCESS = 0, VK_TIMEOUT = 5 (still ok-ish); treat only errors.
+        if r != VK_SUCCESS && r != 5 {
+            return Err(GraphicsError::VulkanCallFailed(r));
+        }
+        Ok(())
+    }
+
+    /// Reseta fences para estado não-sinalizado.
+    pub fn reset_fences(&self, fences: &[VkFence]) -> Result<(), GraphicsError> {
+        let f = match self.fns.reset_fences {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkResetFences")),
+        };
+        let r = unsafe { f(self.device, fences.len() as u32, fences.as_ptr()) };
+        if r != VK_SUCCESS {
+            return Err(GraphicsError::VulkanCallFailed(r));
+        }
+        Ok(())
+    }
+
+    /// Insere uma barreira de pipeline no command buffer.
+    pub fn cmd_pipeline_barrier(
+        &self,
+        cmd: u64,
+        src_stage_mask: u32,
+        dst_stage_mask: u32,
+    ) -> Result<(), GraphicsError> {
+        let f = match self.fns.cmd_pipeline_barrier {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkCmdPipelineBarrier")),
+        };
+        // VK_DEPENDENCY_BY_REGION_BIT = 1; memory barriers none here.
+        unsafe {
+            f(
+                cmd,
+                src_stage_mask,
+                dst_stage_mask,
+                0,
+                0,
+                std::ptr::null(),
+                0,
+                std::ptr::null(),
+                0,
+                std::ptr::null(),
+            )
+        };
+        Ok(())
+    }
+
     /// Vincula memória a um buffer Vulkan.
-    pub fn bind_buffer_memory(&self, buffer: u64, memory: u64, offset: u64) -> Result<(), GraphicsError> {
+    pub fn bind_buffer_memory(
+        &self,
+        buffer: u64,
+        memory: u64,
+        offset: u64,
+    ) -> Result<(), GraphicsError> {
         let bind = match self.fns.bind_buffer_memory {
             Some(f) => f,
             None => return Err(GraphicsError::VulkanSymbolMissing("vkBindBufferMemory")),
@@ -1524,7 +1798,12 @@ impl GraphicsContext {
     }
 
     /// Vincula memória a uma imagem Vulkan.
-    pub fn bind_image_memory(&self, image: u64, memory: u64, offset: u64) -> Result<(), GraphicsError> {
+    pub fn bind_image_memory(
+        &self,
+        image: u64,
+        memory: u64,
+        offset: u64,
+    ) -> Result<(), GraphicsError> {
         let bind = match self.fns.bind_image_memory {
             Some(f) => f,
             None => return Err(GraphicsError::VulkanSymbolMissing("vkBindImageMemory")),
@@ -1537,7 +1816,12 @@ impl GraphicsContext {
     }
 
     /// Mapeia memória de dispositivo para acesso de CPU. Retorna ponteiro.
-    pub fn map_memory(&self, memory: u64, offset: u64, size: u64) -> Result<*mut c_void, GraphicsError> {
+    pub fn map_memory(
+        &self,
+        memory: u64,
+        offset: u64,
+        size: u64,
+    ) -> Result<*mut c_void, GraphicsError> {
         let map = match self.fns.map_memory {
             Some(f) => f,
             None => return Err(GraphicsError::VulkanSymbolMissing("vkMapMemory")),
@@ -1558,7 +1842,13 @@ impl GraphicsContext {
     }
 
     /// Copia dados entre buffers (cmd buffer).
-    pub fn cmd_copy_buffer(&self, cmd: u64, src: u64, dst: u64, size: u64) -> Result<(), GraphicsError> {
+    pub fn cmd_copy_buffer(
+        &self,
+        cmd: u64,
+        src: u64,
+        dst: u64,
+        size: u64,
+    ) -> Result<(), GraphicsError> {
         let copy = match self.fns.cmd_copy_buffer {
             Some(f) => f,
             None => return Err(GraphicsError::VulkanSymbolMissing("vkCmdCopyBuffer")),
@@ -1575,6 +1865,35 @@ impl GraphicsContext {
             size,
         };
         unsafe { copy(cmd, src, dst, 1, &region as *const _ as *const c_void) };
+        Ok(())
+    }
+
+    /// Vincula buffers de vértices a um command buffer.
+    pub fn cmd_bind_vertex_buffers(
+        &self,
+        cmd: u64,
+        first_binding: u32,
+        buffers: &[u64],
+        offsets: &[u64],
+    ) -> Result<(), GraphicsError> {
+        if buffers.len() != offsets.len() {
+            return Err(GraphicsError::NotImplemented(
+                "cmd_bind_vertex_buffers: buffers/offsets length mismatch",
+            ));
+        }
+        let f = match self.fns.cmd_bind_vertex_buffers {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkCmdBindVertexBuffers")),
+        };
+        unsafe {
+            f(
+                cmd,
+                first_binding,
+                buffers.len() as u32,
+                buffers.as_ptr(),
+                offsets.as_ptr(),
+            )
+        };
         Ok(())
     }
 
@@ -1638,14 +1957,7 @@ impl GraphicsContext {
         };
         // VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL = 7
         unsafe {
-            copy(
-                cmd,
-                src,
-                dst,
-                7,
-                1,
-                &region as *const _ as *const c_void,
-            );
+            copy(cmd, src, dst, 7, 1, &region as *const _ as *const c_void);
         }
         Ok(())
     }
@@ -1672,7 +1984,14 @@ impl GraphicsContext {
             p_code: spirv.as_ptr() as *const u32,
         };
         let mut m: u64 = 0;
-        let r = unsafe { create(self.device, &ci as *const _ as *const c_void, std::ptr::null(), &mut m) };
+        let r = unsafe {
+            create(
+                self.device,
+                &ci as *const _ as *const c_void,
+                std::ptr::null(),
+                &mut m,
+            )
+        };
         if r != VK_SUCCESS {
             return Err(GraphicsError::VulkanCallFailed(r));
         }
@@ -1705,7 +2024,14 @@ impl GraphicsContext {
             p_push_constant_ranges: std::ptr::null(),
         };
         let mut pl: u64 = 0;
-        let r = unsafe { create(self.device, &ci as *const _ as *const c_void, std::ptr::null(), &mut pl) };
+        let r = unsafe {
+            create(
+                self.device,
+                &ci as *const _ as *const c_void,
+                std::ptr::null(),
+                &mut pl,
+            )
+        };
         if r != VK_SUCCESS {
             return Err(GraphicsError::VulkanCallFailed(r));
         }
@@ -1799,7 +2125,14 @@ impl GraphicsContext {
             p_dependencies: std::ptr::null(),
         };
         let mut rp: u64 = 0;
-        let r = unsafe { create(self.device, &ci as *const _ as *const c_void, std::ptr::null(), &mut rp) };
+        let r = unsafe {
+            create(
+                self.device,
+                &ci as *const _ as *const c_void,
+                std::ptr::null(),
+                &mut rp,
+            )
+        };
         if r != VK_SUCCESS {
             return Err(GraphicsError::VulkanCallFailed(r));
         }
@@ -1807,7 +2140,13 @@ impl GraphicsContext {
     }
 
     /// Cria um framebuffer para o render pass dado, com a imagem fornecida.
-    pub fn create_framebuffer(&self, render_pass: u64, image_view: u64, width: u32, height: u32) -> Result<u64, GraphicsError> {
+    pub fn create_framebuffer(
+        &self,
+        render_pass: u64,
+        image_view: u64,
+        width: u32,
+        height: u32,
+    ) -> Result<u64, GraphicsError> {
         let create = match self.fns.create_framebuffer {
             Some(f) => f,
             None => return Err(GraphicsError::VulkanSymbolMissing("vkCreateFramebuffer")),
@@ -1836,7 +2175,14 @@ impl GraphicsContext {
             layers: 1,
         };
         let mut fb: u64 = 0;
-        let r = unsafe { create(self.device, &ci as *const _ as *const c_void, std::ptr::null(), &mut fb) };
+        let r = unsafe {
+            create(
+                self.device,
+                &ci as *const _ as *const c_void,
+                std::ptr::null(),
+                &mut fb,
+            )
+        };
         if r != VK_SUCCESS {
             return Err(GraphicsError::VulkanCallFailed(r));
         }
@@ -1844,13 +2190,23 @@ impl GraphicsContext {
     }
 
     /// Inicia um render pass no command buffer atual.
-    pub fn begin_render_pass(&self, cmd: u64, render_pass: u64, framebuffer: u64, width: u32, height: u32, clear: [f32; 4]) -> Result<(), GraphicsError> {
+    pub fn begin_render_pass(
+        &self,
+        cmd: u64,
+        render_pass: u64,
+        framebuffer: u64,
+        width: u32,
+        height: u32,
+        clear: [f32; 4],
+    ) -> Result<(), GraphicsError> {
         let f = match self.fns.cmd_begin_render_pass {
             Some(f) => f,
             None => return Err(GraphicsError::VulkanSymbolMissing("vkCmdBeginRenderPass")),
         };
         #[repr(C)]
-        struct VkClearValue { color: [f32; 4] }
+        struct VkClearValue {
+            color: [f32; 4],
+        }
         #[repr(C)]
         struct VkRenderPassBeginInfo {
             s_type: i32,
@@ -1884,7 +2240,12 @@ impl GraphicsContext {
         Ok(())
     }
 
-    pub fn bind_pipeline(&self, cmd: u64, bind_point: u32, pipeline: u64) -> Result<(), GraphicsError> {
+    pub fn bind_pipeline(
+        &self,
+        cmd: u64,
+        bind_point: u32,
+        pipeline: u64,
+    ) -> Result<(), GraphicsError> {
         let f = match self.fns.cmd_bind_pipeline {
             Some(f) => f,
             None => return Err(GraphicsError::VulkanSymbolMissing("vkCmdBindPipeline")),
@@ -1893,35 +2254,84 @@ impl GraphicsContext {
         Ok(())
     }
 
-    pub fn draw(&self, cmd: u64, vertex_count: u32, instance_count: u32, first_vertex: u32, first_instance: u32) -> Result<(), GraphicsError> {
+    pub fn draw(
+        &self,
+        cmd: u64,
+        vertex_count: u32,
+        instance_count: u32,
+        first_vertex: u32,
+        first_instance: u32,
+    ) -> Result<(), GraphicsError> {
         let f = match self.fns.cmd_draw {
             Some(f) => f,
             None => return Err(GraphicsError::VulkanSymbolMissing("vkCmdDraw")),
         };
-        unsafe { f(cmd, vertex_count, instance_count, first_vertex, first_instance) };
+        unsafe {
+            f(
+                cmd,
+                vertex_count,
+                instance_count,
+                first_vertex,
+                first_instance,
+            )
+        };
         Ok(())
     }
 
-    pub fn set_viewport(&self, cmd: u64, x: f32, y: f32, w: f32, h: f32) -> Result<(), GraphicsError> {
+    pub fn set_viewport(
+        &self,
+        cmd: u64,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+    ) -> Result<(), GraphicsError> {
         let f = match self.fns.cmd_set_viewport {
             Some(f) => f,
             None => return Err(GraphicsError::VulkanSymbolMissing("vkCmdSetViewport")),
         };
         #[repr(C)]
-        struct VkViewport { x: f32, y: f32, width: f32, height: f32, min_depth: f32, max_depth: f32 }
-        let vp = VkViewport { x, y, width: w, height: h, min_depth: 0.0, max_depth: 1.0 };
+        struct VkViewport {
+            x: f32,
+            y: f32,
+            width: f32,
+            height: f32,
+            min_depth: f32,
+            max_depth: f32,
+        }
+        let vp = VkViewport {
+            x,
+            y,
+            width: w,
+            height: h,
+            min_depth: 0.0,
+            max_depth: 1.0,
+        };
         unsafe { f(cmd, 0, 1, &vp as *const _ as *const c_void) };
         Ok(())
     }
 
-    pub fn set_scissor(&self, cmd: u64, x: i32, y: i32, w: u32, h: u32) -> Result<(), GraphicsError> {
+    pub fn set_scissor(
+        &self,
+        cmd: u64,
+        x: i32,
+        y: i32,
+        w: u32,
+        h: u32,
+    ) -> Result<(), GraphicsError> {
         let f = match self.fns.cmd_set_scissor {
             Some(f) => f,
             None => return Err(GraphicsError::VulkanSymbolMissing("vkCmdSetScissor")),
         };
         #[repr(C)]
-        struct VkRect2D { offset: [i32; 2], extent: [u32; 2] }
-        let r = VkRect2D { offset: [x, y], extent: [w, h] };
+        struct VkRect2D {
+            offset: [i32; 2],
+            extent: [u32; 2],
+        }
+        let r = VkRect2D {
+            offset: [x, y],
+            extent: [w, h],
+        };
         unsafe { f(cmd, 0, 1, &r as *const _ as *const c_void) };
         Ok(())
     }
@@ -1936,7 +2346,11 @@ impl GraphicsContext {
     ) -> Result<u64, GraphicsError> {
         let create = match self.fns.create_graphics_pipelines {
             Some(f) => f,
-            None => return Err(GraphicsError::VulkanSymbolMissing("vkCreateGraphicsPipelines")),
+            None => {
+                return Err(GraphicsError::VulkanSymbolMissing(
+                    "vkCreateGraphicsPipelines",
+                ))
+            }
         };
         #[repr(C)]
         struct VkPipelineShaderStageCreateInfo {
@@ -2004,9 +2418,19 @@ impl GraphicsContext {
             primitive_restart_enable: 0,
         };
         #[repr(C)]
-        struct VkViewport { x: f32, y: f32, width: f32, height: f32, min_depth: f32, max_depth: f32 }
+        struct VkViewport {
+            x: f32,
+            y: f32,
+            width: f32,
+            height: f32,
+            min_depth: f32,
+            max_depth: f32,
+        }
         #[repr(C)]
-        struct VkRect2D { offset: [i32; 2], extent: [u32; 2] }
+        struct VkRect2D {
+            offset: [i32; 2],
+            extent: [u32; 2],
+        }
         #[repr(C)]
         struct VkPipelineViewportStateCreateInfo {
             s_type: i32,
@@ -2017,8 +2441,18 @@ impl GraphicsContext {
             scissor_count: u32,
             p_scissors: *const VkRect2D,
         }
-        let vp = VkViewport { x: 0.0, y: 0.0, width: 1.0, height: 1.0, min_depth: 0.0, max_depth: 1.0 };
-        let sc = VkRect2D { offset: [0, 0], extent: [1, 1] };
+        let vp = VkViewport {
+            x: 0.0,
+            y: 0.0,
+            width: 1.0,
+            height: 1.0,
+            min_depth: 0.0,
+            max_depth: 1.0,
+        };
+        let sc = VkRect2D {
+            offset: [0, 0],
+            extent: [1, 1],
+        };
         let vss = VkPipelineViewportStateCreateInfo {
             s_type: 22,
             p_next: std::ptr::null(),
@@ -2168,18 +2602,47 @@ impl GraphicsContext {
             base_pipeline_index: -1,
         };
         let mut pipe: u64 = 0;
-        let r = unsafe { create(self.device, 0, 1, &gpci as *const _ as *const c_void, std::ptr::null(), &mut pipe) };
+        let r = unsafe {
+            create(
+                self.device,
+                0,
+                1,
+                &gpci as *const _ as *const c_void,
+                std::ptr::null(),
+                &mut pipe,
+            )
+        };
         if r != VK_SUCCESS {
             return Err(GraphicsError::VulkanCallFailed(r));
         }
         Ok(pipe)
     }
 
-    pub fn destroy_shader_module(&self, m: u64) { if let Some(f) = self.fns.destroy_shader_module { unsafe { f(self.device, m, std::ptr::null()) } } }
-    pub fn destroy_pipeline_layout(&self, pl: u64) { if let Some(f) = self.fns.destroy_pipeline_layout { unsafe { f(self.device, pl, std::ptr::null()) } } }
-    pub fn destroy_render_pass(&self, rp: u64) { if let Some(f) = self.fns.destroy_render_pass { unsafe { f(self.device, rp, std::ptr::null()) } } }
-    pub fn destroy_pipeline(&self, p: u64) { if let Some(f) = self.fns.destroy_pipeline { unsafe { f(self.device, p, std::ptr::null()) } } }
-    pub fn destroy_framebuffer(&self, fb: u64) { if let Some(f) = self.fns.destroy_framebuffer { unsafe { f(self.device, fb, std::ptr::null()) } } }
+    pub fn destroy_shader_module(&self, m: u64) {
+        if let Some(f) = self.fns.destroy_shader_module {
+            unsafe { f(self.device, m, std::ptr::null()) }
+        }
+    }
+    pub fn destroy_pipeline_layout(&self, pl: u64) {
+        if let Some(f) = self.fns.destroy_pipeline_layout {
+            unsafe { f(self.device, pl, std::ptr::null()) }
+        }
+    }
+    pub fn destroy_render_pass(&self, rp: u64) {
+        if let Some(f) = self.fns.destroy_render_pass {
+            unsafe { f(self.device, rp, std::ptr::null()) }
+        }
+    }
+    pub fn destroy_pipeline(&self, p: u64) {
+        if let Some(f) = self.fns.destroy_pipeline {
+            unsafe { f(self.device, p, std::ptr::null()) }
+        }
+    }
+    pub fn destroy_framebuffer(&self, fb: u64) {
+        if let Some(f) = self.fns.destroy_framebuffer {
+            unsafe { f(self.device, fb, std::ptr::null()) }
+        }
+    }
 
     pub fn has_surface(&self) -> bool {
         self.surface.is_some()
@@ -2207,7 +2670,7 @@ pub fn d3d_usage_to_vk_image_usage(d3d_usage: u32) -> u32 {
         0 | 1 => 0x00000010,
         2 => 0x00000010 | 0x00000020,
         _ => 0x00000020,
-}
+    }
 }
 
 impl Drop for GraphicsContext {
@@ -2634,15 +3097,15 @@ pub fn d3d_compare_func_to_vk(f: u32) -> u32 {
 /// D3D11_BLEND -> VkBlendFactor.
 pub fn d3d_blend_to_vk_factor(b: u32) -> u32 {
     match b {
-        1 => 0,  // ZERO
-        2 => 1,  // ONE
-        3 => 3,  // SRC_COLOR
-        4 => 4,  // INV_SRC_COLOR
-        5 => 5,  // SRC_ALPHA
-        6 => 6,  // INV_SRC_ALPHA
-        7 => 7,  // DEST_ALPHA
-        8 => 8,  // INV_DEST_ALPHA
-        9 => 9,  // DEST_COLOR
+        1 => 0,   // ZERO
+        2 => 1,   // ONE
+        3 => 3,   // SRC_COLOR
+        4 => 4,   // INV_SRC_COLOR
+        5 => 5,   // SRC_ALPHA
+        6 => 6,   // INV_SRC_ALPHA
+        7 => 7,   // DEST_ALPHA
+        8 => 8,   // INV_DEST_ALPHA
+        9 => 9,   // DEST_COLOR
         10 => 10, // INV_DEST_COLOR
         11 => 11, // SRC_ALPHA_SAT
         14 => 13, // BLEND_FACTOR -> CONSTANT_COLOR
@@ -2666,31 +3129,49 @@ pub fn d3d_blend_op_to_vk(op: u32) -> u32 {
 /// D3D11_BIND_FLAG -> VkBufferUsageFlags (for buffers).
 pub fn d3d_bind_flags_to_vk_buffer_usage(flags: u32) -> u32 {
     let mut u = 0u32;
-    if flags & 0x1 != 0 { u |= 0x80; } // VERTEX_BUFFER
-    if flags & 0x2 != 0 { u |= 0x40; } // INDEX_BUFFER
-    if flags & 0x4 != 0 { u |= 0x10; } // UNIFORM (constant buffer)
-    if flags & 0x8 != 0 { u |= 0x20; } // STORAGE (shader resource)
-    if flags & 0x80 != 0 { u |= 0x20; } // UAV
+    if flags & 0x1 != 0 {
+        u |= 0x80;
+    } // VERTEX_BUFFER
+    if flags & 0x2 != 0 {
+        u |= 0x40;
+    } // INDEX_BUFFER
+    if flags & 0x4 != 0 {
+        u |= 0x10;
+    } // UNIFORM (constant buffer)
+    if flags & 0x8 != 0 {
+        u |= 0x20;
+    } // STORAGE (shader resource)
+    if flags & 0x80 != 0 {
+        u |= 0x20;
+    } // UAV
     u
 }
 
 /// D3D11_BIND_FLAG -> VkImageUsageFlags (for images).
 pub fn d3d_bind_flags_to_vk_image_usage(flags: u32) -> u32 {
     let mut u = 0u32;
-    if flags & 0x8 != 0 { u |= 0x4; }  // SHADER_RESOURCE -> SAMPLED
-    if flags & 0x20 != 0 { u |= 0x10; } // RENDER_TARGET -> COLOR_ATTACHMENT
-    if flags & 0x40 != 0 { u |= 0x200; } // DEPTH_STENCIL -> DEPTH_STENCIL_ATTACHMENT (0x200? use 0x400? keep 0x200)
-    if flags & 0x80 != 0 { u |= 0x80; } // UAV -> STORAGE
+    if flags & 0x8 != 0 {
+        u |= 0x4;
+    } // SHADER_RESOURCE -> SAMPLED
+    if flags & 0x20 != 0 {
+        u |= 0x10;
+    } // RENDER_TARGET -> COLOR_ATTACHMENT
+    if flags & 0x40 != 0 {
+        u |= 0x200;
+    } // DEPTH_STENCIL -> DEPTH_STENCIL_ATTACHMENT (0x200? use 0x400? keep 0x200)
+    if flags & 0x80 != 0 {
+        u |= 0x80;
+    } // UAV -> STORAGE
     u
 }
 
 /// D3D11_USAGE -> VkMemoryPropertyFlags (CPU access).
 pub fn d3d_usage_to_vk_memory_properties(usage: u32) -> u32 {
     match usage {
-        0 => 0x1,                     // DEFAULT -> DEVICE_LOCAL
-        1 => 0x1,                     // IMMUTABLE -> DEVICE_LOCAL
-        2 => 0x2 | 0x4,               // DYNAMIC -> HOST_VISIBLE | HOST_COHERENT
-        3 => 0x2 | 0x4 | 0x8,         // STAGING -> HOST_VISIBLE | HOST_COHERENT | HOST_CACHED
+        0 => 0x1,             // DEFAULT -> DEVICE_LOCAL
+        1 => 0x1,             // IMMUTABLE -> DEVICE_LOCAL
+        2 => 0x2 | 0x4,       // DYNAMIC -> HOST_VISIBLE | HOST_COHERENT
+        3 => 0x2 | 0x4 | 0x8, // STAGING -> HOST_VISIBLE | HOST_COHERENT | HOST_CACHED
         _ => 0x1,
     }
 }
@@ -2913,7 +3394,10 @@ mod tests {
     #[test]
     fn d3d12_heap_type_memory_properties() {
         assert_eq!(crate::d3d12_heap_type_to_vk_memory_properties(2), 0x2 | 0x4);
-        assert_eq!(crate::d3d12_heap_type_to_vk_memory_properties(3), 0x2 | 0x4 | 0x8);
+        assert_eq!(
+            crate::d3d12_heap_type_to_vk_memory_properties(3),
+            0x2 | 0x4 | 0x8
+        );
     }
 
     #[test]
@@ -3024,5 +3508,4 @@ mod tests {
             }
         }
     }
-
 }

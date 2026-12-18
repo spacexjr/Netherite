@@ -64,6 +64,11 @@ pub extern "win64" fn beginthreadex(
         } else {
             let _exit_code = callback(argument as *mut c_void);
         }
+        // Broadcast condition variables registered via
+        // `_Cnd_register_at_thread_exit` before the thread exits, matching
+        // MSVC's thread-exit path. Without this, the main thread waiting on
+        // such a condition variable never wakes up.
+        crate::msvcpp::cnd_do_broadcast_at_thread_exit();
         let mut done = state_for_thread
             .done
             .lock()

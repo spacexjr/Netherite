@@ -126,7 +126,7 @@ extern "win64" fn qi_factory(this: *mut c_void, iid: *const Guid, out: *mut *mut
     }
     if !out.is_null() {
         unsafe {
-            *out = this;
+            std::ptr::write_unaligned(out, this);
         }
     }
     0 // S_OK
@@ -139,7 +139,7 @@ extern "win64" fn qi_instance(this: *mut c_void, iid: *const Guid, out: *mut *mu
     }
     if !out.is_null() {
         unsafe {
-            *out = this;
+            std::ptr::write_unaligned(out, this);
         }
     }
     0 // S_OK
@@ -156,12 +156,12 @@ extern "win64" fn release(_this: *mut c_void) -> u32 {
 extern "win64" fn get_iids(_this: *mut c_void, count: *mut u32, iids: *mut *mut Guid) -> i32 {
     if !count.is_null() {
         unsafe {
-            *count = 0;
+            std::ptr::write_unaligned(count, 0);
         }
     }
     if !iids.is_null() {
         unsafe {
-            *iids = std::ptr::null_mut();
+            std::ptr::write_unaligned(iids, std::ptr::null_mut());
         }
     }
     0 // S_OK
@@ -189,7 +189,7 @@ extern "win64" fn get_runtime_class_name(_this: *mut c_void, out: *mut *mut c_vo
     let ptr = Box::into_raw(hdr) as *mut c_void;
     if !out.is_null() {
         unsafe {
-            *out = ptr;
+            std::ptr::write_unaligned(out, ptr);
         }
     }
     0 // S_OK
@@ -198,7 +198,7 @@ extern "win64" fn get_runtime_class_name(_this: *mut c_void, out: *mut *mut c_vo
 extern "win64" fn get_trust_level(_this: *mut c_void, out: *mut i32) -> i32 {
     if !out.is_null() {
         unsafe {
-            *out = 0;
+            std::ptr::write_unaligned(out, 0);
         } // BaseTrust
     }
     0 // S_OK
@@ -212,7 +212,7 @@ extern "win64" fn activate_instance(_this: *mut c_void, out: *mut *mut c_void) -
     let ptr = Box::into_raw(inst) as *mut c_void;
     if !out.is_null() {
         unsafe {
-            *out = ptr;
+            std::ptr::write_unaligned(out, ptr);
         }
     }
     0 // S_OK

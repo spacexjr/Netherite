@@ -69,7 +69,11 @@ impl InputEvent {
         // SAFETY: repr(C) POD.
         let mut out = [0u8; Self::SIZE];
         unsafe {
-            std::ptr::copy_nonoverlapping(self as *const Self as *const u8, out.as_mut_ptr(), Self::SIZE);
+            std::ptr::copy_nonoverlapping(
+                self as *const Self as *const u8,
+                out.as_mut_ptr(),
+                Self::SIZE,
+            );
         }
         out
     }
@@ -236,7 +240,6 @@ impl EvdevDevice {
     }
 }
 
-
 /// Lista caminhos /dev/input/event* disponíveis.
 pub fn list_event_devices() -> Vec<std::path::PathBuf> {
     let mut out = Vec::new();
@@ -297,7 +300,6 @@ fn libc_ioctl(fd: i32, request: u64, arg: usize) {
         ioctl(fd, request, arg);
     }
 }
-
 
 #[cfg(test)]
 mod tests {

@@ -394,6 +394,10 @@ fn wait_condition(condition: &CndState, mutex: &MtxState, deadline: Option<Insta
 
 /// `int _Cnd_wait(_Cnd_t cond, _Mtx_t mtx)`
 pub extern "win64" fn cnd_wait(condition: usize, mutex: usize) -> i32 {
+    eprintln!(
+        "[netherite] cpp: cnd_wait ENTER cond=0x{condition:x} mutex=0x{mutex:x} tid={}",
+        crate::thread_id()
+    );
     if condition == 0 || mutex == 0 {
         return THRD_ERROR;
     }
@@ -409,10 +413,15 @@ pub extern "win64" fn cnd_wait(condition: usize, mutex: usize) -> i32 {
             return THRD_ERROR;
         }
     }
-    match (condition_state(condition), mutex_state(mutex)) {
+    let r = match (condition_state(condition), mutex_state(mutex)) {
         (Some(condition), Some(mutex)) => wait_condition(&condition, &mutex, None),
         _ => THRD_ERROR,
-    }
+    };
+    eprintln!(
+        "[netherite] cpp: cnd_wait EXIT cond=0x{condition:x} mutex=0x{mutex:x} tid={} -> {r}",
+        crate::thread_id()
+    );
+    r
 }
 
 /// `int _Cnd_timedwait(_Cnd_t cond, _Mtx_t mtx, const struct timespec *ts)`

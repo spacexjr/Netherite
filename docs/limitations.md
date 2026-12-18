@@ -520,3 +520,14 @@ Nenhum desses pontos é declarado "concluído"; são bloqueios documentados.
 - **Tentativa realizada (2026-12-16):** `InitializeCriticalSection`/`AndSpinCount`/`Ex` do `win32-runtime` agora escrevem os campos documentados do `CRITICAL_SECTION` in-situ (`DebugInfo`, `LockCount`, `RecursionCount`, `OwningThread`, `LockSemaphore`, `SpinCount`), em vez de deixar a memória não inicializada. A armadilha em `0x1403b1176` **continua ocorrendo**; portanto a causa não é a falta de inicialização do `CRITICAL_SECTION`.
 - **Não é import não implementado:** nenhum stub é atingido antes do crash (484 stubs permanecem, mas nenhum é chamado antes da armadilha).
 - **Etapa 4 segue bloqueada.** Próximo passo: instrumentar `0x14e9836c0`/`0x14e983600` em tempo de execução para capturar o valor de retorno do ponteiro `[bloco+0x08]` e identificar qual função de locale/codepage falha; ou comparar com execução sob Wine/Proton (ferramenta auxiliar permitida) para obter o comportamento esperado. Sem essa evidência não é possível implementar a inicialização faltante sem inventar comportamento.
+
+## Bloqueio atual (2026-12-18): crash por ponteiro 0x2 após desbloqueio de cnd_wait
+
+- **Natureza:** segfault por desreferência de endereço `0x2` (fault=0x2), rip em código host (`0x56...`), após o boot passar do antigo hang em `cnd_wait` (image+0x7ea1b).
+- **Progresso que levou até aqui:**
+  - Hook de `0x1400b94c0` (worker de `0x14007e800`) passou a sinalizar o contador `rbp+0x118` e a fazer `cnd_broadcast` na condição `rbp+0x80`, destravando o wait loop.
+  - `RoGetActivationFactory` passou a decodificar o HSTRING (layout inline: `flags:u32, length:u32, buffer u16[length]` a partir do offset 8). O nome de classe ainda sai ilegível porque o handle observado parece apontar para uma estrutura composta, não para um HSTRING puro; a fábrica genérica continua retornando S_OK.
+  - Acessos em `winrt.rs` passaram a usar `write_unaligned`, removendo o panic de ponteiro desalinhado em `get_iids`.
+- **Stack scan do crash:** valores em faixa de imagem em `rsp+0x128 = 0x14007f8f4` e `rsp+0x1a0 = 0x14efca470`. Em `0x14007f8d0..0x14007f8ee` o código faz `mov 0x3a0(%rbx),%rdx` (rbx = bloco alocado), `mov (%rdi),%rax`, `mov 0x18(%rax),%rax` (slot 3 da vtable de rdi) e `call *0xf92067c(%rip)` (import via IAT).
+- **Estado dos registradores no crash:** `rax=0x2, rdx=0x2, rdi=0x2, rcx=0`. Indício de que um valor pequeno (2) foi tratado como ponteiro, provavelmente retorno de um slot GDK/WinRT não implementado (073B genérico, E349 0x28, XUserAddAsync) cujo resultado é usado diretamente como ponteiro pelo PE.
+- **Próximo passo:** instrumentar qual slot/import devolve 2 imediatamente antes do crash; implementar o serviço real ou o slot correspondente em vez de `E_NOTIMPL` cego. Enquanto isso, a WinRT factory segue genérica (placeholder documentado).

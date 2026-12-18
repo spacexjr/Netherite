@@ -464,6 +464,8 @@ pub extern "win64" fn create_event_w(
     initial_state: i32,
     _name: usize,
 ) -> usize {
+    eprintln!("[win32] CreateEventW(mr={manual_reset}, init={initial_state})");
+    eprintln!("[win32] CreateEventW(mr={manual_reset}, init={initial_state})");
     make_object(
         ObjectKind::Event,
         manual_reset != 0,
@@ -475,6 +477,7 @@ pub extern "win64" fn create_event_w(
 
 /// `BOOL SetEvent(HANDLE event)`
 pub extern "win64" fn set_event(handle: usize) -> i32 {
+    eprintln!("[win32] SetEvent(0x{handle:x})");
     if handle == 0 || handle >= usize::MAX - 2 {
         return 0;
     }
@@ -550,6 +553,7 @@ pub extern "win64" fn open_mutex_a(_access: u32, _inherit: i32, _name: usize) ->
 
 /// `DWORD WaitForSingleObject(HANDLE handle, DWORD milliseconds)`
 pub extern "win64" fn wait_for_single_object(handle: usize, milliseconds: u32) -> u32 {
+    eprintln!("[win32] WaitForSingleObject(0x{handle:x}, {milliseconds})");
     if crate::crt_threads::is_thread_handle(handle) {
         return crate::crt_threads::wait(handle, milliseconds);
     }

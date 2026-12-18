@@ -146,10 +146,90 @@ pub extern "win64" fn ro_get_activation_factory(
     factory: *mut *mut std::ffi::c_void,
 ) -> i32 {
     if !activatable_class_id.is_null() {
+        // Decode the HSTRING. WinRT HSTRING is an opaque handle whose most
+        // common in-memory layout is HSTRING_HEADER { flags: u32, length: u32,
+        // strref: usize } (length in UTF-16 code units). Try that first; fall
+        // back to treating the handle as a pointer to a NUL-terminated wide
+        // string. Both interpretations are logged so the real layout can be
+        // confirmed from the boot output.
+        // Dump the first 64 bytes of the handle so the real HSTRING layout can
+        // be identified from the boot output. Do NOT dereference any field as a
+        // pointer until the layout is confirmed.
+        let raw: [u8; 64] = unsafe {
+            let mut buf = [0u8; 64];
+            for i in 0..64usize {
+                buf[i] = *(activatable_class_id as *const u8).add(i);
+            }
+            buf
+        };
+        eprintln!("[winrt] RoGetActivationFactory hstring={:p}", activatable_class_id);
+        eprintln!("[winrt]   raw bytes: {:02x?}", &raw);
+        // Interpretation A (confirmed): HSTRING_HEADER { flags:u32, length:u32,
+        // inline buffer: u16[length] }. The string is stored inline after the
+        // 8-byte header, NOT behind a pointer.
+        let flags = u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]);
+        let length = u32::from_le_bytes([raw[4], raw[5], raw[6], raw[7]]);
         eprintln!(
-            "[winrt] RoGetActivationFactory classptr={:p}",
-            activatable_class_id
+            "[winrt]   HSTRING flags={} len={}",
+            flags, length
         );
+        if length > 0 && length < 512 {
+            // Read `length` u16 code units from offset 8 (inline buffer).
+            let mut units: Vec<u16> = Vec::with_capacity(length as usize);
+            for i in 0..length as usize {
+                let off = 8 + i * 2;
+                if off + 2 <= raw.len() {
+                    units.push(u16::from_le_bytes([raw[off], raw[off + 1]]));
+                } else {
+                    // Beyond the 64-byte dump; read directly from the handle.
+                    let u = unsafe {
+                        *(activatable_class_id as *const u8).add(off) as u16
+                            | (*(activatable_class_id as *const u8).add(off + 1) as u16) << 8
+                    };
+                    units.push(u);
+                }
+            }
+            // If the string extends past the 64-byte dump, read the rest directly.
+            if (8 + (length as usize) * 2) > 64 {
+                units.clear();
+                for i in 0..length as usize {
+                    let off = 8 + i * 2;
+                    let u = unsafe {
+                        std::ptr::read_unaligned(
+                            (activatable_class_id as *const u8).add(off) as *const u16,
+                        )
+                    };
+                    units.push(u);
+                }
+            }
+            eprintln!(
+                "[winrt]   decoded class name: {:?}",
+                String::from_utf16_lossy(&units)
+            );
+        }
+        // Interpretation B: the handle itself points at a NUL-terminated wide
+        // string (BSTR-style).
+        let mut units: Vec<u16> = Vec::new();
+        unsafe {
+            let mut i = 0usize;
+            loop {
+                let u = *(activatable_class_id as *const u16).add(i);
+                if u == 0 {
+                    break;
+                }
+                units.push(u);
+                i += 1;
+                if i >= 64 {
+                    break;
+                }
+            }
+        }
+        if units.len() >= 4 {
+            eprintln!(
+                "[winrt]   decoded (interp B, direct wide): {:?}",
+                String::from_utf16_lossy(&units)
+            );
+        }
     }
     let f = crate::winrt::create_factory();
     if !factory.is_null() {
@@ -464,13 +544,17 @@ pub extern "win64" fn k32_get_process_memory_info(_h: usize, info: *mut u8, _siz
 
 /// `HANDLE CreateThread(...)` — spawns a detached thread running lp_start (ignored).
 pub extern "win64" fn create_thread(
+    _security: usize,
     _sa: *mut u8,
     _stack: usize,
-    _start: usize,
-    _param: usize,
+    start: usize,
+    param: usize,
     _flags: u32,
     tid: *mut u32,
 ) -> usize {
+    eprintln!(
+        "[win32] CreateThread start=0x{start:x} param=0x{param:x} (not actually spawned)"
+    );
     if !tid.is_null() {
         unsafe {
             *tid = 1;

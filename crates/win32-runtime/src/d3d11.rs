@@ -41,94 +41,328 @@ pub struct D3dState {
 
 // ---------- ID3D11Device vtable ----------
 
-unsafe extern "system" fn dev_qi(_this: *mut c_void, _riid: *const Guid, ppv: *mut *mut c_void) -> HRESULT {
-    if !ppv.is_null() { unsafe { *ppv = std::ptr::null_mut() }; }
+unsafe extern "system" fn dev_qi(
+    _this: *mut c_void,
+    _riid: *const Guid,
+    ppv: *mut *mut c_void,
+) -> HRESULT {
+    if !ppv.is_null() {
+        unsafe { *ppv = std::ptr::null_mut() };
+    }
     E_NOTIMPL
 }
-unsafe extern "system" fn dev_addref(_this: *mut c_void) -> u32 { 1 }
-unsafe extern "system" fn dev_release(_this: *mut c_void) -> u32 { 0 }
+unsafe extern "system" fn dev_addref(_this: *mut c_void) -> u32 {
+    1
+}
+unsafe extern "system" fn dev_release(_this: *mut c_void) -> u32 {
+    0
+}
 
 unsafe extern "system" fn dev_create_buffer(
-    _this: *mut c_void, _desc: *const c_void, _init: *const c_void, pp_buf: *mut *mut c_void,
+    _this: *mut c_void,
+    _desc: *const c_void,
+    _init: *const c_void,
+    pp_buf: *mut *mut c_void,
 ) -> HRESULT {
     eprintln!("[netherite] D3D11 CreateBuffer");
-    if !pp_buf.is_null() { unsafe { *pp_buf = std::ptr::null_mut() }; }
+    if !pp_buf.is_null() {
+        unsafe { *pp_buf = std::ptr::null_mut() };
+    }
     E_NOTIMPL
 }
-unsafe extern "system" fn dev_create_texture1d(_this: *mut c_void, _a: *const c_void, _b: *const c_void, _c: *mut *mut c_void) -> HRESULT { E_NOTIMPL }
+unsafe extern "system" fn dev_create_texture1d(
+    _this: *mut c_void,
+    _a: *const c_void,
+    _b: *const c_void,
+    _c: *mut *mut c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
 unsafe extern "system" fn dev_create_texture2d(
-    _this: *mut c_void, _desc: *const c_void, _init: *const c_void, pp_tex: *mut *mut c_void,
+    _this: *mut c_void,
+    _desc: *const c_void,
+    _init: *const c_void,
+    pp_tex: *mut *mut c_void,
 ) -> HRESULT {
     eprintln!("[netherite] D3D11 CreateTexture2D");
-    if !pp_tex.is_null() { unsafe { *pp_tex = std::ptr::null_mut() }; }
+    if !pp_tex.is_null() {
+        unsafe { *pp_tex = std::ptr::null_mut() };
+    }
     E_NOTIMPL
 }
-unsafe extern "system" fn dev_create_texture3d(_this: *mut c_void, _a: *const c_void, _b: *const c_void, _c: *mut *mut c_void) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn dev_create_srv(_this: *mut c_void, _a: *const c_void, _b: *const c_void, _c: *mut *mut c_void) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn dev_create_uav(_this: *mut c_void, _a: *const c_void, _b: *const c_void, _c: *mut *mut c_void) -> HRESULT { E_NOTIMPL }
+unsafe extern "system" fn dev_create_texture3d(
+    _this: *mut c_void,
+    _a: *const c_void,
+    _b: *const c_void,
+    _c: *mut *mut c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn dev_create_srv(
+    _this: *mut c_void,
+    _a: *const c_void,
+    _b: *const c_void,
+    _c: *mut *mut c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn dev_create_uav(
+    _this: *mut c_void,
+    _a: *const c_void,
+    _b: *const c_void,
+    _c: *mut *mut c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
 unsafe extern "system" fn dev_create_rtv(
-    _this: *mut c_void, _resource: *mut c_void, _desc: *const c_void, pp_rtv: *mut *mut c_void,
+    _this: *mut c_void,
+    _resource: *mut c_void,
+    _desc: *const c_void,
+    pp_rtv: *mut *mut c_void,
 ) -> HRESULT {
     eprintln!("[netherite] D3D11 CreateRenderTargetView");
-    if !pp_rtv.is_null() { unsafe { *pp_rtv = std::ptr::null_mut() }; }
+    if !pp_rtv.is_null() {
+        unsafe { *pp_rtv = std::ptr::null_mut() };
+    }
     E_NOTIMPL
 }
-unsafe extern "system" fn dev_create_dsv(_this: *mut c_void, _a: *mut c_void, _b: *const c_void, _c: *mut *mut c_void) -> HRESULT { E_NOTIMPL }
+unsafe extern "system" fn dev_create_dsv(
+    _this: *mut c_void,
+    _a: *mut c_void,
+    _b: *const c_void,
+    _c: *mut *mut c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
 unsafe extern "system" fn dev_create_input_layout(
-    _this: *mut c_void, _elems: *const c_void, _num: u32, _bytecode: *const c_void, _size: usize, pp_layout: *mut *mut c_void,
+    _this: *mut c_void,
+    _elems: *const c_void,
+    _num: u32,
+    _bytecode: *const c_void,
+    _size: usize,
+    pp_layout: *mut *mut c_void,
 ) -> HRESULT {
     eprintln!("[netherite] D3D11 CreateInputLayout");
-    if !pp_layout.is_null() { unsafe { *pp_layout = std::ptr::null_mut() }; }
+    if !pp_layout.is_null() {
+        unsafe { *pp_layout = std::ptr::null_mut() };
+    }
     E_NOTIMPL
 }
-unsafe extern "system" fn dev_create_vs(_this: *mut c_void, _bc: *const c_void, _size: usize, _linkage: *mut c_void, pp_vs: *mut *mut c_void) -> HRESULT {
+unsafe extern "system" fn dev_create_vs(
+    _this: *mut c_void,
+    _bc: *const c_void,
+    _size: usize,
+    _linkage: *mut c_void,
+    pp_vs: *mut *mut c_void,
+) -> HRESULT {
     eprintln!("[netherite] D3D11 CreateVertexShader");
-    if !pp_vs.is_null() { unsafe { *pp_vs = std::ptr::null_mut() }; }
+    if !pp_vs.is_null() {
+        unsafe { *pp_vs = std::ptr::null_mut() };
+    }
     E_NOTIMPL
 }
-unsafe extern "system" fn dev_create_gs(_this: *mut c_void, _a: *const c_void, _b: usize, _c: *mut c_void, _d: *mut *mut c_void) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn dev_create_gs_so(_this: *mut c_void, _a: *const c_void, _b: usize, _c: *const c_void, _d: u32, _e: *const u32, _f: u32, _g: *mut c_void, _h: *mut *mut c_void) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn dev_create_ps(_this: *mut c_void, _bc: *const c_void, _size: usize, _linkage: *mut c_void, pp_ps: *mut *mut c_void) -> HRESULT {
+unsafe extern "system" fn dev_create_gs(
+    _this: *mut c_void,
+    _a: *const c_void,
+    _b: usize,
+    _c: *mut c_void,
+    _d: *mut *mut c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn dev_create_gs_so(
+    _this: *mut c_void,
+    _a: *const c_void,
+    _b: usize,
+    _c: *const c_void,
+    _d: u32,
+    _e: *const u32,
+    _f: u32,
+    _g: *mut c_void,
+    _h: *mut *mut c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn dev_create_ps(
+    _this: *mut c_void,
+    _bc: *const c_void,
+    _size: usize,
+    _linkage: *mut c_void,
+    pp_ps: *mut *mut c_void,
+) -> HRESULT {
     eprintln!("[netherite] D3D11 CreatePixelShader");
-    if !pp_ps.is_null() { unsafe { *pp_ps = std::ptr::null_mut() }; }
+    if !pp_ps.is_null() {
+        unsafe { *pp_ps = std::ptr::null_mut() };
+    }
     E_NOTIMPL
 }
-unsafe extern "system" fn dev_create_hs(_this: *mut c_void, _a: *const c_void, _b: usize, _c: *mut c_void, _d: *mut *mut c_void) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn dev_create_ds(_this: *mut c_void, _a: *const c_void, _b: usize, _c: *mut c_void, _d: *mut *mut c_void) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn dev_create_cs(_this: *mut c_void, _a: *const c_void, _b: usize, _c: *mut c_void, _d: *mut *mut c_void) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn dev_create_class_linkage(_this: *mut c_void, _a: *mut *mut c_void) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn dev_create_blend_state(_this: *mut c_void, _a: *const c_void, _b: *mut *mut c_void) -> HRESULT {
+unsafe extern "system" fn dev_create_hs(
+    _this: *mut c_void,
+    _a: *const c_void,
+    _b: usize,
+    _c: *mut c_void,
+    _d: *mut *mut c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn dev_create_ds(
+    _this: *mut c_void,
+    _a: *const c_void,
+    _b: usize,
+    _c: *mut c_void,
+    _d: *mut *mut c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn dev_create_cs(
+    _this: *mut c_void,
+    _a: *const c_void,
+    _b: usize,
+    _c: *mut c_void,
+    _d: *mut *mut c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn dev_create_class_linkage(
+    _this: *mut c_void,
+    _a: *mut *mut c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn dev_create_blend_state(
+    _this: *mut c_void,
+    _a: *const c_void,
+    _b: *mut *mut c_void,
+) -> HRESULT {
     eprintln!("[netherite] D3D11 CreateBlendState");
     E_NOTIMPL
 }
-unsafe extern "system" fn dev_create_depth_stencil_state(_this: *mut c_void, _a: *const c_void, _b: *mut *mut c_void) -> HRESULT {
+unsafe extern "system" fn dev_create_depth_stencil_state(
+    _this: *mut c_void,
+    _a: *const c_void,
+    _b: *mut *mut c_void,
+) -> HRESULT {
     eprintln!("[netherite] D3D11 CreateDepthStencilState");
     E_NOTIMPL
 }
-unsafe extern "system" fn dev_create_rasterizer_state(_this: *mut c_void, _a: *const c_void, _b: *mut *mut c_void) -> HRESULT {
+unsafe extern "system" fn dev_create_rasterizer_state(
+    _this: *mut c_void,
+    _a: *const c_void,
+    _b: *mut *mut c_void,
+) -> HRESULT {
     eprintln!("[netherite] D3D11 CreateRasterizerState");
     E_NOTIMPL
 }
-unsafe extern "system" fn dev_create_sampler_state(_this: *mut c_void, _a: *const c_void, _b: *mut *mut c_void) -> HRESULT {
+unsafe extern "system" fn dev_create_sampler_state(
+    _this: *mut c_void,
+    _a: *const c_void,
+    _b: *mut *mut c_void,
+) -> HRESULT {
     eprintln!("[netherite] D3D11 CreateSamplerState");
     E_NOTIMPL
 }
-unsafe extern "system" fn dev_create_query(_this: *mut c_void, _a: *const c_void, _b: *mut *mut c_void) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn dev_create_predicate(_this: *mut c_void, _a: *const c_void, _b: *mut *mut c_void) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn dev_create_counter(_this: *mut c_void, _a: *const c_void, _b: *mut *mut c_void) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn dev_create_deferred_context(_this: *mut c_void, _a: u32, _b: *mut *mut c_void) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn dev_open_shared_resource(_this: *mut c_void, _a: *mut c_void, _b: *const Guid, _c: *mut *mut c_void) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn dev_check_format_support(_this: *mut c_void, _a: u32, _b: *mut u32) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn dev_check_msaa_quality(_this: *mut c_void, _a: u32, _b: u32, _c: *mut u32) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn dev_check_counter_info(_this: *mut c_void, _a: *mut c_void) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn dev_check_counter(_this: *mut c_void, _a: *const c_void, _b: *mut u32, _c: *mut *mut c_void) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn dev_check_feature_support(_this: *mut c_void, _a: u32, _b: *mut c_void, _c: u32) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn dev_get_private_data(_this: *mut c_void, _a: *const Guid, _b: *mut u32, _c: *mut c_void) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn dev_set_private_data(_this: *mut c_void, _a: *const Guid, _b: u32, _c: *const c_void) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn dev_set_private_data_interface(_this: *mut c_void, _a: *const Guid, _b: *const c_void) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn dev_get_feature_level(_this: *mut c_void) -> u32 { D3D_FEATURE_LEVEL_11_0 }
-unsafe extern "system" fn dev_get_creation_flags(_this: *mut c_void) -> u32 { 0 }
-unsafe extern "system" fn dev_get_device_removed_reason(_this: *mut c_void) -> HRESULT { S_OK }
+unsafe extern "system" fn dev_create_query(
+    _this: *mut c_void,
+    _a: *const c_void,
+    _b: *mut *mut c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn dev_create_predicate(
+    _this: *mut c_void,
+    _a: *const c_void,
+    _b: *mut *mut c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn dev_create_counter(
+    _this: *mut c_void,
+    _a: *const c_void,
+    _b: *mut *mut c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn dev_create_deferred_context(
+    _this: *mut c_void,
+    _a: u32,
+    _b: *mut *mut c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn dev_open_shared_resource(
+    _this: *mut c_void,
+    _a: *mut c_void,
+    _b: *const Guid,
+    _c: *mut *mut c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn dev_check_format_support(
+    _this: *mut c_void,
+    _a: u32,
+    _b: *mut u32,
+) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn dev_check_msaa_quality(
+    _this: *mut c_void,
+    _a: u32,
+    _b: u32,
+    _c: *mut u32,
+) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn dev_check_counter_info(_this: *mut c_void, _a: *mut c_void) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn dev_check_counter(
+    _this: *mut c_void,
+    _a: *const c_void,
+    _b: *mut u32,
+    _c: *mut *mut c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn dev_check_feature_support(
+    _this: *mut c_void,
+    _a: u32,
+    _b: *mut c_void,
+    _c: u32,
+) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn dev_get_private_data(
+    _this: *mut c_void,
+    _a: *const Guid,
+    _b: *mut u32,
+    _c: *mut c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn dev_set_private_data(
+    _this: *mut c_void,
+    _a: *const Guid,
+    _b: u32,
+    _c: *const c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn dev_set_private_data_interface(
+    _this: *mut c_void,
+    _a: *const Guid,
+    _b: *const c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn dev_get_feature_level(_this: *mut c_void) -> u32 {
+    D3D_FEATURE_LEVEL_11_0
+}
+unsafe extern "system" fn dev_get_creation_flags(_this: *mut c_void) -> u32 {
+    0
+}
+unsafe extern "system" fn dev_get_device_removed_reason(_this: *mut c_void) -> HRESULT {
+    S_OK
+}
 unsafe extern "system" fn dev_get_immediate_context(_this: *mut c_void, pp_ctx: *mut *mut c_void) {
     if !pp_ctx.is_null() {
         let ctx = Box::new(ComInstance {
@@ -137,32 +371,83 @@ unsafe extern "system" fn dev_get_immediate_context(_this: *mut c_void, pp_ctx: 
         unsafe { *pp_ctx = Box::leak(ctx) as *mut ComInstance as *mut c_void };
     }
 }
-unsafe extern "system" fn dev_set_exception_mode(_this: *mut c_void, _raise: u32) -> HRESULT { S_OK }
-unsafe extern "system" fn dev_get_exception_mode(_this: *mut c_void) -> u32 { 0 }
+unsafe extern "system" fn dev_set_exception_mode(_this: *mut c_void, _raise: u32) -> HRESULT {
+    S_OK
+}
+unsafe extern "system" fn dev_get_exception_mode(_this: *mut c_void) -> u32 {
+    0
+}
 
 // ---------- ID3D11DeviceContext vtable ----------
 
 // ---------- IDXGISwapChain vtable ----------
 
-unsafe extern "system" fn sc_qi(_this: *mut c_void, _riid: *const Guid, ppv: *mut *mut c_void) -> HRESULT {
-    if !ppv.is_null() { unsafe { *ppv = std::ptr::null_mut() }; }
+unsafe extern "system" fn sc_qi(
+    _this: *mut c_void,
+    _riid: *const Guid,
+    ppv: *mut *mut c_void,
+) -> HRESULT {
+    if !ppv.is_null() {
+        unsafe { *ppv = std::ptr::null_mut() };
+    }
     E_NOTIMPL
 }
-unsafe extern "system" fn sc_addref(_this: *mut c_void) -> u32 { 1 }
-unsafe extern "system" fn sc_release(_this: *mut c_void) -> u32 { 0 }
+unsafe extern "system" fn sc_addref(_this: *mut c_void) -> u32 {
+    1
+}
+unsafe extern "system" fn sc_release(_this: *mut c_void) -> u32 {
+    0
+}
 
-unsafe extern "system" fn sc_set_private_data(_this: *mut c_void, _a: *const Guid, _b: u32, _c: *const c_void) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn sc_set_private_data_interface(_this: *mut c_void, _a: *const Guid, _b: *const c_void) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn sc_get_private_data(_this: *mut c_void, _a: *const Guid, _b: *mut u32, _c: *mut c_void) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn sc_get_parent(_this: *mut c_void, _a: *const Guid, _b: *mut *mut c_void) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn sc_get_device(_this: *mut c_void, _a: *const Guid, _b: *mut *mut c_void) -> HRESULT { E_NOTIMPL }
+unsafe extern "system" fn sc_set_private_data(
+    _this: *mut c_void,
+    _a: *const Guid,
+    _b: u32,
+    _c: *const c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn sc_set_private_data_interface(
+    _this: *mut c_void,
+    _a: *const Guid,
+    _b: *const c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn sc_get_private_data(
+    _this: *mut c_void,
+    _a: *const Guid,
+    _b: *mut u32,
+    _c: *mut c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn sc_get_parent(
+    _this: *mut c_void,
+    _a: *const Guid,
+    _b: *mut *mut c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn sc_get_device(
+    _this: *mut c_void,
+    _a: *const Guid,
+    _b: *mut *mut c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
 
-unsafe extern "system" fn sc_present(_this: *mut c_void, sync_interval: u32, flags: u32) -> HRESULT {
-    eprintln!("[netherite] DXGI SwapChain::Present (sync={}, flags={})", sync_interval, flags);
+unsafe extern "system" fn sc_present(
+    _this: *mut c_void,
+    sync_interval: u32,
+    flags: u32,
+) -> HRESULT {
+    eprintln!(
+        "[netherite] DXGI SwapChain::Present (sync={}, flags={})",
+        sync_interval, flags
+    );
     // Look up the graphics context for this swapchain and present.
-    let ctx_ptr = unsafe {
-        SWAPCHAIN_GRAPHICS.get(&(_this as usize)).copied()
-    };
+    let ctx_ptr = unsafe { SWAPCHAIN_GRAPHICS.get(&(_this as usize)).copied() };
     if let Some(ctx) = ctx_ptr {
         if !ctx.is_null() {
             unsafe {
@@ -176,21 +461,66 @@ unsafe extern "system" fn sc_present(_this: *mut c_void, sync_interval: u32, fla
     }
     S_OK
 }
-unsafe extern "system" fn sc_get_buffer(_this: *mut c_void, _buf: u32, _riid: *const Guid, pp_surf: *mut *mut c_void) -> HRESULT {
+unsafe extern "system" fn sc_get_buffer(
+    _this: *mut c_void,
+    _buf: u32,
+    _riid: *const Guid,
+    pp_surf: *mut *mut c_void,
+) -> HRESULT {
     eprintln!("[netherite] DXGI SwapChain::GetBuffer");
-    if !pp_surf.is_null() { unsafe { *pp_surf = std::ptr::null_mut() }; }
+    if !pp_surf.is_null() {
+        unsafe { *pp_surf = std::ptr::null_mut() };
+    }
     E_NOTIMPL
 }
-unsafe extern "system" fn sc_set_fullscreen_state(_this: *mut c_void, _a: i32, _b: *mut c_void) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn sc_get_fullscreen_state(_this: *mut c_void, _a: *mut i32, _b: *mut *mut c_void) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn sc_get_desc(_this: *mut c_void, _a: *mut c_void) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn sc_resize_buffers(_this: *mut c_void, _a: u32, _b: u32, _c: u32, _d: u32, _e: u32) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn sc_resize_target(_this: *mut c_void, _a: *const c_void) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn sc_get_containing_output(_this: *mut c_void, _a: *mut *mut c_void) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn sc_get_frame_statistics(_this: *mut c_void, _a: *mut c_void) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn sc_get_last_present_count(_this: *mut c_void, _a: *mut u32) -> HRESULT { E_NOTIMPL }
+unsafe extern "system" fn sc_set_fullscreen_state(
+    _this: *mut c_void,
+    _a: i32,
+    _b: *mut c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn sc_get_fullscreen_state(
+    _this: *mut c_void,
+    _a: *mut i32,
+    _b: *mut *mut c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn sc_get_desc(_this: *mut c_void, _a: *mut c_void) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn sc_resize_buffers(
+    _this: *mut c_void,
+    _a: u32,
+    _b: u32,
+    _c: u32,
+    _d: u32,
+    _e: u32,
+) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn sc_resize_target(_this: *mut c_void, _a: *const c_void) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn sc_get_containing_output(
+    _this: *mut c_void,
+    _a: *mut *mut c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn sc_get_frame_statistics(_this: *mut c_void, _a: *mut c_void) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn sc_get_last_present_count(_this: *mut c_void, _a: *mut u32) -> HRESULT {
+    E_NOTIMPL
+}
 
-unsafe extern "system" fn ctx_query_interface(_this: *mut c_void, _a0: *const Guid, _a1: *mut *mut c_void) -> HRESULT {
+unsafe extern "system" fn ctx_query_interface(
+    _this: *mut c_void,
+    _a0: *const Guid,
+    _a1: *mut *mut c_void,
+) -> HRESULT {
     E_NOTIMPL
 }
 
@@ -206,27 +536,56 @@ unsafe extern "system" fn ctx_get_device(_this: *mut c_void, _a0: *mut *mut c_vo
     // no-op
 }
 
-unsafe extern "system" fn ctx_get_private_data(_this: *mut c_void, _a0: *const Guid, _a1: *mut u32, _a2: *mut c_void) -> HRESULT {
+unsafe extern "system" fn ctx_get_private_data(
+    _this: *mut c_void,
+    _a0: *const Guid,
+    _a1: *mut u32,
+    _a2: *mut c_void,
+) -> HRESULT {
     E_NOTIMPL
 }
 
-unsafe extern "system" fn ctx_set_private_data(_this: *mut c_void, _a0: *const Guid, _a1: u32, _a2: *const c_void) -> HRESULT {
+unsafe extern "system" fn ctx_set_private_data(
+    _this: *mut c_void,
+    _a0: *const Guid,
+    _a1: u32,
+    _a2: *const c_void,
+) -> HRESULT {
     E_NOTIMPL
 }
 
-unsafe extern "system" fn ctx_set_private_data_interface(_this: *mut c_void, _a0: *const Guid, _a1: *const c_void) -> HRESULT {
+unsafe extern "system" fn ctx_set_private_data_interface(
+    _this: *mut c_void,
+    _a0: *const Guid,
+    _a1: *const c_void,
+) -> HRESULT {
     E_NOTIMPL
 }
 
-unsafe extern "system" fn ctx_v_s_set_constant_buffers(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *const *mut c_void) {
+unsafe extern "system" fn ctx_v_s_set_constant_buffers(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *const *mut c_void,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_p_s_set_shader_resources(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *const *mut c_void) {
+unsafe extern "system" fn ctx_p_s_set_shader_resources(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *const *mut c_void,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_p_s_set_constant_buffers(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *const *mut c_void) {
+unsafe extern "system" fn ctx_p_s_set_constant_buffers(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *const *mut c_void,
+) {
     // no-op
 }
 
@@ -234,11 +593,23 @@ unsafe extern "system" fn ctx_i_a_set_input_layout(_this: *mut c_void, _a0: *mut
     eprintln!("[netherite] D3D11 IASetInputLayout");
 }
 
-unsafe extern "system" fn ctx_i_a_set_vertex_buffers(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *const *mut c_void, _a3: *const u32, _a4: *const u32) {
+unsafe extern "system" fn ctx_i_a_set_vertex_buffers(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *const *mut c_void,
+    _a3: *const u32,
+    _a4: *const u32,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_i_a_set_index_buffer(_this: *mut c_void, _a0: *mut c_void, _a1: u32, _a2: u32) {
+unsafe extern "system" fn ctx_i_a_set_index_buffer(
+    _this: *mut c_void,
+    _a0: *mut c_void,
+    _a1: u32,
+    _a2: u32,
+) {
     // no-op
 }
 
@@ -246,23 +617,48 @@ unsafe extern "system" fn ctx_i_a_set_primitive_topology(_this: *mut c_void, _a0
     eprintln!("[netherite] D3D11 IASetPrimitiveTopology: {}", _a0);
 }
 
-unsafe extern "system" fn ctx_v_s_set_shader(_this: *mut c_void, _a0: *mut c_void, _a1: *const *mut c_void, _a2: u32) {
+unsafe extern "system" fn ctx_v_s_set_shader(
+    _this: *mut c_void,
+    _a0: *mut c_void,
+    _a1: *const *mut c_void,
+    _a2: u32,
+) {
     eprintln!("[netherite] D3D11 VSSetShader");
 }
 
-unsafe extern "system" fn ctx_v_s_set_shader_resources(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *const *mut c_void) {
+unsafe extern "system" fn ctx_v_s_set_shader_resources(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *const *mut c_void,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_v_s_set_samplers(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *const *mut c_void) {
+unsafe extern "system" fn ctx_v_s_set_samplers(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *const *mut c_void,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_p_s_set_shader(_this: *mut c_void, _a0: *mut c_void, _a1: *const *mut c_void, _a2: u32) {
+unsafe extern "system" fn ctx_p_s_set_shader(
+    _this: *mut c_void,
+    _a0: *mut c_void,
+    _a1: *const *mut c_void,
+    _a2: u32,
+) {
     eprintln!("[netherite] D3D11 PSSetShader");
 }
 
-unsafe extern "system" fn ctx_p_s_set_samplers(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *const *mut c_void) {
+unsafe extern "system" fn ctx_p_s_set_samplers(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *const *mut c_void,
+) {
     // no-op
 }
 
@@ -274,11 +670,24 @@ unsafe extern "system" fn ctx_draw_indexed(_this: *mut c_void, _a0: u32, _a1: u3
     eprintln!("[netherite] D3D11 DrawIndexed");
 }
 
-unsafe extern "system" fn ctx_draw_instanced(_this: *mut c_void, _a0: u32, _a1: u32, _a2: u32, _a3: u32) {
+unsafe extern "system" fn ctx_draw_instanced(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: u32,
+    _a3: u32,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_draw_indexed_instanced(_this: *mut c_void, _a0: u32, _a1: u32, _a2: u32, _a3: i32, _a4: u32) {
+unsafe extern "system" fn ctx_draw_indexed_instanced(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: u32,
+    _a3: i32,
+    _a4: u32,
+) {
     // no-op
 }
 
@@ -286,11 +695,19 @@ unsafe extern "system" fn ctx_draw_auto(_this: *mut c_void) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_draw_indexed_instanced_indirect(_this: *mut c_void, _a0: *mut c_void, _a1: u32) {
+unsafe extern "system" fn ctx_draw_indexed_instanced_indirect(
+    _this: *mut c_void,
+    _a0: *mut c_void,
+    _a1: u32,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_draw_instanced_indirect(_this: *mut c_void, _a0: *mut c_void, _a1: u32) {
+unsafe extern "system" fn ctx_draw_instanced_indirect(
+    _this: *mut c_void,
+    _a0: *mut c_void,
+    _a1: u32,
+) {
     // no-op
 }
 
@@ -302,23 +719,55 @@ unsafe extern "system" fn ctx_dispatch_indirect(_this: *mut c_void, _a0: *mut c_
     // no-op
 }
 
-unsafe extern "system" fn ctx_copy_subresource_region(_this: *mut c_void, _a0: *mut c_void, _a1: u32, _a2: u32, _a3: u32, _a4: u32, _a5: *mut c_void, _a6: u32, _a7: *const c_void) {
+unsafe extern "system" fn ctx_copy_subresource_region(
+    _this: *mut c_void,
+    _a0: *mut c_void,
+    _a1: u32,
+    _a2: u32,
+    _a3: u32,
+    _a4: u32,
+    _a5: *mut c_void,
+    _a6: u32,
+    _a7: *const c_void,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_copy_resource(_this: *mut c_void, _a0: *mut c_void, _a1: *mut c_void) {
+unsafe extern "system" fn ctx_copy_resource(
+    _this: *mut c_void,
+    _a0: *mut c_void,
+    _a1: *mut c_void,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_update_subresource(_this: *mut c_void, _a0: *mut c_void, _a1: u32, _a2: *const c_void, _a3: *const c_void, _a4: u32, _a5: u32) {
+unsafe extern "system" fn ctx_update_subresource(
+    _this: *mut c_void,
+    _a0: *mut c_void,
+    _a1: u32,
+    _a2: *const c_void,
+    _a3: *const c_void,
+    _a4: u32,
+    _a5: u32,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_copy_structure_count(_this: *mut c_void, _a0: *mut c_void, _a1: u32, _a2: *mut c_void, _a3: u32) {
+unsafe extern "system" fn ctx_copy_structure_count(
+    _this: *mut c_void,
+    _a0: *mut c_void,
+    _a1: u32,
+    _a2: *mut c_void,
+    _a3: u32,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_clear_render_target_view(_this: *mut c_void, _a0: *mut c_void, _a1: *const f32) {
+unsafe extern "system" fn ctx_clear_render_target_view(
+    _this: *mut c_void,
+    _a0: *mut c_void,
+    _a1: *const f32,
+) {
     if !_a1.is_null() {
         let c = unsafe { std::slice::from_raw_parts(_a1 as *const f32, 4) };
         eprintln!("[netherite] D3D11 ClearRenderTargetView: {:?}", c);
@@ -334,15 +783,29 @@ unsafe extern "system" fn ctx_clear_render_target_view(_this: *mut c_void, _a0: 
     }
 }
 
-unsafe extern "system" fn ctx_clear_unordered_access_view_uint(_this: *mut c_void, _a0: *mut c_void, _a1: *const u32) {
+unsafe extern "system" fn ctx_clear_unordered_access_view_uint(
+    _this: *mut c_void,
+    _a0: *mut c_void,
+    _a1: *const u32,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_clear_unordered_access_view_float(_this: *mut c_void, _a0: *mut c_void, _a1: *const f32) {
+unsafe extern "system" fn ctx_clear_unordered_access_view_float(
+    _this: *mut c_void,
+    _a0: *mut c_void,
+    _a1: *const f32,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_clear_depth_stencil_view(_this: *mut c_void, _a0: *mut c_void, _a1: u32, _a2: f32, _a3: u8) {
+unsafe extern "system" fn ctx_clear_depth_stencil_view(
+    _this: *mut c_void,
+    _a0: *mut c_void,
+    _a1: u32,
+    _a2: f32,
+    _a3: u8,
+) {
     // no-op
 }
 
@@ -350,7 +813,11 @@ unsafe extern "system" fn ctx_generate_mips(_this: *mut c_void, _a0: *mut c_void
     // no-op
 }
 
-unsafe extern "system" fn ctx_set_resource_min_l_o_d(_this: *mut c_void, _a0: *mut c_void, _a1: f32) {
+unsafe extern "system" fn ctx_set_resource_min_l_o_d(
+    _this: *mut c_void,
+    _a0: *mut c_void,
+    _a1: f32,
+) {
     // no-op
 }
 
@@ -358,7 +825,14 @@ unsafe extern "system" fn ctx_get_resource_min_l_o_d(_this: *mut c_void, _a0: *m
     0.0
 }
 
-unsafe extern "system" fn ctx_resolve_subresource(_this: *mut c_void, _a0: *mut c_void, _a1: u32, _a2: *mut c_void, _a3: u32, _a4: u32) {
+unsafe extern "system" fn ctx_resolve_subresource(
+    _this: *mut c_void,
+    _a0: *mut c_void,
+    _a1: u32,
+    _a2: *mut c_void,
+    _a3: u32,
+    _a4: u32,
+) {
     // no-op
 }
 
@@ -366,83 +840,184 @@ unsafe extern "system" fn ctx_execute_command_list(_this: *mut c_void, _a0: *mut
     // no-op
 }
 
-unsafe extern "system" fn ctx_h_s__set_shader_resources(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *const *mut c_void) {
+unsafe extern "system" fn ctx_h_s__set_shader_resources(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *const *mut c_void,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_h_s__set_constant_buffers(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *const *mut c_void) {
+unsafe extern "system" fn ctx_h_s__set_constant_buffers(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *const *mut c_void,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_h_s__set_samplers(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *const *mut c_void) {
+unsafe extern "system" fn ctx_h_s__set_samplers(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *const *mut c_void,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_h_s__set_shader(_this: *mut c_void, _a0: *mut c_void, _a1: *const *mut c_void, _a2: u32) {
+unsafe extern "system" fn ctx_h_s__set_shader(
+    _this: *mut c_void,
+    _a0: *mut c_void,
+    _a1: *const *mut c_void,
+    _a2: u32,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_d_s__set_shader_resources(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *const *mut c_void) {
+unsafe extern "system" fn ctx_d_s__set_shader_resources(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *const *mut c_void,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_d_s__set_constant_buffers(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *const *mut c_void) {
+unsafe extern "system" fn ctx_d_s__set_constant_buffers(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *const *mut c_void,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_d_s__set_samplers(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *const *mut c_void) {
+unsafe extern "system" fn ctx_d_s__set_samplers(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *const *mut c_void,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_d_s__set_shader(_this: *mut c_void, _a0: *mut c_void, _a1: *const *mut c_void, _a2: u32) {
+unsafe extern "system" fn ctx_d_s__set_shader(
+    _this: *mut c_void,
+    _a0: *mut c_void,
+    _a1: *const *mut c_void,
+    _a2: u32,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_g_s__set_constant_buffers(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *const *mut c_void) {
+unsafe extern "system" fn ctx_g_s__set_constant_buffers(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *const *mut c_void,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_g_s__set_shader(_this: *mut c_void, _a0: *mut c_void, _a1: *const *mut c_void, _a2: u32) {
+unsafe extern "system" fn ctx_g_s__set_shader(
+    _this: *mut c_void,
+    _a0: *mut c_void,
+    _a1: *const *mut c_void,
+    _a2: u32,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_g_s__set_shader_resources(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *const *mut c_void) {
+unsafe extern "system" fn ctx_g_s__set_shader_resources(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *const *mut c_void,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_g_s__set_samplers(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *const *mut c_void) {
+unsafe extern "system" fn ctx_g_s__set_samplers(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *const *mut c_void,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_c_s__set_shader_resources(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *const *mut c_void) {
+unsafe extern "system" fn ctx_c_s__set_shader_resources(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *const *mut c_void,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_c_s__set_unordered_access_views(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *const *mut c_void, _a3: *const u32) {
+unsafe extern "system" fn ctx_c_s__set_unordered_access_views(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *const *mut c_void,
+    _a3: *const u32,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_c_s__set_constant_buffers(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *const *mut c_void) {
+unsafe extern "system" fn ctx_c_s__set_constant_buffers(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *const *mut c_void,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_c_s__set_samplers(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *const *mut c_void) {
+unsafe extern "system" fn ctx_c_s__set_samplers(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *const *mut c_void,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_c_s__set_shader(_this: *mut c_void, _a0: *mut c_void, _a1: *const *mut c_void, _a2: u32) {
+unsafe extern "system" fn ctx_c_s__set_shader(
+    _this: *mut c_void,
+    _a0: *mut c_void,
+    _a1: *const *mut c_void,
+    _a2: u32,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_v_s__get_constant_buffers(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *mut *mut c_void) {
+unsafe extern "system" fn ctx_v_s__get_constant_buffers(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *mut *mut c_void,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_p_s__get_shader_resources(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *mut *mut c_void) {
+unsafe extern "system" fn ctx_p_s__get_shader_resources(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *mut *mut c_void,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_p_s__get_constant_buffers(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *mut *mut c_void) {
+unsafe extern "system" fn ctx_p_s__get_constant_buffers(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *mut *mut c_void,
+) {
     // no-op
 }
 
@@ -450,11 +1025,23 @@ unsafe extern "system" fn ctx_i_a__get_input_layout(_this: *mut c_void, _a0: *mu
     // no-op
 }
 
-unsafe extern "system" fn ctx_i_a__get_vertex_buffers(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *mut *mut c_void, _a3: *mut u32, _a4: *mut u32) {
+unsafe extern "system" fn ctx_i_a__get_vertex_buffers(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *mut *mut c_void,
+    _a3: *mut u32,
+    _a4: *mut u32,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_i_a__get_index_buffer(_this: *mut c_void, _a0: *mut *mut c_void, _a1: *mut u32, _a2: *mut u32) {
+unsafe extern "system" fn ctx_i_a__get_index_buffer(
+    _this: *mut c_void,
+    _a0: *mut *mut c_void,
+    _a1: *mut u32,
+    _a2: *mut u32,
+) {
     // no-op
 }
 
@@ -462,95 +1049,209 @@ unsafe extern "system" fn ctx_i_a__get_primitive_topology(_this: *mut c_void, _a
     // no-op
 }
 
-unsafe extern "system" fn ctx_v_s__get_shader(_this: *mut c_void, _a0: *mut *mut c_void, _a1: *mut *mut c_void, _a2: *mut u32) {
+unsafe extern "system" fn ctx_v_s__get_shader(
+    _this: *mut c_void,
+    _a0: *mut *mut c_void,
+    _a1: *mut *mut c_void,
+    _a2: *mut u32,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_p_s__get_shader(_this: *mut c_void, _a0: *mut *mut c_void, _a1: *mut *mut c_void, _a2: *mut u32) {
+unsafe extern "system" fn ctx_p_s__get_shader(
+    _this: *mut c_void,
+    _a0: *mut *mut c_void,
+    _a1: *mut *mut c_void,
+    _a2: *mut u32,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_p_s__get_samplers(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *mut *mut c_void) {
+unsafe extern "system" fn ctx_p_s__get_samplers(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *mut *mut c_void,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_v_s__get_shader_resources(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *mut *mut c_void) {
+unsafe extern "system" fn ctx_v_s__get_shader_resources(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *mut *mut c_void,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_v_s__get_samplers(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *mut *mut c_void) {
+unsafe extern "system" fn ctx_v_s__get_samplers(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *mut *mut c_void,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_get_predication(_this: *mut c_void, _a0: *mut *mut c_void, _a1: *mut i32) {
+unsafe extern "system" fn ctx_get_predication(
+    _this: *mut c_void,
+    _a0: *mut *mut c_void,
+    _a1: *mut i32,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_g_s__get_constant_buffers(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *mut *mut c_void) {
+unsafe extern "system" fn ctx_g_s__get_constant_buffers(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *mut *mut c_void,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_g_s__get_shader(_this: *mut c_void, _a0: *mut *mut c_void, _a1: *mut *mut c_void, _a2: *mut u32) {
+unsafe extern "system" fn ctx_g_s__get_shader(
+    _this: *mut c_void,
+    _a0: *mut *mut c_void,
+    _a1: *mut *mut c_void,
+    _a2: *mut u32,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_g_s__get_shader_resources(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *mut *mut c_void) {
+unsafe extern "system" fn ctx_g_s__get_shader_resources(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *mut *mut c_void,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_g_s__get_samplers(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *mut *mut c_void) {
+unsafe extern "system" fn ctx_g_s__get_samplers(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *mut *mut c_void,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_h_s__get_shader_resources(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *mut *mut c_void) {
+unsafe extern "system" fn ctx_h_s__get_shader_resources(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *mut *mut c_void,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_h_s__get_constant_buffers(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *mut *mut c_void) {
+unsafe extern "system" fn ctx_h_s__get_constant_buffers(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *mut *mut c_void,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_h_s__get_samplers(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *mut *mut c_void) {
+unsafe extern "system" fn ctx_h_s__get_samplers(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *mut *mut c_void,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_h_s__get_shader(_this: *mut c_void, _a0: *mut *mut c_void, _a1: *mut *mut c_void, _a2: *mut u32) {
+unsafe extern "system" fn ctx_h_s__get_shader(
+    _this: *mut c_void,
+    _a0: *mut *mut c_void,
+    _a1: *mut *mut c_void,
+    _a2: *mut u32,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_d_s__get_shader_resources(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *mut *mut c_void) {
+unsafe extern "system" fn ctx_d_s__get_shader_resources(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *mut *mut c_void,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_d_s__get_constant_buffers(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *mut *mut c_void) {
+unsafe extern "system" fn ctx_d_s__get_constant_buffers(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *mut *mut c_void,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_d_s__get_samplers(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *mut *mut c_void) {
+unsafe extern "system" fn ctx_d_s__get_samplers(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *mut *mut c_void,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_d_s__get_shader(_this: *mut c_void, _a0: *mut *mut c_void, _a1: *mut *mut c_void, _a2: *mut u32) {
+unsafe extern "system" fn ctx_d_s__get_shader(
+    _this: *mut c_void,
+    _a0: *mut *mut c_void,
+    _a1: *mut *mut c_void,
+    _a2: *mut u32,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_c_s__get_shader_resources(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *mut *mut c_void) {
+unsafe extern "system" fn ctx_c_s__get_shader_resources(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *mut *mut c_void,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_c_s__get_constant_buffers(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *mut *mut c_void) {
+unsafe extern "system" fn ctx_c_s__get_constant_buffers(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *mut *mut c_void,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_c_s__get_samplers(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *mut *mut c_void) {
+unsafe extern "system" fn ctx_c_s__get_samplers(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *mut *mut c_void,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_c_s__get_shader(_this: *mut c_void, _a0: *mut *mut c_void, _a1: *mut *mut c_void, _a2: *mut u32) {
+unsafe extern "system" fn ctx_c_s__get_shader(
+    _this: *mut c_void,
+    _a0: *mut *mut c_void,
+    _a1: *mut *mut c_void,
+    _a2: *mut u32,
+) {
     // no-op
 }
 
-unsafe extern "system" fn ctx_c_s__get_unordered_access_views(_this: *mut c_void, _a0: u32, _a1: u32, _a2: *mut *mut c_void) {
+unsafe extern "system" fn ctx_c_s__get_unordered_access_views(
+    _this: *mut c_void,
+    _a0: u32,
+    _a1: u32,
+    _a2: *mut *mut c_void,
+) {
     // no-op
 }
 
@@ -566,10 +1267,13 @@ unsafe extern "system" fn ctx_get_type(_this: *mut c_void) -> u32 {
     0
 }
 
-unsafe extern "system" fn ctx_finish_command_list(_this: *mut c_void, _a0: i32, _a1: *mut *mut c_void) -> HRESULT {
+unsafe extern "system" fn ctx_finish_command_list(
+    _this: *mut c_void,
+    _a0: i32,
+    _a1: *mut *mut c_void,
+) -> HRESULT {
     E_NOTIMPL
 }
-
 
 // ---------- Vtable construction ----------
 
@@ -717,8 +1421,6 @@ static mut CTX_VTABLE: [*const (); 92] = [
     ctx_finish_command_list as *const (),
 ];
 
-
-
 // IDXGISwapChain vtable.
 static mut SC_VTABLE: [*const (); 18] = [
     sc_qi as *const (),
@@ -743,22 +1445,64 @@ static mut SC_VTABLE: [*const (); 18] = [
 
 // ---------- IDXGIFactory vtable ----------
 
-unsafe extern "system" fn factory_qi(_this: *mut c_void, _riid: *const Guid, ppv: *mut *mut c_void) -> HRESULT {
-    if !ppv.is_null() { unsafe { *ppv = std::ptr::null_mut() }; }
+unsafe extern "system" fn factory_qi(
+    _this: *mut c_void,
+    _riid: *const Guid,
+    ppv: *mut *mut c_void,
+) -> HRESULT {
+    if !ppv.is_null() {
+        unsafe { *ppv = std::ptr::null_mut() };
+    }
     E_NOTIMPL
 }
-unsafe extern "system" fn factory_addref(_this: *mut c_void) -> u32 { 1 }
-unsafe extern "system" fn factory_release(_this: *mut c_void) -> u32 { 0 }
+unsafe extern "system" fn factory_addref(_this: *mut c_void) -> u32 {
+    1
+}
+unsafe extern "system" fn factory_release(_this: *mut c_void) -> u32 {
+    0
+}
 
-unsafe extern "system" fn factory_set_private_data(_this: *mut c_void, _a: *const Guid, _b: u32, _c: *const c_void) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn factory_set_private_data_interface(_this: *mut c_void, _a: *const Guid, _b: *const c_void) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn factory_get_private_data(_this: *mut c_void, _a: *const Guid, _b: *mut u32, _c: *mut c_void) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn factory_get_parent(_this: *mut c_void, _a: *const Guid, _b: *mut *mut c_void) -> HRESULT { E_NOTIMPL }
+unsafe extern "system" fn factory_set_private_data(
+    _this: *mut c_void,
+    _a: *const Guid,
+    _b: u32,
+    _c: *const c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn factory_set_private_data_interface(
+    _this: *mut c_void,
+    _a: *const Guid,
+    _b: *const c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn factory_get_private_data(
+    _this: *mut c_void,
+    _a: *const Guid,
+    _b: *mut u32,
+    _c: *mut c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn factory_get_parent(
+    _this: *mut c_void,
+    _a: *const Guid,
+    _b: *mut *mut c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
 
-unsafe extern "system" fn factory_enum_adapters(_this: *mut c_void, idx: u32, pp_adapter: *mut *mut c_void) -> HRESULT {
+unsafe extern "system" fn factory_enum_adapters(
+    _this: *mut c_void,
+    idx: u32,
+    pp_adapter: *mut *mut c_void,
+) -> HRESULT {
     eprintln!("[netherite] DXGI Factory::EnumAdapters (idx={})", idx);
     if idx != 0 {
-        if !pp_adapter.is_null() { unsafe { *pp_adapter = std::ptr::null_mut() }; }
+        if !pp_adapter.is_null() {
+            unsafe { *pp_adapter = std::ptr::null_mut() };
+        }
         // DXGI_ERROR_NOT_FOUND
         return 0x887A0002u32 as i32;
     }
@@ -772,8 +1516,19 @@ unsafe extern "system" fn factory_enum_adapters(_this: *mut c_void, idx: u32, pp
     S_OK
 }
 
-unsafe extern "system" fn factory_make_window_association(_this: *mut c_void, _hwnd: *mut c_void, _flags: u32) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn factory_get_window_association(_this: *mut c_void, _hwnd: *mut *mut c_void) -> HRESULT { E_NOTIMPL }
+unsafe extern "system" fn factory_make_window_association(
+    _this: *mut c_void,
+    _hwnd: *mut c_void,
+    _flags: u32,
+) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn factory_get_window_association(
+    _this: *mut c_void,
+    _hwnd: *mut *mut c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
 
 unsafe extern "system" fn factory_create_swap_chain(
     _this: *mut c_void,
@@ -786,8 +1541,13 @@ unsafe extern "system" fn factory_create_swap_chain(
     let mut ctx = match graphics::GraphicsContext::new_auto(640, 480) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("[netherite] DXGI CreateSwapChain: graphics init failed: {}", e);
-            if !pp_swapchain.is_null() { unsafe { *pp_swapchain = std::ptr::null_mut() }; }
+            eprintln!(
+                "[netherite] DXGI CreateSwapChain: graphics init failed: {}",
+                e
+            );
+            if !pp_swapchain.is_null() {
+                unsafe { *pp_swapchain = std::ptr::null_mut() };
+            }
             return E_FAIL;
         }
     };
@@ -808,23 +1568,71 @@ unsafe extern "system" fn factory_create_swap_chain(
     S_OK
 }
 
-unsafe extern "system" fn factory_create_software_adapter(_this: *mut c_void, _a: *mut c_void, _b: *mut *mut c_void) -> HRESULT { E_NOTIMPL }
+unsafe extern "system" fn factory_create_software_adapter(
+    _this: *mut c_void,
+    _a: *mut c_void,
+    _b: *mut *mut c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
 
 // ---------- IDXGIAdapter vtable ----------
 
-unsafe extern "system" fn adapter_qi(_this: *mut c_void, _riid: *const Guid, ppv: *mut *mut c_void) -> HRESULT {
-    if !ppv.is_null() { unsafe { *ppv = std::ptr::null_mut() }; }
+unsafe extern "system" fn adapter_qi(
+    _this: *mut c_void,
+    _riid: *const Guid,
+    ppv: *mut *mut c_void,
+) -> HRESULT {
+    if !ppv.is_null() {
+        unsafe { *ppv = std::ptr::null_mut() };
+    }
     E_NOTIMPL
 }
-unsafe extern "system" fn adapter_addref(_this: *mut c_void) -> u32 { 1 }
-unsafe extern "system" fn adapter_release(_this: *mut c_void) -> u32 { 0 }
-unsafe extern "system" fn adapter_set_private_data(_this: *mut c_void, _a: *const Guid, _b: u32, _c: *const c_void) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn adapter_set_private_data_interface(_this: *mut c_void, _a: *const Guid, _b: *const c_void) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn adapter_get_private_data(_this: *mut c_void, _a: *const Guid, _b: *mut u32, _c: *mut c_void) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn adapter_get_parent(_this: *mut c_void, _a: *const Guid, _b: *mut *mut c_void) -> HRESULT { E_NOTIMPL }
-unsafe extern "system" fn adapter_enum_outputs(_this: *mut c_void, _idx: u32, pp_output: *mut *mut c_void) -> HRESULT {
+unsafe extern "system" fn adapter_addref(_this: *mut c_void) -> u32 {
+    1
+}
+unsafe extern "system" fn adapter_release(_this: *mut c_void) -> u32 {
+    0
+}
+unsafe extern "system" fn adapter_set_private_data(
+    _this: *mut c_void,
+    _a: *const Guid,
+    _b: u32,
+    _c: *const c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn adapter_set_private_data_interface(
+    _this: *mut c_void,
+    _a: *const Guid,
+    _b: *const c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn adapter_get_private_data(
+    _this: *mut c_void,
+    _a: *const Guid,
+    _b: *mut u32,
+    _c: *mut c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn adapter_get_parent(
+    _this: *mut c_void,
+    _a: *const Guid,
+    _b: *mut *mut c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
+unsafe extern "system" fn adapter_enum_outputs(
+    _this: *mut c_void,
+    _idx: u32,
+    pp_output: *mut *mut c_void,
+) -> HRESULT {
     eprintln!("[netherite] DXGI Adapter::EnumOutputs");
-    if !pp_output.is_null() { unsafe { *pp_output = std::ptr::null_mut() }; }
+    if !pp_output.is_null() {
+        unsafe { *pp_output = std::ptr::null_mut() };
+    }
     // DXGI_ERROR_NOT_FOUND
     0x887A0002u32 as i32
 }
@@ -836,7 +1644,11 @@ unsafe extern "system" fn adapter_get_desc(_this: *mut c_void, p_desc: *mut c_vo
     }
     S_OK
 }
-unsafe extern "system" fn adapter_check_interface_support(_this: *mut c_void, _a: *const Guid, _b: *mut i64) -> HRESULT {
+unsafe extern "system" fn adapter_check_interface_support(
+    _this: *mut c_void,
+    _a: *const Guid,
+    _b: *mut i64,
+) -> HRESULT {
     E_NOTIMPL
 }
 

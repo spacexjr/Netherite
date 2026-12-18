@@ -190,8 +190,25 @@ unsafe extern "win64" fn e349_0x28(_this: *mut c_void, _a: *mut c_void, _b: *mut
 }
 
 // 073B7DCB interface (15 thunks, slots 0x60..0xe8) — generic stubs.
-unsafe extern "win64" fn slot_073b(_this: *mut c_void) -> i32 {
-    eprintln!("[netherite] GDK 073B vtable slot called — not implemented");
+unsafe extern "win64" fn slot_073b(this: *mut c_void) -> i32 {
+    // Identify which vtable slot was actually invoked by scanning the
+    // instance's vtable for this function pointer.
+    let mut slot_index: Option<usize> = None;
+    if !this.is_null() {
+        let vtable = unsafe { *(this as *const *const usize) };
+        if !vtable.is_null() {
+            for i in 0..32usize {
+                if unsafe { *vtable.add(i) } == slot_073b as *const () as usize {
+                    slot_index = Some(i);
+                    break;
+                }
+            }
+        }
+    }
+    eprintln!(
+        "[netherite] GDK 073B vtable slot {:?} (this=0x{:x}) called — not implemented",
+        slot_index, this as usize
+    );
     E_NOTIMPL
 }
 
@@ -200,28 +217,48 @@ unsafe extern "win64" fn slot_0x18(_this: *mut c_void, _a: *mut c_void, _b: *mut
     eprintln!("[netherite] GDK XUser vtable 0x18 called — not implemented");
     E_NOTIMPL
 }
-unsafe extern "win64" fn slot_0x28(_this: *mut c_void, _a: *mut c_void) -> i32 {
-    eprintln!("[netherite] GDK XUser vtable 0x28 called — not implemented");
+// provenance: reconstructed — evidence: analysis/reports/exe-xuser-unknown-slots.c (slot 0x28: 2 user args, HRESULT)
+unsafe extern "win64" fn slot_0x28(_this: *mut c_void, a: *mut c_void, b: *mut c_void) -> i32 {
+    eprintln!(
+        "[netherite] GDK XUser vtable 0x28 called (a=0x{:x}, b=0x{:x}) — not implemented",
+        a as usize, b as usize
+    );
     E_NOTIMPL
 }
-unsafe extern "win64" fn slot_0x48(_this: *mut c_void, _a: *mut c_void) -> i32 {
-    eprintln!("[netherite] GDK XUser vtable 0x48 called — not implemented");
+// provenance: reconstructed — evidence: analysis/reports/exe-xuser-unknown-slots.c (slot 0x48: 2 user args, HRESULT)
+unsafe extern "win64" fn slot_0x48(_this: *mut c_void, a: *mut c_void, b: *mut c_void) -> i32 {
+    eprintln!(
+        "[netherite] GDK XUser vtable 0x48 called (a=0x{:x}, b=0x{:x}) — not implemented",
+        a as usize, b as usize
+    );
     E_NOTIMPL
 }
 unsafe extern "win64" fn slot_0x58(_this: *mut c_void, _a: *mut c_void, _b: *mut c_void) -> i32 {
     eprintln!("[netherite] GDK XUser vtable 0x58 called — not implemented");
     E_NOTIMPL
 }
-unsafe extern "win64" fn slot_0x60(_this: *mut c_void, _a: *mut c_void) -> i32 {
-    eprintln!("[netherite] GDK XUser vtable 0x60 called — not implemented");
+// provenance: reconstructed — evidence: analysis/reports/exe-xuser-unknown-slots.c (slot 0x60: 2 user args, HRESULT)
+unsafe extern "win64" fn slot_0x60(_this: *mut c_void, a: *mut c_void, b: *mut c_void) -> i32 {
+    eprintln!(
+        "[netherite] GDK XUser vtable 0x60 called (a=0x{:x}, b=0x{:x}) — not implemented",
+        a as usize, b as usize
+    );
     E_NOTIMPL
 }
-unsafe extern "win64" fn slot_0x68(_this: *mut c_void, _a: *mut c_void) -> i32 {
-    eprintln!("[netherite] GDK XUser vtable 0x68 called — not implemented");
+// provenance: reconstructed — evidence: analysis/reports/exe-xuser-unknown-slots.c (slot 0x68: 2 user args, HRESULT)
+unsafe extern "win64" fn slot_0x68(_this: *mut c_void, a: *mut c_void, b: *mut c_void) -> i32 {
+    eprintln!(
+        "[netherite] GDK XUser vtable 0x68 called (a=0x{:x}, b=0x{:x}) — not implemented",
+        a as usize, b as usize
+    );
     E_NOTIMPL
 }
-unsafe extern "win64" fn slot_0x98(_this: *mut c_void, _a: *mut c_void) -> i32 {
-    eprintln!("[netherite] GDK XUser vtable 0x98 called — not implemented");
+// provenance: reconstructed — evidence: analysis/reports/exe-xuser-unknown-slots.c (slot 0x98: 2 user args, HRESULT)
+unsafe extern "win64" fn slot_0x98(_this: *mut c_void, a: *mut c_void, b: *mut c_void) -> i32 {
+    eprintln!(
+        "[netherite] GDK XUser vtable 0x98 called (a=0x{:x}, b=0x{:x}) — not implemented",
+        a as usize, b as usize
+    );
     E_NOTIMPL
 }
 unsafe extern "win64" fn slot_0xa0(
@@ -249,8 +286,12 @@ unsafe extern "win64" fn slot_0xb8(
     eprintln!("[netherite] GDK XUser vtable 0xb8 called — not implemented");
     E_NOTIMPL
 }
-unsafe extern "win64" fn slot_0xc0(_this: *mut c_void, _a: *mut c_void) -> i32 {
-    eprintln!("[netherite] GDK XUser vtable 0xc0 called — not implemented");
+// provenance: reconstructed — evidence: analysis/reports/exe-xuser-unknown-slots.c (slot 0xc0: 2 user args, HRESULT)
+unsafe extern "win64" fn slot_0xc0(_this: *mut c_void, a: *mut c_void, b: *mut c_void) -> i32 {
+    eprintln!(
+        "[netherite] GDK XUser vtable 0xc0 called (a=0x{:x}, b=0x{:x}) — not implemented",
+        a as usize, b as usize
+    );
     E_NOTIMPL
 }
 unsafe extern "win64" fn slot_0xc8(

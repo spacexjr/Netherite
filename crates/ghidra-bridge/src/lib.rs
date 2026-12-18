@@ -61,7 +61,10 @@ impl DecompileRequest {
 }
 
 /// Constrói comando analyzeHeadless sem executar.
-pub fn build_command(cfg: &GhidraConfig, req: &DecompileRequest) -> Result<Vec<String>, GhidraError> {
+pub fn build_command(
+    cfg: &GhidraConfig,
+    req: &DecompileRequest,
+) -> Result<Vec<String>, GhidraError> {
     if !cfg.analyze_headless.is_file() {
         return Err(GhidraError::MissingBinary(cfg.analyze_headless.clone()));
     }
@@ -96,11 +99,9 @@ pub fn build_command(cfg: &GhidraConfig, req: &DecompileRequest) -> Result<Vec<S
 /// Executa analyzeHeadless. Retorna stdout+stderr combinado.
 pub fn run(cfg: &GhidraConfig, req: &DecompileRequest) -> Result<String, GhidraError> {
     let args = build_command(cfg, req)?;
-    let out = Command::new(&cfg.analyze_headless)
-        .args(&args)
-        .output()?;
-    let combined = String::from_utf8_lossy(&out.stdout).to_string()
-        + &String::from_utf8_lossy(&out.stderr);
+    let out = Command::new(&cfg.analyze_headless).args(&args).output()?;
+    let combined =
+        String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
     if !out.status.success() {
         return Err(GhidraError::Failed(combined));
     }
@@ -112,7 +113,9 @@ pub fn parse_output_path(output: &str) -> Option<PathBuf> {
     for line in output.lines() {
         if line.contains("NETHERITE: wrote ") {
             let idx = line.find("NETHERITE: wrote ")?;
-            return Some(PathBuf::from(line[idx + "NETHERITE: wrote ".len()..].trim()));
+            return Some(PathBuf::from(
+                line[idx + "NETHERITE: wrote ".len()..].trim(),
+            ));
         }
     }
     None
@@ -148,8 +151,15 @@ mod tests {
             project_dir: PathBuf::from("/tmp/proj"),
             project_name: "p".into(),
         };
-        let req = DecompileRequest::new(PathBuf::from("/bin/ls"), PathBuf::from("/tmp/out.c"), vec![]);
-        assert!(matches!(build_command(&cfg, &req), Err(GhidraError::BadArg(_))));
+        let req = DecompileRequest::new(
+            PathBuf::from("/bin/ls"),
+            PathBuf::from("/tmp/out.c"),
+            vec![],
+        );
+        assert!(matches!(
+            build_command(&cfg, &req),
+            Err(GhidraError::BadArg(_))
+        ));
     }
 
     #[test]

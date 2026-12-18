@@ -119,11 +119,7 @@ pub fn parse_wav(bytes: &[u8]) -> Result<WavHeader, AudioError> {
     };
 
     let bpf = channels as usize * (bits as usize / 8);
-    let num_frames = if bpf > 0 {
-        data_size / bpf as u32
-    } else {
-        0
-    };
+    let num_frames = if bpf > 0 { data_size / bpf as u32 } else { 0 };
 
     Ok(WavHeader {
         channels,
@@ -243,7 +239,10 @@ mod tests {
 
     #[test]
     fn parse_wav_not_wave() {
-        assert!(matches!(parse_wav(b"HELLO WORLD!!!"), Err(AudioError::NotWave)));
+        assert!(matches!(
+            parse_wav(b"HELLO WORLD!!!"),
+            Err(AudioError::NotWave)
+        ));
     }
 
     #[test]
@@ -312,9 +311,13 @@ impl AudioBackend {
 
 /// Detecta backend disponível no PATH (PipeWire preferido).
 pub fn detect_backend() -> Option<AudioBackend> {
-    [AudioBackend::PipeWire, AudioBackend::PulseAudio, AudioBackend::Alsa]
-        .into_iter()
-        .find(|b| command_exists(b.command()))
+    [
+        AudioBackend::PipeWire,
+        AudioBackend::PulseAudio,
+        AudioBackend::Alsa,
+    ]
+    .into_iter()
+    .find(|b| command_exists(b.command()))
 }
 
 fn command_exists(name: &str) -> bool {
@@ -370,9 +373,102 @@ mod output_tests {
     }
 }
 
+/// Stream de áudio contínuo: mantém o backend aberto e aceita chunks de PCM.
+pub struct AudioStream {
+    child: std::process::Child,
+    channels: u16,
+    sample_rate: u32,
+    header_written: bool,
+}
+
+impl AudioStream {
+    fn write_wav_header(&mut self, total_samples: u32) -> Result<(), AudioError> {
+        use std::io::Write;
+        let data_size = total_samples as usize * 2;
+        let file_size = 36 + data_size;
+        let mut hdr: Vec<u8> = Vec::with_capacity(44);
+        hdr.extend_from_slice(b"RIFF");
+        hdr.extend_from_slice(&(file_size as u32).to_le_bytes());
+        hdr.extend_from_slice(b"WAVE");
+        hdr.extend_from_slice(b"fmt ");
+        hdr.extend_from_slice(&16u32.to_le_bytes());
+        hdr.extend_from_slice(&1u16.to_le_bytes());
+        hdr.extend_from_slice(&self.channels.to_le_bytes());
+        hdr.extend_from_slice(&self.sample_rate.to_le_bytes());
+        let byte_rate = self.sample_rate * self.channels as u32 * 2;
+        hdr.extend_from_slice(&byte_rate.to_le_bytes());
+        let block_align = self.channels * 2;
+        hdr.extend_from_slice(&block_align.to_le_bytes());
+        hdr.extend_from_slice(&16u16.to_le_bytes());
+        hdr.extend_from_slice(b"data");
+        // data size unknown for streaming; use max u32 placeholder
+        hdr.extend_from_slice(&0xFFFFFFFFu32.to_le_bytes());
+        if let Some(stdin) = self.child.stdin.as_mut() {
+            stdin.write_all(&hdr).map_err(AudioError::Io)?;
+        }
+        self.header_written = true;
+        let _ = total_samples;
+        Ok(())
+    }
+
+    /// Escreve um chunk de samples f32 (interleaved) no stream.
+    pub fn write_chunk(&mut self, samples: &[f32]) -> Result<(), AudioError> {
+        use std::io::Write;
+        if !self.header_written {
+            self.write_wav_header(0)?;
+        }
+        let mut pcm: Vec<u8> = Vec::with_capacity(samples.len() * 2);
+        for &s in samples {
+            let v = (s.clamp(-1.0, 1.0) * 32767.0) as i16;
+            pcm.extend_from_slice(&v.to_le_bytes());
+        }
+        if let Some(stdin) = self.child.stdin.as_mut() {
+            stdin.write_all(&pcm).map_err(AudioError::Io)?;
+            stdin.flush().map_err(AudioError::Io)?;
+        }
+        Ok(())
+    }
+
+    /// Finaliza o stream e aguarda o backend encerrar.
+    pub fn finish(mut self) -> Result<(), AudioError> {
+        // fechar stdin
+        drop(self.child.stdin.take());
+        let status = self.child.wait().map_err(AudioError::Io)?;
+        if !status.success() {
+            return Err(AudioError::UnsupportedFormat(format!(
+                "backend exited with {:?}",
+                status.code()
+            )));
+        }
+        Ok(())
+    }
+}
+
 impl AudioOutput {
+    /// Abre um stream contínuo de PCM. O backend é iniciado uma vez.
+    pub fn open_stream(&self, channels: u16, sample_rate: u32) -> Result<AudioStream, AudioError> {
+        let child = std::process::Command::new(self.backend.command())
+            .arg("-")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map_err(AudioError::Io)?;
+        Ok(AudioStream {
+            child,
+            channels,
+            sample_rate,
+            header_written: false,
+        })
+    }
+
     /// Toca PCM (interleaved f32) gerando WAV em memória e enviando ao backend via stdin.
-    pub fn play_pcm(&self, channels: u16, sample_rate: u32, samples: &[f32]) -> Result<(), AudioError> {
+    pub fn play_pcm(
+        &self,
+        channels: u16,
+        sample_rate: u32,
+        samples: &[f32],
+    ) -> Result<(), AudioError> {
         // Converte f32 -> i16
         let mut pcm: Vec<i16> = Vec::with_capacity(samples.len());
         for &s in samples {

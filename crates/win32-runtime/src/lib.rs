@@ -29,7 +29,6 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 pub mod argv;
 pub mod com;
 pub mod cpp;
-pub mod d3d11;
 pub mod crt_convert;
 pub mod crt_filesystem;
 pub mod crt_math;
@@ -39,6 +38,7 @@ pub mod crt_string;
 pub mod crt_threads;
 pub mod crt_time;
 pub mod crt_utility;
+pub mod d3d11;
 pub mod env;
 pub mod errors;
 pub mod exception;
@@ -262,6 +262,7 @@ extern "win64" fn get_tick_count64() -> u64 {
 
 /// `void Sleep(DWORD milliseconds)`
 extern "win64" fn sleep(milliseconds: u32) {
+    eprintln!("[win32] Sleep({milliseconds})");
     if milliseconds > 0 {
         std::thread::sleep(Duration::from_millis(u64::from(milliseconds)));
     } else {

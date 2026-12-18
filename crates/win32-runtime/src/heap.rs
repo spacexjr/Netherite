@@ -203,7 +203,32 @@ fn header_of(pointer: *mut u8) -> *mut Header {
 /// `void *malloc(size_t size)`
 pub extern "win64" fn malloc(size: usize) -> *mut u8 {
     let r = allocate(MIN_ALIGN, 0, size);
-    eprintln!("[win32] malloc({size}) -> 0x{:x}", r as usize);
+    if size == 330 {
+        eprintln!("[win32] malloc(330) -> 0x{:x}  BACKTRACE:", r as usize);
+        let mut bt: [usize; 64] = [0; 64];
+        // SAFETY: bt is a valid writable array of the right size.
+        let n = unsafe { libc::backtrace(bt.as_mut_ptr().cast(), bt.len() as i32) };
+        for i in 0..n as usize {
+            eprintln!("  #{} 0x{:x}", i, bt[i]);
+        }
+        let mut symbols = bt.as_mut_ptr();
+        // SAFETY: n frames returned by backtrace.
+        let syms = unsafe { libc::backtrace_symbols(bt.as_ptr().cast(), n) };
+        if !syms.is_null() {
+            for i in 0..n as usize {
+                let s = unsafe { *syms.add(i) };
+                if !s.is_null() {
+                    eprintln!("  #{} {}", i, unsafe {
+                        std::ffi::CStr::from_ptr(s).to_string_lossy()
+                    });
+                }
+            }
+            // SAFETY: allocated by backtrace_symbols.
+            unsafe { libc::free(syms.cast()) };
+        }
+    } else {
+        eprintln!("[win32] malloc({size}) -> 0x{:x}", r as usize);
+    }
     r
 }
 

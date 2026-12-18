@@ -283,8 +283,12 @@ fn find_dll(name: &str) -> Option<PathBuf> {
         }
     }
     // Search exe dir / cwd.
-    for base in [std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)),
-                 std::env::current_dir().ok()] {
+    for base in [
+        std::env::current_exe()
+            .ok()
+            .and_then(|e| e.parent().map(Path::to_path_buf)),
+        std::env::current_dir().ok(),
+    ] {
         if let Some(b) = base {
             let cand = b.join(name);
             if cand.is_file() {
@@ -318,7 +322,10 @@ pub fn load_app_dll(name: &str) -> usize {
         None => {
             // Not found as a file: treat as a (possibly system) native DLL
             // with a synthetic handle, mirroring LoadLibraryA for native libs.
-            eprintln!("[netherite] LoadLibrary({}): not found as file, synthetic handle", name);
+            eprintln!(
+                "[netherite] LoadLibrary({}): not found as file, synthetic handle",
+                name
+            );
             let mut m = NATIVE_MODULES.lock().unwrap();
             if let Some((h, _)) = m.iter().find(|(_, x)| x.eq_ignore_ascii_case(name)) {
                 return *h;
@@ -410,7 +417,11 @@ pub fn load_app_dll(name: &str) -> usize {
         // DllMain invocation disabled for now: many game DLLs require a fully
         // initialized runtime and crash on DLL_PROCESS_ATTACH. Mapping alone is
         // sufficient for import resolution; DllMain can be re-enabled later.
-        eprintln!("[netherite] LoadLibrary({}): skipping DllMain at 0x{:x}", name, base + info.entry_point_rva as usize);
+        eprintln!(
+            "[netherite] LoadLibrary({}): skipping DllMain at 0x{:x}",
+            name,
+            base + info.entry_point_rva as usize
+        );
     }
     eprintln!("[netherite] LoadLibrary({}): mapped at 0x{:x}", name, base);
     base

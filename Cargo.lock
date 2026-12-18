@@ -1328,6 +1328,7 @@ version = "0.1.0"
 dependencies = [
  "gdk-runtime",
  "graphics",
+ "libc",
  "pe-analyzer",
  "pe-loader",
  "task-queue",
