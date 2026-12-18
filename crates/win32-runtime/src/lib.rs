@@ -29,6 +29,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 pub mod argv;
 pub mod com;
 pub mod cpp;
+pub mod d3d11;
 pub mod crt_convert;
 pub mod crt_filesystem;
 pub mod crt_math;
