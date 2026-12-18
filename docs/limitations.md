@@ -464,10 +464,13 @@ Nenhum desses pontos é declarado "concluído"; são bloqueios documentados.
 - Mapeamentos puros D3D->Vulkan testáveis: `dxgi_to_vk_format` (6 formatos), `dxgi_to_vk_format_ext` (+17), `d3d_usage_to_vk_image_usage`, `d3d_primitive_topology_to_vk`, `d3d_cull_mode_to_vk`, `d3d_fill_mode_to_vk`, `d3d_filter_to_vk`, `d3d_address_mode_to_vk`, `d3d_compare_func_to_vk`, `d3d_blend_to_vk_factor`, `d3d_blend_op_to_vk`, `d3d_bind_flags_to_vk_buffer_usage`, `d3d_bind_flags_to_vk_image_usage`, `d3d_usage_to_vk_memory_properties`, `d3d12_heap_type_to_vk_memory_properties`.
 - Testes: 25 (headless + X11/Wayland condicionais + mapeamentos + memória).
 
-**Não existe**
-- Shaders (SPIR-V), pipelines (graphics/compute), render pass, framebuffers, descriptor sets, sincronização (fences/barreiras), MSAA, mipmaps.
-- D3D11/12 context completo: draw/dispatch, resource binding, UAV, stream output.
-- Profundidade/stencil real, blending em pipeline, sampler objects (apenas mapeamento de enum).
+**Não existe (ainda)**
+- D3D11/12 context completo: draw/dispatch com dados reais do jogo, resource binding, UAV, stream output.
+- Descriptor sets, fences/barreiras explícitas, MSAA, mipmaps, profundidade/stencil real, blending em pipeline configurável, sampler objects (apenas mapeamento de enum).
+- Interceptação das chamadas D3D do jogo (ainda não conectado ao run).
+
+**Já existe (implementado, contrariando versão anterior do doc)**
+- Shaders (SPIR-V via create_shader_module), pipelines (create_graphics_pipeline), render pass (create_render_pass), framebuffers (create_framebuffer), command buffer com clear/draw/viewport/scissor, sincronização básica (semáforos em present).
 
 **Como falha:** operações D3D não implementadas retornam `GraphicsError::NotImplemented` explicitamente; não há sucesso silencioso.
 

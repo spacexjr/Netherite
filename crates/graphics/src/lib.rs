@@ -248,6 +248,7 @@ struct VulkanFns {
         ) -> VkResult,
     >,
     destroy_surface: Option<unsafe extern "C" fn(VkInstance, VkSurfaceKHR, *const c_void)>,
+    #[allow(dead_code)]
     get_surface_capabilities: Option<
         unsafe extern "C" fn(
             VkPhysicalDevice,
@@ -1057,7 +1058,48 @@ impl GraphicsContext {
             clipped: u32,
             old_swapchain: VkSwapchainKHR,
         }
-        // Use a common format (VK_FORMAT_B8G8R8A8_SRGB=44, color space SRGB_NONLINEAR=0)
+        // Negotiate surface format: query supported formats, prefer B8G8R8A8_SRGB (44).
+        let mut image_format: u32 = 44;
+        let mut image_color_space: u32 = 0;
+        if let Some(get_fmts) = self.fns.get_surface_formats {
+            #[repr(C)]
+            #[derive(Clone, Copy)]
+            struct VkSurfaceFormatKHR { format: u32, color_space: u32 }
+            let mut count: u32 = 0;
+            let r = unsafe { get_fmts(self.physical_device, surface, &mut count, std::ptr::null_mut()) };
+            if r == 0 && count > 0 {
+                let mut fmts = vec![VkSurfaceFormatKHR { format: 0, color_space: 0 }; count as usize];
+                let r = unsafe { get_fmts(self.physical_device, surface, &mut count, fmts.as_mut_ptr() as *mut _) };
+                if r == 0 && !fmts.is_empty() {
+                    // Prefer B8G8R8A8_SRGB (44) if available.
+                    if let Some(f) = fmts.iter().find(|f| f.format == 44) {
+                        image_format = f.format;
+                        image_color_space = f.color_space;
+                    } else {
+                        image_format = fmts[0].format;
+                        image_color_space = fmts[0].color_space;
+                    }
+                }
+            }
+        }
+        // Negotiate present mode: prefer MAILBOX if available, else FIFO (always available).
+        let mut present_mode: u32 = 2; // FIFO
+        if let Some(get_modes) = self.fns.get_surface_present_modes {
+            let mut count: u32 = 0;
+            let r = unsafe { get_modes(self.physical_device, surface, &mut count, std::ptr::null_mut()) };
+            if r == 0 && count > 0 {
+                let mut modes = vec![0u32; count as usize];
+                let r = unsafe { get_modes(self.physical_device, surface, &mut count, modes.as_mut_ptr()) };
+                if r == 0 {
+                    // MAILBOX = 3 (preferred for low latency), FIFO = 2 (always present)
+                    if modes.contains(&3) {
+                        present_mode = 3;
+                    } else {
+                        present_mode = 2;
+                    }
+                }
+            }
+        }
         // extent from x11 window if available, else 320x240.
         let (w, h) = if let Some(win) = &self._x11 {
             (win.width, win.height)
@@ -1072,8 +1114,8 @@ impl GraphicsContext {
             flags: 0,
             surface,
             min_image_count: 2,
-            image_format: 44,
-            image_color_space: 0,
+            image_format,
+            image_color_space,
             image_extent: [w, h],
             image_array_layers: 1,
             image_usage: 0x00000010, // VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
@@ -1082,7 +1124,7 @@ impl GraphicsContext {
             p_queue_family_indices: std::ptr::null(),
             pre_transform: 1,   // IDENTITY
             composite_alpha: 1, // OPAQUE
-            present_mode: 2,    // MAILBOX? use FIFO=2? Actually FIFO=2 in old enum; use 2 (FIFO)
+            present_mode,
             clipped: 1,
             old_swapchain: 0,
         };
