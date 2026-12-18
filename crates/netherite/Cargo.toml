@@ -24,3 +24,4 @@ api-database = { path = "../api-database" }
 
 xbox-auth = { path = "../xbox-auth" }
 audio = { path = "../audio" }
+graphics = { path = "../graphics" }

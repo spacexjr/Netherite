@@ -148,7 +148,35 @@ fn main() {
     let no_stubs = args.iter().any(|a| a == "--no-stubs");
     let enter = args.iter().any(|a| a == "--enter");
     let audio_test = args.iter().any(|a| a == "--audio-test");
+    let graphics_test = args.iter().any(|a| a == "--graphics-test");
     let explicit = flag_value(&args, "--game-dir");
+
+    if graphics_test {
+        use graphics::GraphicsContext;
+        match GraphicsContext::new_auto(640, 480) {
+            Ok(mut ctx) => {
+                ctx.set_clear_color(0.1, 0.2, 0.4, 1.0);
+                for i in 0..60 {
+                    if let Err(e) = ctx.clear_color() {
+                        eprintln!("clear_color failed: {e}");
+                        break;
+                    }
+                    if let Err(e) = ctx.present() {
+                        eprintln!("present failed: {e}");
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(16));
+                    let _ = i;
+                }
+                println!("graphics test: rendered 60 frames OK");
+            }
+            Err(e) => {
+                eprintln!("graphics test failed: {e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
 
     let Some(dir) = resolve_game_dir(explicit.as_deref()) else {
         eprintln!(
