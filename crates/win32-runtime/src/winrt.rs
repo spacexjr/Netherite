@@ -206,7 +206,8 @@ fn hstring_to_string(h: *mut c_void) -> String {
     }
     // SAFETY: layout confirmed inline.
     let raw = h as *const u8;
-    let length = unsafe { u32::from_le_bytes([*raw.add(4), *raw.add(5), *raw.add(6), *raw.add(7)]) };
+    let length =
+        unsafe { u32::from_le_bytes([*raw.add(4), *raw.add(5), *raw.add(6), *raw.add(7)]) };
     if length == 0 || length > 512 {
         return String::new();
     }
@@ -283,10 +284,7 @@ extern "win64" fn generic_method(_this: *mut c_void, _a1: *mut *mut c_void) -> i
 /// Create a factory object carrying the decoded activatable class id.
 pub fn create_factory(class_name: &str) -> *mut c_void {
     let hstr = make_hstring(class_name);
-    eprintln!(
-        "[winrt] create_factory class={:?}",
-        class_name
-    );
+    eprintln!("[winrt] create_factory class={:?}", class_name);
     let obj = Box::new(WinRtObject {
         vtbl: &FACTORY_VTBL,
         class_name_hstring: hstr,

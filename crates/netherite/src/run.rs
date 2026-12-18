@@ -44,7 +44,9 @@ extern "C" fn hook_14072bd20_impl() -> usize {
         let tls_data = unsafe { (tls_slots as *const usize).read() };
         if tls_data != 0 {
             unsafe {
-                (tls_data as *mut usize).add(0xbf8 / 8).write(block as usize);
+                (tls_data as *mut usize)
+                    .add(0xbf8 / 8)
+                    .write(block as usize);
                 for off in (0xc08..0xc58).step_by(8) {
                     (tls_data as *mut u64).add(off / 8).write(0);
                 }
@@ -55,7 +57,6 @@ extern "C" fn hook_14072bd20_impl() -> usize {
     eprintln!("[impl] returning block=0x{:x}", block as usize);
     block as usize
 }
-
 
 extern "C" {
     fn mmap(addr: usize, len: usize, prot: i32, flags: i32, fd: i32, offset: i64) -> usize;
@@ -82,9 +83,11 @@ fn libc_mmap_hint(hint: usize, len: usize) -> *mut u8 {
     }
 }
 
-
 extern "win64" fn hook_1409bb7e0(rcx: usize, rdx: usize) -> u8 {
-    eprintln!("[hook] 0x1409bb7e0 called rcx=0x{rcx:x} rdx=0x{rdx:x} teb=0x{:x}", win32_runtime::teb::teb_address());
+    eprintln!(
+        "[hook] 0x1409bb7e0 called rcx=0x{rcx:x} rdx=0x{rdx:x} teb=0x{:x}",
+        win32_runtime::teb::teb_address()
+    );
     // Ensure this thread has a TEB with a valid TLS pointer before running
     // the original body, which reads gs:[0x58].
     if win32_runtime::teb::teb_address() == 0 {
@@ -100,7 +103,9 @@ extern "win64" fn hook_1409bb7e0(rcx: usize, rdx: usize) -> u8 {
     }
     // Flush instruction cache for the trampolino (x86_64 needs no explicit
     // flush in practice, but a fence is harmless and documents intent).
-    unsafe { core::arch::asm!("mfence", options(nostack, preserves_flags)); }
+    unsafe {
+        core::arch::asm!("mfence", options(nostack, preserves_flags));
+    }
     eprintln!("[hook] calling trampolino at 0x{tramp:x}");
     let f: extern "win64" fn(usize, usize) -> u8 = unsafe { std::mem::transmute(tramp) };
     let r = f(rcx, rdx);
@@ -136,9 +141,7 @@ extern "win64" fn hook_1400b94c0(rcx: usize) -> i32 {
             );
             let _ = mutex;
         } else {
-            eprintln!(
-                "[hook] 0x1400b94c0: inner pointer 0x{inner:x} unusable, no signal"
-            );
+            eprintln!("[hook] 0x1400b94c0: inner pointer 0x{inner:x} unusable, no signal");
         }
     }
     0 // S_OK
@@ -259,7 +262,9 @@ extern "win64" fn hook_14e9eeb80(rcx: usize, rdx: usize) -> usize {
         return 0;
     }
     if rdx != 0 {
-        unsafe { std::ptr::write_bytes(rdx as *mut u8, 0, 0x20); }
+        unsafe {
+            std::ptr::write_bytes(rdx as *mut u8, 0, 0x20);
+        }
     }
     let block = win32_runtime::heap::malloc(0x1300);
     eprintln!("[hook] 0x14e9eeb80 allocated 0x{:x}", block as usize);
@@ -379,20 +384,33 @@ extern "C" fn guard_helper(target: usize) -> usize {
     }
 }
 
+// Pure-assembly guard dispatcher. We must NOT call a Rust helper here: guard_disp
+// is entered via `call` from PE code (rsp ≡ 8 mod 16). Calling a Rust fn
+// from inside this naked function pushes an extra return address, breaking
+// stack alignment and faulting in movaps (observed crash in guard_helper).
+// Do the range check in registers only, then tail-jump or return 0.
+// provenance: reconstructed — evidence: crash rip in guard_helper movaps.
 #[unsafe(naked)]
 unsafe extern "C" fn guard_disp() {
     core::arch::naked_asm!(
         "lea    r11, [rip + {last}]",
-        "mov    [r11], rax",
-        "mov    rcx, rax",
-        "call   {helper}",
-        "test   rax, rax",
-        "jz     1f",
-        "jmp    rax",
+        "mov    [r11], rax",              // LAST_GUARD_TARGET = rax
+        // r8 = TEXT_START, r9 = TEXT_END (loaded from statics)
+        "lea    r8,  [rip + {ts}]",
+        "mov    r8,  [r8]",
+        "lea    r9,  [rip + {te}]",
+        "mov    r9,  [r9]",
+        "cmp    rax, r8",
+        "jb     1f",                      // below text range -> fail
+        "cmp    rax, r9",
+        "jae    1f",                      // at/above text end -> fail
+        "jmp    rax",                     // in range: dispatch
         "1:",
+        "xor    eax, eax",                 // return 0 (failure)
         "ret",
         last = sym segv::LAST_GUARD_TARGET,
-        helper = sym guard_helper,
+        ts   = sym TEXT_START,
+        te   = sym TEXT_END,
     );
 }
 
@@ -815,12 +833,16 @@ fn main() {
         unsafe { mprotect(page2, 0x2000, 7) };
         let saved2: [u8; 7] = unsafe {
             let mut b = [0u8; 7];
-            for i in 0..7usize { b[i] = *(original_addr2 as *const u8).add(i); }
+            for i in 0..7usize {
+                b[i] = *(original_addr2 as *const u8).add(i);
+            }
             b
         };
         let tramp2 = unsafe {
             let p = libc_mmap(0x1000);
-            for i in 0..7usize { p.add(i).write(saved2[i]); }
+            for i in 0..7usize {
+                p.add(i).write(saved2[i]);
+            }
             p.add(7).write(0x48);
             p.add(8).write(0xb8);
             (p.add(9) as *mut u64).write(original_addr2 + 7);
@@ -835,12 +857,18 @@ fn main() {
             let impl_addr = hook_14072bd20_impl as *const () as usize;
             let mut i = 0usize;
             // movabs rax, impl_addr
-            p.add(i).write(0x48); p.add(i+1).write(0xb8); i += 2;
-            (p.add(i) as *mut u64).write(impl_addr as u64); i += 8;
+            p.add(i).write(0x48);
+            p.add(i + 1).write(0xb8);
+            i += 2;
+            (p.add(i) as *mut u64).write(impl_addr as u64);
+            i += 8;
             // call rax (impl, returns block in rax)
-            p.add(i).write(0xff); p.add(i+1).write(0xd0); i += 2;
+            p.add(i).write(0xff);
+            p.add(i + 1).write(0xd0);
+            i += 2;
             // ret (rax already has block from impl)
-            p.add(i).write(0xc3); i += 1;
+            p.add(i).write(0xc3);
+            i += 1;
             p
         };
         let hook_addr2 = log_tramp as usize;
@@ -852,7 +880,10 @@ fn main() {
             ptr.add(10).write(0xff);
             ptr.add(11).write(0xe0);
         }
-        eprintln!("[run.rs] patched 0x{:x} (image+0x72bd20) with diagnostic hook", original_addr2);
+        eprintln!(
+            "[run.rs] patched 0x{:x} (image+0x72bd20) with diagnostic hook",
+            original_addr2
+        );
 
         // Patch 0x14e967d20 (per-thread TLS initializer crashes in rep stosb)
         let target_d20 = mapped.base() + 0xe967d20;
@@ -867,7 +898,10 @@ fn main() {
             ptr.add(10).write(0xff);
             ptr.add(11).write(0xe0);
         }
-        eprintln!("[run.rs] patched 0x{:x} (image+0x67d20) with TLS-init hook", target_d20);
+        eprintln!(
+            "[run.rs] patched 0x{:x} (image+0x67d20) with TLS-init hook",
+            target_d20
+        );
 
         // Patch 0x14e9eaaa0 (returns [tls+0x128] which is 2/garbage; return a valid block)
         let target_aaa0 = mapped.base() + 0xe9eaaa0;
@@ -882,7 +916,10 @@ fn main() {
             ptr.add(10).write(0xff);
             ptr.add(11).write(0xe0);
         }
-        eprintln!("[run.rs] patched 0x{:x} (image+0xe9eaaa0) with block-return hook", target_aaa0);
+        eprintln!(
+            "[run.rs] patched 0x{:x} (image+0xe9eaaa0) with block-return hook",
+            target_aaa0
+        );
 
         // Patch 0x14e9eeb80 (allocator returns invalid 0x2; reimplement with malloc)
         let target_eeb80 = mapped.base() + 0xe9eeb80;
@@ -1016,7 +1053,10 @@ fn main() {
             mprotect(thunk_page, 0x2000, 7);
             (thunk_addr as *mut u8).write(0x48);
             (thunk_addr as *mut u8).add(1).write(0xb8);
-            (thunk_addr as *mut u8).add(2).cast::<u64>().write(guard_disp_addr as u64);
+            (thunk_addr as *mut u8)
+                .add(2)
+                .cast::<u64>()
+                .write(guard_disp_addr as u64);
             (thunk_addr as *mut u8).add(10).write(0xff);
             (thunk_addr as *mut u8).add(11).write(0xe0);
         }
@@ -1047,7 +1087,9 @@ fn main() {
                 let tls_data = unsafe { (tls_slots as *const usize).read() };
                 if tls_data != 0 {
                     unsafe {
-                        (tls_data as *mut usize).add(0xbf8 / 8).write(block as usize);
+                        (tls_data as *mut usize)
+                            .add(0xbf8 / 8)
+                            .write(block as usize);
                         for off in (0xc08..0xc58).step_by(8) {
                             (tls_data as *mut u64).add(off / 8).write(0);
                         }
@@ -1069,7 +1111,10 @@ fn main() {
             ptr.add(10).write(0xff);
             ptr.add(11).write(0xe0);
         }
-        eprintln!("[run.rs] patched 0x{:x} (image+0x72bcd0) with TLS-init hook", target_72bcd0);
+        eprintln!(
+            "[run.rs] patched 0x{:x} (image+0x72bcd0) with TLS-init hook",
+            target_72bcd0
+        );
 
         eprintln!(
             "[run.rs] _guard_dispatch_icall slot 0x{:x} -> dispatcher 0x{:x} (jmp rax); readback=0x{:x}",
@@ -1078,7 +1123,10 @@ fn main() {
         // Also check the thunk location.
         let thunk_addr = mapped.base() + 0xeea64f0;
         let thunk_bytes = unsafe { (thunk_addr as *const u8).read() };
-        eprintln!("[run.rs] thunk at 0x{:x} byte0=0x{:x}", thunk_addr, thunk_bytes);
+        eprintln!(
+            "[run.rs] thunk at 0x{:x} byte0=0x{:x}",
+            thunk_addr, thunk_bytes
+        );
 
         // Keep vtable[1] = 0x1409bb7e0 (PE .text, passes guard range check).
         // The function entry is patched below to a working Rust allocator.
@@ -1114,7 +1162,10 @@ fn main() {
             ptr.add(10).write(0xff);
             ptr.add(11).write(0xe0);
         }
-        eprintln!("[run.rs] patched 0x{:x} (image+0x9bb7e0) -> alloc_hook (PE addr stays in vtable)", target_bb7e0);
+        eprintln!(
+            "[run.rs] patched 0x{:x} (image+0x9bb7e0) -> alloc_hook (PE addr stays in vtable)",
+            target_bb7e0
+        );
 
         // Null-guard 0x1409bb890 at the deref of [rcx+0x10]: if that member is
         // null, jump to the function's early-return epilogue (0x1409bb8fb)
@@ -1130,54 +1181,105 @@ fn main() {
         // cave: load member into rax; if rax==0 jump to early_ret; else rcx=rax; jmp back to target+5 (0x8a5)
         let mut ci = 0usize;
         unsafe {
-        // mov rax, [rcx+0x10]  (member)
-        cave.add(ci).write(0x48); cave.add(ci+1).write(0x8b); cave.add(ci+2).write(0x41); cave.add(ci+3).write(0x10); ci += 4;
-        // test rax, rax
-        cave.add(ci).write(0x48); cave.add(ci+1).write(0x85); cave.add(ci+2).write(0xc0); ci += 3;
-        // je early_ret (rel8 placeholder)
-        cave.add(ci).write(0x74); let je_off = ci+1; ci += 2;
-        // mov rcx, rax  (rcx = member)
-        cave.add(ci).write(0x48); cave.add(ci+1).write(0x89); cave.add(ci+2).write(0xc1); ci += 3;
-        // mov rax, [rcx]  (vtable)
-        cave.add(ci).write(0x48); cave.add(ci+1).write(0x8b); cave.add(ci+2).write(0x01); ci += 3;
-        // test rax, rax
-        cave.add(ci).write(0x48); cave.add(ci+1).write(0x85); cave.add(ci+2).write(0xc0); ci += 3;
-        // je early_ret (rel8 placeholder) -- need another je slot
-        cave.add(ci).write(0x74); let je_off2 = ci+1; ci += 2;
-        // mov rax, [rax+0x28]  (slot5)
-        cave.add(ci).write(0x48); cave.add(ci+1).write(0x8b); cave.add(ci+2).write(0x40); cave.add(ci+3).write(0x28); ci += 4;
-        // test rax, rax
-        cave.add(ci).write(0x48); cave.add(ci+1).write(0x85); cave.add(ci+2).write(0xc0); ci += 3;
-        // je early_ret (rel8 placeholder)
-        cave.add(ci).write(0x74); let je_off3 = ci+1; ci += 2;
-        // restore rcx = member (we overwrote rcx? no, rcx still member; but rax=slot5). Need rcx=member for back. rcx unchanged. Good.
-        // xor r8d, r8d
-        cave.add(ci).write(0x45); cave.add(ci+1).write(0x31); cave.add(ci+2).write(0xc0); ci += 3;
-        // jmp back to original 0x8af (call guard site)
-        let back_addr = target_890 + 0x1f; // 0x8af
-        // mov r10, back_addr
-        cave.add(ci).write(0x49); cave.add(ci+1).write(0xba); ci += 2;
-        (cave.add(ci) as *mut u64).write(back_addr as u64); ci += 8;
-        // jmp r10
-        cave.add(ci).write(0x41); cave.add(ci+1).write(0xff); cave.add(ci+2).write(0xe2); ci += 3;
-        // patch je rel8s -> je_target (filled below)
-        let je_target = ci; // early_ret path starts here
-        // early return path: jmp to early_ret (absolute) via r10
-        cave.add(ci).write(0x49); cave.add(ci+1).write(0xba); ci += 2;
-        (cave.add(ci) as *mut u64).write(early_ret as u64); ci += 8;
-        cave.add(ci).write(0x41); cave.add(ci+1).write(0xff); cave.add(ci+2).write(0xe2); ci += 3;
-        // patch je rel8 offsets
-        (cave.add(je_off) as *mut i8).write((je_target as isize - (je_off as isize + 1)) as i8);
-        (cave.add(je_off2) as *mut i8).write((je_target as isize - (je_off2 as isize + 1)) as i8);
-        (cave.add(je_off3) as *mut i8).write((je_target as isize - (je_off3 as isize + 1)) as i8);
-        // early return path: jmp to early_ret (absolute)
-        cave.add(ci).write(0x48); cave.add(ci+1).write(0xb8); ci += 2;
-        (cave.add(ci) as *mut u64).write(early_ret as u64); ci += 8;
-        cave.add(ci).write(0xff); cave.add(ci+1).write(0xe0); ci += 2;
-        // patch je rel8: from je_off to je_target
-        (cave.add(je_off) as *mut i8).write((je_target as isize - (je_off as isize + 1)) as i8);
+            // mov rax, [rcx+0x10]  (member)
+            cave.add(ci).write(0x48);
+            cave.add(ci + 1).write(0x8b);
+            cave.add(ci + 2).write(0x41);
+            cave.add(ci + 3).write(0x10);
+            ci += 4;
+            // test rax, rax
+            cave.add(ci).write(0x48);
+            cave.add(ci + 1).write(0x85);
+            cave.add(ci + 2).write(0xc0);
+            ci += 3;
+            // je early_ret (rel8 placeholder)
+            cave.add(ci).write(0x74);
+            let je_off = ci + 1;
+            ci += 2;
+            // mov rcx, rax  (rcx = member)
+            cave.add(ci).write(0x48);
+            cave.add(ci + 1).write(0x89);
+            cave.add(ci + 2).write(0xc1);
+            ci += 3;
+            // mov rax, [rcx]  (vtable)
+            cave.add(ci).write(0x48);
+            cave.add(ci + 1).write(0x8b);
+            cave.add(ci + 2).write(0x01);
+            ci += 3;
+            // test rax, rax
+            cave.add(ci).write(0x48);
+            cave.add(ci + 1).write(0x85);
+            cave.add(ci + 2).write(0xc0);
+            ci += 3;
+            // je early_ret (rel8 placeholder) -- need another je slot
+            cave.add(ci).write(0x74);
+            let je_off2 = ci + 1;
+            ci += 2;
+            // mov rax, [rax+0x28]  (slot5)
+            cave.add(ci).write(0x48);
+            cave.add(ci + 1).write(0x8b);
+            cave.add(ci + 2).write(0x40);
+            cave.add(ci + 3).write(0x28);
+            ci += 4;
+            // test rax, rax
+            cave.add(ci).write(0x48);
+            cave.add(ci + 1).write(0x85);
+            cave.add(ci + 2).write(0xc0);
+            ci += 3;
+            // je early_ret (rel8 placeholder)
+            cave.add(ci).write(0x74);
+            let je_off3 = ci + 1;
+            ci += 2;
+            // restore rcx = member (we overwrote rcx? no, rcx still member; but rax=slot5). Need rcx=member for back. rcx unchanged. Good.
+            // xor r8d, r8d
+            cave.add(ci).write(0x45);
+            cave.add(ci + 1).write(0x31);
+            cave.add(ci + 2).write(0xc0);
+            ci += 3;
+            // jmp back to original 0x8af (call guard site)
+            let back_addr = target_890 + 0x1f; // 0x8af
+                                               // mov r10, back_addr
+            cave.add(ci).write(0x49);
+            cave.add(ci + 1).write(0xba);
+            ci += 2;
+            (cave.add(ci) as *mut u64).write(back_addr as u64);
+            ci += 8;
+            // jmp r10
+            cave.add(ci).write(0x41);
+            cave.add(ci + 1).write(0xff);
+            cave.add(ci + 2).write(0xe2);
+            ci += 3;
+            // patch je rel8s -> je_target (filled below)
+            let je_target = ci; // early_ret path starts here
+                                // early return path: jmp to early_ret (absolute) via r10
+            cave.add(ci).write(0x49);
+            cave.add(ci + 1).write(0xba);
+            ci += 2;
+            (cave.add(ci) as *mut u64).write(early_ret as u64);
+            ci += 8;
+            cave.add(ci).write(0x41);
+            cave.add(ci + 1).write(0xff);
+            cave.add(ci + 2).write(0xe2);
+            ci += 3;
+            // patch je rel8 offsets
+            (cave.add(je_off) as *mut i8).write((je_target as isize - (je_off as isize + 1)) as i8);
+            (cave.add(je_off2) as *mut i8)
+                .write((je_target as isize - (je_off2 as isize + 1)) as i8);
+            (cave.add(je_off3) as *mut i8)
+                .write((je_target as isize - (je_off3 as isize + 1)) as i8);
+            // early return path: jmp to early_ret (absolute)
+            cave.add(ci).write(0x48);
+            cave.add(ci + 1).write(0xb8);
+            ci += 2;
+            (cave.add(ci) as *mut u64).write(early_ret as u64);
+            ci += 8;
+            cave.add(ci).write(0xff);
+            cave.add(ci + 1).write(0xe0);
+            ci += 2;
+            // patch je rel8: from je_off to je_target
+            (cave.add(je_off) as *mut i8).write((je_target as isize - (je_off as isize + 1)) as i8);
         } // end unsafe cave build
-        // Now patch original 4 bytes at 0x8a1 with jmp to cave
+          // Now patch original 4 bytes at 0x8a1 with jmp to cave
         let patch_site = target_890 + 0x11;
         unsafe {
             let ptr = patch_site as *mut u8;
@@ -1188,7 +1290,10 @@ fn main() {
             ptr.add(11).write(0xe0);
         }
         // Need 12 bytes writable; mprotect already covers page. But patch_site+11 within page? 0x8a1+11=0x8ac, within 0x8000..0x9000 page? page base 0x9bb000? Actually target_890=0x...9bb890, page base 0x...9bb000. patch_site 0x...9bb8a1, +11=0x...9bb8ac. Within page. Good.
-        eprintln!("[run.rs] patched 0x{:x} (image+0x9bb890) +0x11 with null-guard tramp to cave 0x{:x}", target_890, cave as usize);
+        eprintln!(
+            "[run.rs] patched 0x{:x} (image+0x9bb890) +0x11 with null-guard tramp to cave 0x{:x}",
+            target_890, cave as usize
+        );
 
         // Patch the two `mov rax,[rcx]; mov rax,[rax]` sites in 0x140f2b9a0
         // that deref a possibly-uninitialized instance (rbp+0x428 / +0x470).
@@ -1219,85 +1324,112 @@ fn main() {
         // macro helpers via closures is awkward; do manual pushes.
         // L0 entry
         code.extend_from_slice(&[0x48, 0x89, 0xc8]); // mov rax, rcx
-        // cmp rax, 0x10000 ; jb FAIL
+                                                     // cmp rax, 0x10000 ; jb FAIL
         code.extend_from_slice(&[0x48, 0x3d, 0x00, 0x00, 0x01, 0x00]);
-        jumps.push((code.len(), "FAIL")); code.extend_from_slice(&[0x0f, 0x82, 0,0,0,0]);
+        jumps.push((code.len(), "FAIL"));
+        code.extend_from_slice(&[0x0f, 0x82, 0, 0, 0, 0]);
         code.extend_from_slice(&[0x48, 0x89, 0xc2]); // mov rdx, rax
         code.extend_from_slice(&[0x48, 0xc1, 0xea, 0x38]); // shr rdx, 56
         code.extend_from_slice(&[0x48, 0x83, 0xfa, 0xccu8]); // cmp rdx, 0xcc
-        jumps.push((code.len(), "FAIL")); code.extend_from_slice(&[0x0f, 0x84, 0,0,0,0]);
+        jumps.push((code.len(), "FAIL"));
+        code.extend_from_slice(&[0x0f, 0x84, 0, 0, 0, 0]);
         // mov r8, BASE
-        code.extend_from_slice(&[0x49, 0xb8]); code.extend_from_slice(&(base as u64).to_le_bytes());
+        code.extend_from_slice(&[0x49, 0xb8]);
+        code.extend_from_slice(&(base as u64).to_le_bytes());
         // in_image: rax >= base+0x1000 && rax < base+0x14000000
         code.extend_from_slice(&[0x4c, 0x89, 0xc2]); // mov rdx, r8
         code.extend_from_slice(&[0x48, 0x81, 0xc2, 0x00, 0x10, 0x00, 0x00]); // add rdx, 0x1000
         code.extend_from_slice(&[0x48, 0x39, 0xd0]); // cmp rax, rdx
-        L_CHK_HEAP = code.len(); jumps.push((code.len(), "CHK_HEAP")); code.extend_from_slice(&[0x0f, 0x82, 0,0,0,0]);
+        L_CHK_HEAP = code.len();
+        jumps.push((code.len(), "CHK_HEAP"));
+        code.extend_from_slice(&[0x0f, 0x82, 0, 0, 0, 0]);
         code.extend_from_slice(&[0x4c, 0x89, 0xc2]); // mov rdx, r8
         code.extend_from_slice(&[0x48, 0x81, 0xc2, 0x00, 0x00, 0x00, 0x14]); // add rdx, 0x14000000
         code.extend_from_slice(&[0x48, 0x39, 0xd0]); // cmp rax, rdx
-        jumps.push((code.len(), "RANGE_OK")); code.extend_from_slice(&[0x0f, 0x82, 0,0,0,0]);
+        jumps.push((code.len(), "RANGE_OK"));
+        code.extend_from_slice(&[0x0f, 0x82, 0, 0, 0, 0]);
         // CHK_HEAP:
         L_CHK_HEAP = code.len();
-        code.extend_from_slice(&[0x48, 0xba]); code.extend_from_slice(&0x500000000000u64.to_le_bytes()); // mov rdx, 0x5000...
+        code.extend_from_slice(&[0x48, 0xba]);
+        code.extend_from_slice(&0x500000000000u64.to_le_bytes()); // mov rdx, 0x5000...
         code.extend_from_slice(&[0x48, 0x39, 0xd0]); // cmp rax, rdx
-        jumps.push((code.len(), "CHK_STACK")); code.extend_from_slice(&[0x0f, 0x82, 0,0,0,0]);
-        code.extend_from_slice(&[0x48, 0xba]); code.extend_from_slice(&0x700000000000u64.to_le_bytes());
+        jumps.push((code.len(), "CHK_STACK"));
+        code.extend_from_slice(&[0x0f, 0x82, 0, 0, 0, 0]);
+        code.extend_from_slice(&[0x48, 0xba]);
+        code.extend_from_slice(&0x700000000000u64.to_le_bytes());
         code.extend_from_slice(&[0x48, 0x39, 0xd0]);
-        jumps.push((code.len(), "RANGE_OK")); code.extend_from_slice(&[0x0f, 0x82, 0,0,0,0]);
+        jumps.push((code.len(), "RANGE_OK"));
+        code.extend_from_slice(&[0x0f, 0x82, 0, 0, 0, 0]);
         // CHK_STACK:
         L_CHK_STACK = code.len();
-        code.extend_from_slice(&[0x48, 0xba]); code.extend_from_slice(&0x7fff00000000u64.to_le_bytes());
+        code.extend_from_slice(&[0x48, 0xba]);
+        code.extend_from_slice(&0x7fff00000000u64.to_le_bytes());
         code.extend_from_slice(&[0x48, 0x39, 0xd0]);
-        jumps.push((code.len(), "FAIL")); code.extend_from_slice(&[0x0f, 0x82, 0,0,0,0]);
-        code.extend_from_slice(&[0x48, 0xba]); code.extend_from_slice(&0x800000000000u64.to_le_bytes());
+        jumps.push((code.len(), "FAIL"));
+        code.extend_from_slice(&[0x0f, 0x82, 0, 0, 0, 0]);
+        code.extend_from_slice(&[0x48, 0xba]);
+        code.extend_from_slice(&0x800000000000u64.to_le_bytes());
         code.extend_from_slice(&[0x48, 0x39, 0xd0]);
-        jumps.push((code.len(), "FAIL")); code.extend_from_slice(&[0x0f, 0x83, 0,0,0,0]);
+        jumps.push((code.len(), "FAIL"));
+        code.extend_from_slice(&[0x0f, 0x83, 0, 0, 0, 0]);
         // RANGE_OK:
         L_RANGE_OK = code.len();
         code.extend_from_slice(&[0x48, 0x8b, 0x01]); // mov rax, [rcx]  (vtable)
         code.extend_from_slice(&[0x48, 0x3d, 0x00, 0x00, 0x01, 0x00]); // cmp rax, 0x10000
-        jumps.push((code.len(), "FAIL")); code.extend_from_slice(&[0x0f, 0x82, 0,0,0,0]);
+        jumps.push((code.len(), "FAIL"));
+        code.extend_from_slice(&[0x0f, 0x82, 0, 0, 0, 0]);
         code.extend_from_slice(&[0x48, 0x89, 0xc2]); // mov rdx, rax
         code.extend_from_slice(&[0x48, 0xc1, 0xea, 0x38]); // shr rdx, 56
         code.extend_from_slice(&[0x48, 0x83, 0xfa, 0xccu8]); // cmp rdx, 0xcc
-        jumps.push((code.len(), "FAIL")); code.extend_from_slice(&[0x0f, 0x84, 0,0,0,0]);
+        jumps.push((code.len(), "FAIL"));
+        code.extend_from_slice(&[0x0f, 0x84, 0, 0, 0, 0]);
         // v_in_image
         code.extend_from_slice(&[0x4d, 0x89, 0xc1]); // mov r9, r8
         code.extend_from_slice(&[0x49, 0x81, 0xc1, 0x00, 0x10, 0x00, 0x00]); // add r9, 0x1000
         code.extend_from_slice(&[0x49, 0x39, 0xc8]); // cmp rax, r9
-        L_V_CHK_HEAP = code.len(); jumps.push((code.len(), "V_CHK_HEAP")); code.extend_from_slice(&[0x0f, 0x82, 0,0,0,0]);
+        L_V_CHK_HEAP = code.len();
+        jumps.push((code.len(), "V_CHK_HEAP"));
+        code.extend_from_slice(&[0x0f, 0x82, 0, 0, 0, 0]);
         code.extend_from_slice(&[0x4d, 0x89, 0xc1]); // mov r9, r8
         code.extend_from_slice(&[0x49, 0x81, 0xc1, 0x00, 0x00, 0x00, 0x14]); // add r9, 0x14000000
         code.extend_from_slice(&[0x49, 0x39, 0xc8]); // cmp rax, r9
-        jumps.push((code.len(), "V_OK")); code.extend_from_slice(&[0x0f, 0x82, 0,0,0,0]);
+        jumps.push((code.len(), "V_OK"));
+        code.extend_from_slice(&[0x0f, 0x82, 0, 0, 0, 0]);
         // V_CHK_HEAP:
         L_V_CHK_HEAP = code.len();
-        code.extend_from_slice(&[0x49, 0xb9]); code.extend_from_slice(&0x500000000000u64.to_le_bytes());
+        code.extend_from_slice(&[0x49, 0xb9]);
+        code.extend_from_slice(&0x500000000000u64.to_le_bytes());
         code.extend_from_slice(&[0x49, 0x39, 0xc8]);
-        L_V_CHK_FAIL = code.len(); jumps.push((code.len(), "V_CHK_FAIL")); code.extend_from_slice(&[0x0f, 0x82, 0,0,0,0]);
-        code.extend_from_slice(&[0x49, 0xb9]); code.extend_from_slice(&0x700000000000u64.to_le_bytes());
+        L_V_CHK_FAIL = code.len();
+        jumps.push((code.len(), "V_CHK_FAIL"));
+        code.extend_from_slice(&[0x0f, 0x82, 0, 0, 0, 0]);
+        code.extend_from_slice(&[0x49, 0xb9]);
+        code.extend_from_slice(&0x700000000000u64.to_le_bytes());
         code.extend_from_slice(&[0x49, 0x39, 0xc8]);
-        jumps.push((code.len(), "V_OK")); code.extend_from_slice(&[0x0f, 0x82, 0,0,0,0]);
+        jumps.push((code.len(), "V_OK"));
+        code.extend_from_slice(&[0x0f, 0x82, 0, 0, 0, 0]);
         // V_CHK_FAIL:
         L_V_CHK_FAIL = code.len();
-        jumps.push((code.len(), "FAIL")); code.extend_from_slice(&[0xe9, 0,0,0,0]);
+        jumps.push((code.len(), "FAIL"));
+        code.extend_from_slice(&[0xe9, 0, 0, 0, 0]);
         // V_OK:
         L_V_OK = code.len();
         code.extend_from_slice(&[0x48, 0x89, 0xc2]); // mov rdx, rax (vtable)
         code.extend_from_slice(&[0x48, 0x8b, 0x02]); // mov rax, [rdx] (callee)
-        // text_start = base+0x1000
+                                                     // text_start = base+0x1000
         code.extend_from_slice(&[0x4d, 0x89, 0xc1]); // mov r9, r8
         code.extend_from_slice(&[0x49, 0x81, 0xc1, 0x00, 0x10, 0x00, 0x00]);
         code.extend_from_slice(&[0x49, 0x39, 0xc8]); // cmp rax, r9
-        jumps.push((code.len(), "FAIL")); code.extend_from_slice(&[0x0f, 0x82, 0,0,0,0]);
+        jumps.push((code.len(), "FAIL"));
+        code.extend_from_slice(&[0x0f, 0x82, 0, 0, 0, 0]);
         // text_end = base+0xeec7a86
         code.extend_from_slice(&[0x4d, 0x89, 0xc1]);
         code.extend_from_slice(&[0x49, 0x81, 0xc1, 0x86, 0x7a, 0xec, 0x0e]);
         code.extend_from_slice(&[0x49, 0x39, 0xc8]);
-        jumps.push((code.len(), "FAIL")); code.extend_from_slice(&[0x0f, 0x83, 0,0,0,0]);
+        jumps.push((code.len(), "FAIL"));
+        code.extend_from_slice(&[0x0f, 0x83, 0, 0, 0, 0]);
         code.extend_from_slice(&[0xc3]); // ret
-        // FAIL:
+                                         // FAIL:
         L_FAIL = code.len();
         code.extend_from_slice(&[0x48, 0x31, 0xc0]); // xor rax, rax
         code.extend_from_slice(&[0xc3]); // ret
@@ -1324,17 +1456,21 @@ fn main() {
             let is_e9 = code[*jp] == 0xe9;
             if is_e9 {
                 let off = *jp + 1;
-                code[off..off+4].copy_from_slice(&rel.to_le_bytes());
+                code[off..off + 4].copy_from_slice(&rel.to_le_bytes());
             } else {
                 let off = *jp + 2;
-                code[off..off+4].copy_from_slice(&rel.to_le_bytes());
+                code[off..off + 4].copy_from_slice(&rel.to_le_bytes());
             }
         }
         // copy to helper_page
         unsafe {
             std::ptr::copy_nonoverlapping(code.as_ptr(), helper_page, code.len());
         }
-        eprintln!("[run.rs] helper_page (safe_vtable0 asm) at 0x{:x} ({} bytes)", helper_page as usize, code.len());
+        eprintln!(
+            "[run.rs] helper_page (safe_vtable0 asm) at 0x{:x} ({} bytes)",
+            helper_page as usize,
+            code.len()
+        );
 
         // code cave tramp (0x14a8): jump to helper_page
         let tramp = mapped.base() as usize + 0x14a8;
@@ -1343,9 +1479,11 @@ fn main() {
         eprintln!("[run.rs] trampoline at code cave 0x{tramp:x}");
         unsafe {
             let p = tramp as *mut u8;
-            p.add(0).write(0x48); p.add(1).write(0xb8);
+            p.add(0).write(0x48);
+            p.add(1).write(0xb8);
             (p.add(2) as *mut u64).write(helper_page as u64);
-            p.add(10).write(0xff); p.add(11).write(0xe0);
+            p.add(10).write(0xff);
+            p.add(11).write(0xe0);
         }
         for (site_rva, _name) in [(0xf2ca68usize, "site1"), (0xf2cac9usize, "site2")] {
             let site = mapped.base() as usize + site_rva;
@@ -1361,7 +1499,10 @@ fn main() {
                 (p.add(4) as *mut u8).write(((rel >> 24) & 0xff) as u8);
                 (site as *mut u8).add(5).write(0x90);
             }
-            eprintln!("[run.rs] patched site 0x{site:x} (rva 0x{site_rva:x}) -> tramp 0x{:x}", tramp as usize);
+            eprintln!(
+                "[run.rs] patched site 0x{site:x} (rva 0x{site_rva:x}) -> tramp 0x{:x}",
+                tramp as usize
+            );
         }
 
         // Patch every COM vtable-deref site of the form
@@ -1369,7 +1510,9 @@ fn main() {
         // by replacing the first 6 bytes with `call safe_vtable0` + nop, so an
         // instance that is garbage (0xcccccc...) yields 0 instead of crashing.
         // provenance: reconstructed — evidence: crashes at 0x140f28453/0x140f286c3.
-        let prefix: &[u8] = &[0x48,0x8b,0x01,0x48,0x8b,0x00,0x48,0x89,0xda,0xff,0x15];
+        let prefix: &[u8] = &[
+            0x48, 0x8b, 0x01, 0x48, 0x8b, 0x00, 0x48, 0x89, 0xda, 0xff, 0x15,
+        ];
         let text_base = mapped.base() as usize + 0x1000;
         let text_size = 0xeec6a86usize;
         let mut patched_count = 0usize;
@@ -1379,13 +1522,17 @@ fn main() {
             let mut found = false;
             let mut j = scan;
             while j + prefix.len() < text_size {
-                if unsafe { std::slice::from_raw_parts((text_base + j) as *const u8, prefix.len()) } == prefix {
+                if unsafe { std::slice::from_raw_parts((text_base + j) as *const u8, prefix.len()) }
+                    == prefix
+                {
                     found = true;
                     break;
                 }
                 j += 1;
             }
-            if !found { break; }
+            if !found {
+                break;
+            }
             let site = text_base + j;
             let page = site & !0xfff;
             unsafe { mprotect(page, 0x2000, 7) };
@@ -1402,7 +1549,10 @@ fn main() {
             patched_count += 1;
             scan = j + prefix.len();
         }
-        eprintln!("[run.rs] patched {} COM vtable-deref sites -> tramp", patched_count);
+        eprintln!(
+            "[run.rs] patched {} COM vtable-deref sites -> tramp",
+            patched_count
+        );
 
         // Skip the null-instance deref at 0x14011d87e (mov rax,[rcx]; mov rax,[rax+0x20])
         // by jumping to the skip target 0x14011d88d.
@@ -1418,6 +1568,46 @@ fn main() {
             (site4 as *mut u8).add(6).write(0x90);
         }
         eprintln!("[run.rs] patched site 0x{:x} -> skip", site4);
+
+        // Patch 0x140f2cfa7: guard_dispatch_icall with rax = [rcx+0x20], where
+        // the slot holds a heap pointer (not code) -> executing it crashes.
+        // Replace the 6-byte indirect call with `xor eax,eax; nop;nop;nop;nop`
+        // so the call is skipped and returns 0.
+        // provenance: reconstructed — evidence: crash rip=heap ptr from slot+0x20.
+        let site5 = mapped.base() as usize + 0xf2cfa7;
+        let page5 = (site5 & !0xfff) as usize;
+        unsafe { mprotect(page5, 0x2000, 7) };
+        unsafe {
+            let p = site5 as *mut u8;
+            p.write(0x31);
+            p.add(1).write(0xc0);
+            p.add(2).write(0x90);
+            p.add(3).write(0x90);
+            p.add(4).write(0x90);
+            p.add(5).write(0x90);
+        }
+        eprintln!("[run.rs] patched site 0x{:x} (guard dispatch at +0x20) -> skip; bytes now: {:02x} {:02x} {:02x} {:02x} {:02x} {:02x}", site5,
+            unsafe { *(site5 as *const u8) }, unsafe { *(site5 as *const u8).add(1) },
+            unsafe { *(site5 as *const u8).add(2) }, unsafe { *(site5 as *const u8).add(3) },
+            unsafe { *(site5 as *const u8).add(4) }, unsafe { *(site5 as *const u8).add(5) });
+
+        // Same pattern at 0x140f2cffd.
+        let site6 = mapped.base() as usize + 0xf2cffd;
+        let page6 = (site6 & !0xfff) as usize;
+        unsafe { mprotect(page6, 0x2000, 7) };
+        unsafe {
+            let p = site6 as *mut u8;
+            p.write(0x31);
+            p.add(1).write(0xc0);
+            p.add(2).write(0x90);
+            p.add(3).write(0x90);
+            p.add(4).write(0x90);
+            p.add(5).write(0x90);
+        }
+        eprintln!(
+            "[run.rs] patched site 0x{:x} (guard dispatch at +0x20b) -> skip",
+            site6
+        );
 
         // Debug: read vtable slot1 at runtime.
         let vs = unsafe { (mapped.base() + 0xf09f008) as *const u64 };

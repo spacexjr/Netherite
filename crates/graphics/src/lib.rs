@@ -290,26 +290,22 @@ struct VulkanFns {
     wait_for_fences:
         Option<unsafe extern "C" fn(VkDevice, u32, *const VkFence, u32, u64) -> VkResult>,
     reset_fences: Option<unsafe extern "C" fn(VkDevice, u32, *const VkFence) -> VkResult>,
-    create_sampler: Option<
-        unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult,
-    >,
+    create_sampler:
+        Option<unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult>,
     destroy_sampler: Option<unsafe extern "C" fn(VkDevice, u64, *const c_void)>,
-    create_image_view: Option<
-        unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult,
-    >,
+    create_image_view:
+        Option<unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult>,
     destroy_image_view: Option<unsafe extern "C" fn(VkDevice, u64, *const c_void)>,
-    create_descriptor_set_layout: Option<
-        unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult,
-    >,
+    create_descriptor_set_layout:
+        Option<unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult>,
     destroy_descriptor_set_layout: Option<unsafe extern "C" fn(VkDevice, u64, *const c_void)>,
-    create_descriptor_pool: Option<
-        unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult,
-    >,
+    create_descriptor_pool:
+        Option<unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult>,
     destroy_descriptor_pool: Option<unsafe extern "C" fn(VkDevice, u64, *const c_void)>,
-    allocate_descriptor_sets: Option<
-        unsafe extern "C" fn(VkDevice, *const c_void, *mut u64) -> VkResult,
-    >,
-    update_descriptor_sets: Option<unsafe extern "C" fn(VkDevice, u32, *const c_void, u32, *const c_void)>,
+    allocate_descriptor_sets:
+        Option<unsafe extern "C" fn(VkDevice, *const c_void, *mut u64) -> VkResult>,
+    update_descriptor_sets:
+        Option<unsafe extern "C" fn(VkDevice, u32, *const c_void, u32, *const c_void)>,
     cmd_pipeline_barrier: Option<
         unsafe extern "C" fn(
             u64,
@@ -378,30 +374,9 @@ struct VulkanFns {
     cmd_bind_vertex_buffers: Option<unsafe extern "C" fn(u64, u32, u32, *const u64, *const u64)>,
     cmd_set_viewport: Option<unsafe extern "C" fn(u64, u32, u32, *const c_void)>,
     cmd_set_scissor: Option<unsafe extern "C" fn(u64, u32, u32, *const c_void)>,
-    cmd_blit_image: Option<
-        unsafe extern "C" fn(
-            u64,
-            u64,
-            u32,
-            u64,
-            u32,
-            u32,
-            *const c_void,
-            u32,
-        ),
-    >,
-    cmd_bind_descriptor_sets: Option<
-        unsafe extern "C" fn(
-            u64,
-            u32,
-            u64,
-            u32,
-            u32,
-            *const u64,
-            u32,
-            *const u32,
-        ),
-    >,
+    cmd_blit_image: Option<unsafe extern "C" fn(u64, u64, u32, u64, u32, u32, *const c_void, u32)>,
+    cmd_bind_descriptor_sets:
+        Option<unsafe extern "C" fn(u64, u32, u64, u32, u32, *const u64, u32, *const u32)>,
     cmd_bind_index_buffer: Option<unsafe extern "C" fn(u64, u64, u64, u32)>,
     cmd_draw_indexed: Option<unsafe extern "C" fn(u64, u32, u32, u32, i32, u32)>,
     cmd_dispatch: Option<unsafe extern "C" fn(u64, u32, u32, u32)>,
@@ -800,29 +775,11 @@ impl VulkanFns {
             ),
             cmd_blit_image: vsym_opt!(
                 "vkCmdBlitImage",
-                unsafe extern "C" fn(
-                    u64,
-                    u64,
-                    u32,
-                    u64,
-                    u32,
-                    u32,
-                    *const c_void,
-                    u32,
-                )
+                unsafe extern "C" fn(u64, u64, u32, u64, u32, u32, *const c_void, u32)
             ),
             cmd_bind_descriptor_sets: vsym_opt!(
                 "vkCmdBindDescriptorSets",
-                unsafe extern "C" fn(
-                    u64,
-                    u32,
-                    u64,
-                    u32,
-                    u32,
-                    *const u64,
-                    u32,
-                    *const u32,
-                )
+                unsafe extern "C" fn(u64, u32, u64, u32, u32, *const u64, u32, *const u32)
             ),
             cmd_bind_index_buffer: vsym_opt!(
                 "vkCmdBindIndexBuffer",
@@ -1970,17 +1927,18 @@ impl GraphicsContext {
             stage_flags: u32,
             p_immutable_samplers: *const u64,
         }
-        let vk_bindings: Vec<VkDescriptorSetLayoutBinding> =
-            bindings
-                .iter()
-                .map(|&(binding, dtype, stage, count)| VkDescriptorSetLayoutBinding {
+        let vk_bindings: Vec<VkDescriptorSetLayoutBinding> = bindings
+            .iter()
+            .map(
+                |&(binding, dtype, stage, count)| VkDescriptorSetLayoutBinding {
                     binding,
                     descriptor_type: dtype,
                     descriptor_count: count.max(1),
                     stage_flags: stage,
                     p_immutable_samplers: std::ptr::null(),
-                })
-                .collect();
+                },
+            )
+            .collect();
         #[repr(C)]
         struct VkDescriptorSetLayoutCreateInfo {
             s_type: i32,
@@ -2118,7 +2076,13 @@ impl GraphicsContext {
             p_set_layouts: layouts.as_ptr(),
         };
         let mut sets = vec![0u64; layouts.len()];
-        let r = unsafe { alloc(self.device, &ai as *const _ as *const c_void, sets.as_mut_ptr()) };
+        let r = unsafe {
+            alloc(
+                self.device,
+                &ai as *const _ as *const c_void,
+                sets.as_mut_ptr(),
+            )
+        };
         if r != VK_SUCCESS {
             return Err(GraphicsError::VulkanCallFailed(r));
         }
@@ -2392,7 +2356,7 @@ impl GraphicsContext {
             image: u64,
             view_type: u32,
             format: u32,
-            components: [u32; 4], // r,g,b,a swizzle
+            components: [u32; 4],        // r,g,b,a swizzle
             subresource_range: [u32; 5], // aspectMask, baseMipLevel, levelCount, baseArrayLayer, layerCount
         }
         let ci = VkImageViewCreateInfo {
@@ -2823,14 +2787,7 @@ impl GraphicsContext {
 
     /// Gera mipmaps para uma imagem usando vkCmdBlitImage.
     /// Registra comandos no command buffer `cmd`; o chamador deve begin/end/submit.
-    pub fn generate_mipmaps(
-        &self,
-        cmd: u64,
-        image: u64,
-        width: u32,
-        height: u32,
-        mip_levels: u32,
-    ) {
+    pub fn generate_mipmaps(&self, cmd: u64, image: u64, width: u32, height: u32, mip_levels: u32) {
         if let Some(blit) = self.fns.cmd_blit_image {
             // Transition + blit loop (simplified: record blits).
             let mut w = width;
@@ -2847,10 +2804,7 @@ impl GraphicsContext {
                     src_subresource: [1, i - 1, 0, 1], // COLOR aspect
                     src_offsets: [[0, 0, 0], [w as i32, h as i32, 1]],
                     dst_subresource: [1, i, 0, 1],
-                    dst_offsets: [
-                        [0, 0, 0],
-                        [(w / 2).max(1) as i32, (h / 2).max(1) as i32, 1],
-                    ],
+                    dst_offsets: [[0, 0, 0], [(w / 2).max(1) as i32, (h / 2).max(1) as i32, 1]],
                 };
                 unsafe {
                     blit(
@@ -4826,4 +4780,3 @@ mod tests {
         }
     }
 }
-

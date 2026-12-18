@@ -237,13 +237,34 @@ pub extern "win64" fn free(pointer: *mut u8) {
     if pointer.is_null() {
         return;
     }
+    let addr = pointer as usize;
+    // Only pointers that came from our own allocator live in the heap region
+    // and carry a valid header. Anything else (PE data, stack, libc blocks,
+    // garbage) is leaked rather than freed, to avoid reading an invalid header
+    // and crashing. provenance: reconstructed — evidence: crash in free with
+    // rsi pointing at non-heap memory (0x1409bc010 cleanup path).
+    if addr < 0x5000_0000_0000usize || addr >= 0x8000_0000_0000usize {
+        eprintln!("[free] non-heap pointer 0x{addr:x}, leaking");
+        return;
+    }
     let header = header_of(pointer);
-    // SAFETY: a non-null pointer from this allocator has a header written by
-    // `allocate`; re-reading it is the documented owner operation.
+    // SAFETY: `header` points into the same heap allocation that produced
+    // `pointer`; the range check above keeps us from dereferencing obviously
+    // invalid memory.
     let (base, total, alignment) = unsafe {
         let header = &*header;
         (header.base, header.total, header.alignment)
     };
+    if base.is_null()
+        || alignment == 0
+        || !alignment.is_power_of_two()
+        || total < HEADER
+        || total > (1 << 30)
+        || base as usize > addr
+    {
+        eprintln!("[free] invalid header at 0x{addr:x}, leaking");
+        return;
+    }
     if let Ok(layout) = Layout::from_size_align(total, alignment) {
         // SAFETY: `base` was allocated with exactly this layout.
         unsafe { dealloc(base, layout) };

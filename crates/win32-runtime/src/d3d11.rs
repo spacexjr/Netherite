@@ -65,7 +65,9 @@ unsafe extern "system" fn dev_create_buffer(
     pp_buf: *mut *mut c_void,
 ) -> HRESULT {
     eprintln!("[netherite] D3D11 CreateBuffer");
-    let obj = Box::new(ComInstance { vtable: std::ptr::null() });
+    let obj = Box::new(ComInstance {
+        vtable: std::ptr::null(),
+    });
     let ptr = Box::leak(obj) as *mut ComInstance as *mut c_void;
     if !pp_buf.is_null() {
         unsafe { *pp_buf = ptr };
@@ -87,7 +89,9 @@ unsafe extern "system" fn dev_create_texture2d(
     pp_tex: *mut *mut c_void,
 ) -> HRESULT {
     eprintln!("[netherite] D3D11 CreateTexture2D");
-    let obj = Box::new(ComInstance { vtable: std::ptr::null() });
+    let obj = Box::new(ComInstance {
+        vtable: std::ptr::null(),
+    });
     let ptr = Box::leak(obj) as *mut ComInstance as *mut c_void;
     if !pp_tex.is_null() {
         unsafe { *pp_tex = ptr };
@@ -109,7 +113,9 @@ unsafe extern "system" fn dev_create_srv(
     pp_srv: *mut *mut c_void,
 ) -> HRESULT {
     eprintln!("[netherite] D3D11 CreateShaderResourceView");
-    let obj = Box::new(ComInstance { vtable: std::ptr::null() });
+    let obj = Box::new(ComInstance {
+        vtable: std::ptr::null(),
+    });
     let ptr = Box::leak(obj) as *mut ComInstance as *mut c_void;
     if !pp_srv.is_null() {
         unsafe { *pp_srv = ptr };
@@ -131,7 +137,9 @@ unsafe extern "system" fn dev_create_rtv(
     pp_rtv: *mut *mut c_void,
 ) -> HRESULT {
     eprintln!("[netherite] D3D11 CreateRenderTargetView");
-    let obj = Box::new(ComInstance { vtable: std::ptr::null() });
+    let obj = Box::new(ComInstance {
+        vtable: std::ptr::null(),
+    });
     let ptr = Box::leak(obj) as *mut ComInstance as *mut c_void;
     if !pp_rtv.is_null() {
         unsafe { *pp_rtv = ptr };
@@ -155,7 +163,9 @@ unsafe extern "system" fn dev_create_input_layout(
     pp_layout: *mut *mut c_void,
 ) -> HRESULT {
     eprintln!("[netherite] D3D11 CreateInputLayout");
-    let obj = Box::new(ComInstance { vtable: std::ptr::null() });
+    let obj = Box::new(ComInstance {
+        vtable: std::ptr::null(),
+    });
     let ptr = Box::leak(obj) as *mut ComInstance as *mut c_void;
     if !pp_layout.is_null() {
         unsafe { *pp_layout = ptr };
@@ -170,7 +180,9 @@ unsafe extern "system" fn dev_create_vs(
     pp_vs: *mut *mut c_void,
 ) -> HRESULT {
     eprintln!("[netherite] D3D11 CreateVertexShader");
-    let obj = Box::new(ComInstance { vtable: std::ptr::null() });
+    let obj = Box::new(ComInstance {
+        vtable: std::ptr::null(),
+    });
     let ptr = Box::leak(obj) as *mut ComInstance as *mut c_void;
     if !pp_vs.is_null() {
         unsafe { *pp_vs = ptr };
@@ -207,7 +219,9 @@ unsafe extern "system" fn dev_create_ps(
     pp_ps: *mut *mut c_void,
 ) -> HRESULT {
     eprintln!("[netherite] D3D11 CreatePixelShader");
-    let obj = Box::new(ComInstance { vtable: std::ptr::null() });
+    let obj = Box::new(ComInstance {
+        vtable: std::ptr::null(),
+    });
     let ptr = Box::leak(obj) as *mut ComInstance as *mut c_void;
     if !pp_ps.is_null() {
         unsafe { *pp_ps = ptr };
@@ -253,7 +267,9 @@ unsafe extern "system" fn dev_create_blend_state(
     pp_state: *mut *mut c_void,
 ) -> HRESULT {
     eprintln!("[netherite] D3D11 CreateBlendState");
-    let obj = Box::new(ComInstance { vtable: std::ptr::null() });
+    let obj = Box::new(ComInstance {
+        vtable: std::ptr::null(),
+    });
     let ptr = Box::leak(obj) as *mut ComInstance as *mut c_void;
     if !pp_state.is_null() {
         unsafe { *pp_state = ptr };
@@ -266,7 +282,9 @@ unsafe extern "system" fn dev_create_depth_stencil_state(
     pp_state: *mut *mut c_void,
 ) -> HRESULT {
     eprintln!("[netherite] D3D11 CreateDepthStencilState");
-    let obj = Box::new(ComInstance { vtable: std::ptr::null() });
+    let obj = Box::new(ComInstance {
+        vtable: std::ptr::null(),
+    });
     let ptr = Box::leak(obj) as *mut ComInstance as *mut c_void;
     if !pp_state.is_null() {
         unsafe { *pp_state = ptr };
@@ -279,7 +297,9 @@ unsafe extern "system" fn dev_create_rasterizer_state(
     pp_state: *mut *mut c_void,
 ) -> HRESULT {
     eprintln!("[netherite] D3D11 CreateRasterizerState");
-    let obj = Box::new(ComInstance { vtable: std::ptr::null() });
+    let obj = Box::new(ComInstance {
+        vtable: std::ptr::null(),
+    });
     let ptr = Box::leak(obj) as *mut ComInstance as *mut c_void;
     if !pp_state.is_null() {
         unsafe { *pp_state = ptr };
@@ -329,7 +349,10 @@ unsafe extern "system" fn dev_create_sampler_state(
                     eprintln!("[netherite] D3D11 CreateSamplerState -> VkSampler {}", s);
                 }
                 Err(e) => {
-                    eprintln!("[netherite] D3D11 CreateSamplerState: sampler create failed: {}", e);
+                    eprintln!(
+                        "[netherite] D3D11 CreateSamplerState: sampler create failed: {}",
+                        e
+                    );
                 }
             }
         }

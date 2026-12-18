@@ -13,7 +13,9 @@
 pub extern "win64" fn memset(destination: *mut u8, value: i32, count: usize) -> *mut u8 {
     // Capture the caller's return address before touching memory.
     let ret_addr: usize;
-    unsafe { core::arch::asm!("mov {}, [rsp]", out(reg) ret_addr, options(nostack, preserves_flags)); }
+    unsafe {
+        core::arch::asm!("mov {}, [rsp]", out(reg) ret_addr, options(nostack, preserves_flags));
+    }
     if destination.is_null() || (destination as usize) < 0x1000 {
         eprintln!(
             "[memset] INVALID dest=0x{:x} val={} count={} caller_ret=0x{:x}",
@@ -156,8 +158,12 @@ pub extern "win64" fn wcslen(text: *const u16) -> usize {
 /// `int strcmp(const char *left, const char *right)`
 pub extern "win64" fn strcmp(left: *const u8, right: *const u8) -> i32 {
     if left.is_null() || right.is_null() {
-        if left == right { return 0; }
-        if left.is_null() { return -1; }
+        if left == right {
+            return 0;
+        }
+        if left.is_null() {
+            return -1;
+        }
         return 1;
     }
     let mut index = 0;
@@ -174,8 +180,12 @@ pub extern "win64" fn strcmp(left: *const u8, right: *const u8) -> i32 {
 /// `int strncmp(const char *left, const char *right, size_t count)`
 pub extern "win64" fn strncmp(left: *const u8, right: *const u8, count: usize) -> i32 {
     if left.is_null() || right.is_null() {
-        if left == right { return 0; }
-        if left.is_null() { return -1; }
+        if left == right {
+            return 0;
+        }
+        if left.is_null() {
+            return -1;
+        }
         return 1;
     }
     for index in 0..count {

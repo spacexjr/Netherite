@@ -99,7 +99,11 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
     };
     let dlret = unsafe { dladdr(rip as *const c_void, &mut dlinfo) };
     let dlname = if dlret != 0 && !dlinfo.dli_sname.is_null() {
-        unsafe { std::ffi::CStr::from_ptr(dlinfo.dli_sname).to_string_lossy().into_owned() }
+        unsafe {
+            std::ffi::CStr::from_ptr(dlinfo.dli_sname)
+                .to_string_lossy()
+                .into_owned()
+        }
     } else {
         String::from("<unknown>")
     };
@@ -111,7 +115,11 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
     eprintln!(
         "[netherite] dladdr: ret={dlret} symbol={dlname} +0x{dloffset:x} lib={}",
         if !dlinfo.dli_fname.is_null() {
-            unsafe { std::ffi::CStr::from_ptr(dlinfo.dli_fname).to_string_lossy().into_owned() }
+            unsafe {
+                std::ffi::CStr::from_ptr(dlinfo.dli_fname)
+                    .to_string_lossy()
+                    .into_owned()
+            }
         } else {
             String::from("<none>")
         }
@@ -125,7 +133,10 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
          rsi=0x{rsi:x} rdi=0x{rdi:x} r8=0x{r8:x} r9=0x{r9:x}"
     );
     let last_guard = LAST_GUARD_TARGET.load(Ordering::Relaxed);
-    eprintln!("[netherite]   LAST_GUARD_TARGET=0x{last_guard:x} (image+0x{:x})", last_guard.wrapping_sub(base));
+    eprintln!(
+        "[netherite]   LAST_GUARD_TARGET=0x{last_guard:x} (image+0x{:x})",
+        last_guard.wrapping_sub(base)
+    );
     // The crash is inside 0x1403b1130 whose rbp is an interior pointer.
     // Walk one frame to the caller (0x140ae2270) and print its locals.
     // 0x1403b1130: push rbp; push r14; push rsi; push rdi; push rbx;
@@ -197,7 +208,10 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
     }
     // Skip the heavy frame walk; print only the immediate return address.
     let ret0 = unsafe { (rsp as *const u64).read_unaligned() };
-    eprintln!("[netherite]   ret@rsp = 0x{ret0:x} (image+0x{:x})", ret0.wrapping_sub(base));
+    eprintln!(
+        "[netherite]   ret@rsp = 0x{ret0:x} (image+0x{:x})",
+        ret0.wrapping_sub(base)
+    );
     // Skip libc backtrace (can hang); rely on rsp return address above.
     eprintln!("[netherite] no signal handler is faked; aborting");
     std::process::abort();

@@ -472,9 +472,7 @@ pub extern "win64" fn create_thread(
     _flags: u32,
     tid: *mut u32,
 ) -> usize {
-    eprintln!(
-        "[win32] CreateThread start=0x{start:x} param=0x{param:x} (not actually spawned)"
-    );
+    eprintln!("[win32] CreateThread start=0x{start:x} param=0x{param:x} (not actually spawned)");
     if !tid.is_null() {
         unsafe {
             *tid = 1;

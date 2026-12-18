@@ -359,16 +359,16 @@ impl GamepadState {
             EV_KEY => {
                 let pressed = ev.value != 0;
                 let btn = match ev.code {
-                    304 => Some(GamepadButton::A), // BTN_A
-                    305 => Some(GamepadButton::B), // BTN_B
-                    307 => Some(GamepadButton::X), // BTN_X
-                    308 => Some(GamepadButton::Y), // BTN_Y
-                    310 => Some(GamepadButton::LB), // BTN_TL
-                    311 => Some(GamepadButton::RB), // BTN_TR
-                    314 => Some(GamepadButton::Back), // BTN_SELECT
+                    304 => Some(GamepadButton::A),     // BTN_A
+                    305 => Some(GamepadButton::B),     // BTN_B
+                    307 => Some(GamepadButton::X),     // BTN_X
+                    308 => Some(GamepadButton::Y),     // BTN_Y
+                    310 => Some(GamepadButton::LB),    // BTN_TL
+                    311 => Some(GamepadButton::RB),    // BTN_TR
+                    314 => Some(GamepadButton::Back),  // BTN_SELECT
                     315 => Some(GamepadButton::Start), // BTN_START
-                    317 => Some(GamepadButton::L3), // BTN_THUMBL
-                    318 => Some(GamepadButton::R3), // BTN_THUMBR
+                    317 => Some(GamepadButton::L3),    // BTN_THUMBL
+                    318 => Some(GamepadButton::R3),    // BTN_THUMBR
                     _ => None,
                 };
                 if let Some(b) = btn {
