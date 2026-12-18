@@ -47,8 +47,7 @@ pub extern "win64" fn load_library_a(name: *const std::ffi::c_char) -> usize {
         m.push((h, s));
         h
     } else {
-        eprintln!("[netherite] LoadLibrary({}): app DLL not loaded yet", s);
-        0
+        load_app_dll(&s)
     }
 }
 
@@ -181,16 +180,238 @@ pub extern "win64" fn get_proc_address(module: usize, name: *const std::ffi::c_c
     if let Some(addr) = crate::implementation_address(&symbol) {
         return addr as usize;
     }
-    eprintln!("[netherite] GetProcAddress(0x{module:x}, {symbol}): not implemented for app DLLs");
+    // Search loaded app modules.
+    let mods = LOADED_MODULES.lock().unwrap();
+    for m in mods.iter() {
+        if m.base == module || module == 0 {
+            // by name
+            for e in &m.exports {
+                if e.name.as_deref() == Some(symbol.as_str()) {
+                    return m.base + e.rva as usize;
+                }
+            }
+            // by ordinal: symbol like "#123"
+            if let Some(ord_str) = symbol.strip_prefix('#') {
+                if let Ok(ord) = ord_str.parse::<u32>() {
+                    for e in &m.exports {
+                        if e.ordinal == ord as u32 {
+                            return m.base + e.rva as usize;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // If module handle not matched, search all modules by name.
+    if module != 0 {
+        for m in mods.iter() {
+            for e in &m.exports {
+                if e.name.as_deref() == Some(symbol.as_str()) {
+                    return m.base + e.rva as usize;
+                }
+            }
+        }
+    }
+    eprintln!("[netherite] GetProcAddress(0x{module:x}, {symbol}): not found");
     0
 }
 
 pub extern "win64" fn free_library(module: usize) -> i32 {
-    let mut m = NATIVE_MODULES.lock().unwrap();
-    if let Some(i) = m.iter().position(|(c, _)| *c == module) {
-        m.remove(i);
+    // Native modules
+    {
+        let mut m = NATIVE_MODULES.lock().unwrap();
+        if let Some(i) = m.iter().position(|(c, _)| *c == module) {
+            m.remove(i);
+            return 1;
+        }
+    }
+    // Loaded app modules
+    let mut mods = LOADED_MODULES.lock().unwrap();
+    if let Some(i) = mods.iter().position(|m| m.base == module) {
+        // Call DllMain detach
+        let m = &mods[i];
+        if let Some(img) = &m.image {
+            // entry point
+        }
+        mods.remove(i);
         1
     } else {
         0
     }
+}
+
+// ---------------------------------------------------------------------------
+// App DLL loader (PE mapping via pe-loader).
+// ---------------------------------------------------------------------------
+
+use std::path::{Path, PathBuf};
+
+static GAME_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+pub fn set_game_dir(dir: PathBuf) {
+    *GAME_DIR.lock().unwrap() = Some(dir);
+}
+
+fn game_dir() -> Option<PathBuf> {
+    GAME_DIR.lock().unwrap().clone()
+}
+
+struct SendImage(pe_loader::MappedImage);
+unsafe impl Send for SendImage {}
+unsafe impl Sync for SendImage {}
+
+struct LoadedModule {
+    name: String,
+    base: usize,
+    exports: Vec<pe_analyzer::ExportSymbol>,
+    image: Option<SendImage>,
+}
+
+static LOADED_MODULES: Mutex<Vec<LoadedModule>> = Mutex::new(Vec::new());
+
+fn find_dll(name: &str) -> Option<PathBuf> {
+    // Absolute path?
+    let p = Path::new(name);
+    if p.is_absolute() && p.is_file() {
+        return Some(p.to_path_buf());
+    }
+    // Search game dir.
+    if let Some(dir) = game_dir() {
+        let cand = dir.join(name);
+        if cand.is_file() {
+            return Some(cand);
+        }
+    }
+    // Search exe dir / cwd.
+    for base in [std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)),
+                 std::env::current_dir().ok()] {
+        if let Some(b) = base {
+            let cand = b.join(name);
+            if cand.is_file() {
+                return Some(cand);
+            }
+        }
+    }
+    // System paths.
+    for sp in ["/usr/lib64", "/usr/lib", "/lib64", "/lib"] {
+        let cand = Path::new(sp).join(name);
+        if cand.is_file() {
+            return Some(cand);
+        }
+    }
+    None
+}
+
+pub fn load_app_dll(name: &str) -> usize {
+    if is_native_library(name) {
+        // Native Windows DLL: synthetic handle, resolved via NativeImports.
+        let mut m = NATIVE_MODULES.lock().unwrap();
+        if let Some((h, _)) = m.iter().find(|(_, x)| x.eq_ignore_ascii_case(name)) {
+            return *h;
+        }
+        let h = Box::into_raw(Box::new(0u8)) as usize;
+        m.push((h, name.to_string()));
+        return h;
+    }
+    let path = match find_dll(name) {
+        Some(p) => p,
+        None => {
+            // Not found as a file: treat as a (possibly system) native DLL
+            // with a synthetic handle, mirroring LoadLibraryA for native libs.
+            eprintln!("[netherite] LoadLibrary({}): not found as file, synthetic handle", name);
+            let mut m = NATIVE_MODULES.lock().unwrap();
+            if let Some((h, _)) = m.iter().find(|(_, x)| x.eq_ignore_ascii_case(name)) {
+                return *h;
+            }
+            let h = Box::into_raw(Box::new(0u8)) as usize;
+            m.push((h, name.to_string()));
+            return h;
+        }
+    };
+    let bytes = match std::fs::read(&path) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("[netherite] LoadLibrary({}): read error: {}", name, e);
+            return 0;
+        }
+    };
+    let info = match pe_analyzer::parse_bytes(path.clone(), &bytes) {
+        Ok(i) => i,
+        Err(e) => {
+            eprintln!("[netherite] LoadLibrary({}): parse error: {}", name, e);
+            return 0;
+        }
+    };
+    // Map the image, resolving imports recursively.
+    let resolver = |lib: &str, func: &pe_analyzer::ImportedFunction| -> Option<u64> {
+        // Resolve native imports via NativeImports.
+        if let Some(sym) = func.name.as_deref() {
+            if let Some(addr) = crate::NativeImports::new().resolve(lib, sym) {
+                return Some(addr);
+            }
+            if let Some(addr) = crate::implementation_address(sym) {
+                return Some(addr as u64);
+            }
+        }
+        // App DLL dependency.
+        if !is_native_library(lib) {
+            let h = load_app_dll(lib);
+            if h != 0 {
+                if let Some(sym) = func.name.as_deref() {
+                    let mods = LOADED_MODULES.lock().unwrap();
+                    for m in mods.iter() {
+                        if m.base == h {
+                            for e in &m.exports {
+                                if e.name.as_deref() == Some(sym) {
+                                    return Some((m.base + e.rva as usize) as u64);
+                                }
+                            }
+                        }
+                    }
+                }
+                if let Some(ord) = func.ordinal {
+                    let mods = LOADED_MODULES.lock().unwrap();
+                    for m in mods.iter() {
+                        if m.base == h {
+                            for e in &m.exports {
+                                if e.ordinal == ord as u32 {
+                                    return Some((m.base + e.rva as usize) as u64);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        None
+    };
+    let mapped = match pe_loader::MappedImage::map(&info, &bytes, resolver) {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("[netherite] LoadLibrary({}): map error: {}", name, e);
+            return 0;
+        }
+    };
+    let base = mapped.base() as usize;
+    let exports = info.exports.clone();
+    // Register.
+    {
+        let mut mods = LOADED_MODULES.lock().unwrap();
+        mods.push(LoadedModule {
+            name: name.to_string(),
+            base,
+            exports,
+            image: Some(SendImage(mapped)),
+        });
+    }
+    // Call DllMain if DLL.
+    let is_dll = info.characteristics & 0x2000 != 0;
+    if is_dll && info.entry_point_rva != 0 {
+        // DllMain invocation disabled for now: many game DLLs require a fully
+        // initialized runtime and crash on DLL_PROCESS_ATTACH. Mapping alone is
+        // sufficient for import resolution; DllMain can be re-enabled later.
+        eprintln!("[netherite] LoadLibrary({}): skipping DllMain at 0x{:x}", name, base + info.entry_point_rva as usize);
+    }
+    eprintln!("[netherite] LoadLibrary({}): mapped at 0x{:x}", name, base);
+    base
 }

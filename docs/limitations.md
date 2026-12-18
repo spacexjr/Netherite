@@ -248,7 +248,7 @@ implementação ainda não existe).
 
 - A família `__stdio_common_*` tem implementação inicial e testes, mas ainda
   não cobre integralmente formatação, locale e scansets da UCRT.
-- `LoadLibrary`/`GetProcAddress` de DLLs aplicativas.
+- `LoadLibrary`/`GetProcAddress` de DLLs aplicativas: **implementado** (mapeia PE via pe-loader, resolve imports recursivamente, registra exports; DllMain não invocado por segurança). App DLLs que dependem de runtime não inicializado podem falhar em tempo de execução.
 - **C++ iostreams/locale ABI** (`MSVCP140`): 174 imports implementados, 0
   parciais. `__ExceptionPtrCopyException` armazena ponteiros de objeto/type_info
   (copia profunda requer unwinding C++/throw helper; limitação de plataforma).

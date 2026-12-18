@@ -163,6 +163,7 @@ fn main() {
         std::process::exit(2);
     }
     let exe = dir.join(GAME_MARKER);
+    win32_runtime::library::set_game_dir(dir.clone());
 
     println!("netherite-run — map the original PE, stop before execution\n");
     println!("target: {}", exe.display());
