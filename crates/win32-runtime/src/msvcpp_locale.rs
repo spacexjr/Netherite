@@ -45,11 +45,11 @@ use std::sync::{Mutex, OnceLock};
 /// slot 2  virtual _Facet_base* _Decref() noexcept
 /// ```
 ///
-/// `_Decref` returns `this` when the count reaches zero — the caller then runs
-/// `delete _Target->_Decref()` (`_Facet_guard`, `_Fac_node`), so slot 0 is
-/// invoked with the delete flag. Getting this order wrong makes the game call
-/// a non-destructor slot and dereference whatever it returns; that fault was
-/// observed at `Minecraft.Windows.exe+0x2424566` before this fix.
+/// `_Decref` never returns `this`: all facets are process-lifetime, so the
+/// game's `delete _Target->_Decref()` (`_Facet_guard`, `_Fac_node`) becomes
+/// `delete nullptr` (a no-op). Returning `this` caused the game to call
+/// slot 0 on a potentially freed/zeroed object, crashing at
+/// `Minecraft.Windows.exe+0x2424566` (`mov (%rcx),%r8` with null vtable).
 ///
 /// Our facets are process-lifetime singletons, so the destructor never frees.
 /// Leaking is safe; a dangling vtable pointer is not.
@@ -81,10 +81,10 @@ unsafe extern "win64" fn facet_incref(this: *mut u8) {
     *refs = refs.wrapping_add(1);
 }
 
-/// `_Facet_base* locale::facet::_Decref()` — returns `this` when the reference
-/// count reaches zero, exactly like the MSVC implementation. The caller then
-/// invokes the deleting destructor (slot 0), which for our facets is a no-op:
-/// the object is never freed, so no dangling pointer can appear.
+/// `_Facet_base* locale::facet::_Decref()` — never returns `this`.
+/// All facets are process-lifetime; returning `this` caused the game to call
+/// `delete this` on a potentially freed/zeroed object, crashing at
+/// `Minecraft.Windows.exe+0x2424566`. The caller's `delete nullptr` is a no-op.
 unsafe extern "win64" fn facet_decref(this: *mut u8) -> *mut u8 {
     if this.is_null() {
         return std::ptr::null_mut();
@@ -93,13 +93,15 @@ unsafe extern "win64" fn facet_decref(this: *mut u8) -> *mut u8 {
     // The count is unsigned in MSVC, so decrementing zero wraps and reports
     // "nothing to delete" (`_MT_DECR` + `== 0`). Saturating would return the
     // facet again and hand a live singleton to the deleting destructor.
+    // FACETS ARE PROCESS-LIFETIME: never return `this` from `_Decref`.
+    // Returning `this` causes the game to call `delete this` (vtable slot 0),
+    // which frees the facet. If the facet is shared (classic locale) or
+    // already freed, this is a use-after-free: the vtable pointer is null
+    // and the game crashes at `image+0x2424566` (`delete _Target->_Decref()`).
+    // Leaking facets is safe; a dangling vtable pointer is not.
     let refs = unsafe { &mut *facet_refs(this) };
     *refs = refs.wrapping_sub(1);
-    if *refs == 0 {
-        this
-    } else {
-        std::ptr::null_mut()
-    }
+    std::ptr::null_mut()
 }
 
 unsafe extern "win64" fn facet_destroy(this: *mut u8) {
@@ -2484,10 +2486,11 @@ mod tests {
         facet_incref_export(facet);
         // SAFETY: `facet` is a zeroed buffer of facet size.
         assert_eq!(unsafe { *facet_refs(facet) }, 2);
-        // `_Decref` returns `this` only when the count reaches zero.
+        // `_Decref` never returns `this`: facets are process-lifetime and
+        // are never freed through `_Decref` (avoids use-after-free crash).
         assert_eq!(facet_decref_export(facet), std::ptr::null_mut());
         assert_eq!(unsafe { *facet_refs(facet) }, 1);
-        assert_eq!(facet_decref_export(facet), facet);
+        assert_eq!(facet_decref_export(facet), std::ptr::null_mut());
         assert_eq!(unsafe { *facet_refs(facet) }, 0);
         // A zero count stays zero and reports "nothing to delete".
         assert_eq!(facet_decref_export(facet), std::ptr::null_mut());
@@ -2496,8 +2499,8 @@ mod tests {
     #[test]
     fn facet_vtable_slots_follow_the_msvc_order() {
         // `stl/inc/xfacet`: slot 0 is `~_Facet_base`, slot 1 `_Incref`,
-        // slot 2 `_Decref`. Calling slot 2 as `_Decref` must return the facet
-        // when the count reaches zero, then the caller runs slot 0.
+        // slot 2 `_Decref`. Calling slot 2 as `_Decref` never returns the
+        // facet (process-lifetime); the caller never runs slot 0.
         let table = ctype_vtbl();
         // SAFETY: the table was built by `ctype_vtbl` with 12 slots.
         unsafe {
@@ -2510,7 +2513,8 @@ mod tests {
             // SAFETY: slot 2 holds that signature.
             unsafe { std::mem::transmute(*table.add(2)) };
         // SAFETY: `facet` is a live `CtypeFacet` with one reference.
-        assert_eq!(unsafe { decref(facet) }, facet);
+        // `_Decref` never returns `this` (facets are process-lifetime).
+        assert_eq!(unsafe { decref(facet) }, std::ptr::null_mut());
     }
 
     #[test]
@@ -3061,16 +3065,15 @@ mod tests {
     }
 
     #[test]
-    fn decref_reaches_zero_and_frees_registered_facets() {
+    fn decref_never_returns_this_for_process_lifetime_facets() {
         let facet = alloc_collate_facet(classic_locale_data());
         let table = unsafe { *(facet as *const *const usize) };
         let decref: unsafe extern "win64" fn(*mut u8) -> *mut u8 =
             unsafe { std::mem::transmute(*table.add(2)) };
-        assert_eq!(unsafe { decref(facet) }, facet);
-        // The deleting destructor (slot 0) frees the block we allocated.
-        let destroy: unsafe extern "win64" fn(*mut u8) =
-            unsafe { std::mem::transmute(*table.add(0)) };
-        unsafe { destroy(facet) };
+        // `_Decref` never returns `this`: facets are process-lifetime.
+        assert_eq!(unsafe { decref(facet) }, std::ptr::null_mut());
+        // The facet can still be freed explicitly via `dealloc_facet`.
+        unsafe { dealloc_facet(facet as *mut CollateFacet) };
         assert!(unregister_owned_facet(facet as usize).is_none());
     }
 }
