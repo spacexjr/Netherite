@@ -201,6 +201,59 @@ impl Default for EventReader {
     }
 }
 
+/// Dispositivo evdev (abre /dev/input/eventN e lê eventos).
+pub struct EvdevDevice {
+    path: std::path::PathBuf,
+    file: std::fs::File,
+}
+
+impl EvdevDevice {
+    /// Abre um dispositivo evdev pelo caminho.
+    pub fn open(path: impl AsRef<std::path::Path>) -> Result<Self, InputError> {
+        use std::fs::OpenOptions;
+        let path = path.as_ref().to_path_buf();
+        let file = OpenOptions::new().read(true).open(&path)?;
+        Ok(Self { path, file })
+    }
+
+    /// Lê até `max` eventos disponíveis (não bloqueante se O_NONBLOCK).
+    pub fn read_events(&mut self, max: usize) -> Result<Vec<InputEvent>, InputError> {
+        use std::io::Read;
+        let mut buf = vec![0u8; InputEvent::SIZE * max];
+        let n = self.file.read(&mut buf)?;
+        let mut out = Vec::new();
+        let mut off = 0;
+        while off + InputEvent::SIZE <= n {
+            let ev = InputEvent::from_bytes(&buf[off..])?;
+            out.push(ev);
+            off += InputEvent::SIZE;
+        }
+        Ok(out)
+    }
+
+    pub fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+}
+
+
+/// Lista caminhos /dev/input/event* disponíveis.
+pub fn list_event_devices() -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    if let Ok(entries) = std::fs::read_dir("/dev/input") {
+        for e in entries.flatten() {
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with("event") {
+                out.push(e.path());
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;
