@@ -159,6 +159,21 @@ unsafe extern "system" fn sc_get_device(_this: *mut c_void, _a: *const Guid, _b:
 
 unsafe extern "system" fn sc_present(_this: *mut c_void, sync_interval: u32, flags: u32) -> HRESULT {
     eprintln!("[netherite] DXGI SwapChain::Present (sync={}, flags={})", sync_interval, flags);
+    // Look up the graphics context for this swapchain and present.
+    let ctx_ptr = unsafe {
+        SWAPCHAIN_GRAPHICS.get(&(_this as usize)).copied()
+    };
+    if let Some(ctx) = ctx_ptr {
+        if !ctx.is_null() {
+            unsafe {
+                let c = &mut *ctx;
+                match c.present() {
+                    Ok(()) => {}
+                    Err(e) => eprintln!("[netherite] Vulkan present failed: {}", e),
+                }
+            }
+        }
+    }
     S_OK
 }
 unsafe extern "system" fn sc_get_buffer(_this: *mut c_void, _buf: u32, _riid: *const Guid, pp_surf: *mut *mut c_void) -> HRESULT {
@@ -307,6 +322,15 @@ unsafe extern "system" fn ctx_clear_render_target_view(_this: *mut c_void, _a0: 
     if !_a1.is_null() {
         let c = unsafe { std::slice::from_raw_parts(_a1 as *const f32, 4) };
         eprintln!("[netherite] D3D11 ClearRenderTargetView: {:?}", c);
+        unsafe {
+            if !GLOBAL_GRAPHICS.is_null() {
+                let g = &mut *GLOBAL_GRAPHICS;
+                g.set_clear_color(c[0], c[1], c[2], c[3]);
+                if let Err(e) = g.clear_color() {
+                    eprintln!("[netherite] Vulkan clear_color failed: {}", e);
+                }
+            }
+        }
     }
 }
 
@@ -717,6 +741,95 @@ static mut SC_VTABLE: [*const (); 18] = [
     sc_get_last_present_count as *const (),
 ];
 
+// ---------- IDXGIFactory vtable ----------
+
+unsafe extern "system" fn factory_qi(_this: *mut c_void, _riid: *const Guid, ppv: *mut *mut c_void) -> HRESULT {
+    if !ppv.is_null() { unsafe { *ppv = std::ptr::null_mut() }; }
+    E_NOTIMPL
+}
+unsafe extern "system" fn factory_addref(_this: *mut c_void) -> u32 { 1 }
+unsafe extern "system" fn factory_release(_this: *mut c_void) -> u32 { 0 }
+
+unsafe extern "system" fn factory_set_private_data(_this: *mut c_void, _a: *const Guid, _b: u32, _c: *const c_void) -> HRESULT { E_NOTIMPL }
+unsafe extern "system" fn factory_set_private_data_interface(_this: *mut c_void, _a: *const Guid, _b: *const c_void) -> HRESULT { E_NOTIMPL }
+unsafe extern "system" fn factory_get_private_data(_this: *mut c_void, _a: *const Guid, _b: *mut u32, _c: *mut c_void) -> HRESULT { E_NOTIMPL }
+unsafe extern "system" fn factory_get_parent(_this: *mut c_void, _a: *const Guid, _b: *mut *mut c_void) -> HRESULT { E_NOTIMPL }
+
+unsafe extern "system" fn factory_enum_adapters(_this: *mut c_void, _idx: u32, pp_adapter: *mut *mut c_void) -> HRESULT {
+    eprintln!("[netherite] DXGI Factory::EnumAdapters");
+    if !pp_adapter.is_null() { unsafe { *pp_adapter = std::ptr::null_mut() }; }
+    E_NOTIMPL
+}
+
+unsafe extern "system" fn factory_make_window_association(_this: *mut c_void, _hwnd: *mut c_void, _flags: u32) -> HRESULT { E_NOTIMPL }
+unsafe extern "system" fn factory_get_window_association(_this: *mut c_void, _hwnd: *mut *mut c_void) -> HRESULT { E_NOTIMPL }
+
+unsafe extern "system" fn factory_create_swap_chain(
+    _this: *mut c_void,
+    _device: *mut c_void,
+    _desc: *const c_void,
+    pp_swapchain: *mut *mut c_void,
+) -> HRESULT {
+    eprintln!("[netherite] DXGI Factory::CreateSwapChain");
+    // Create a swapchain instance with a Vulkan graphics context.
+    let mut ctx = match graphics::GraphicsContext::new_auto(640, 480) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("[netherite] DXGI CreateSwapChain: graphics init failed: {}", e);
+            if !pp_swapchain.is_null() { unsafe { *pp_swapchain = std::ptr::null_mut() }; }
+            return E_FAIL;
+        }
+    };
+    // Leak the graphics context into a Box so it lives.
+    let ctx_box = Box::new(ctx);
+    let ctx_ptr = Box::leak(ctx_box) as *mut graphics::GraphicsContext;
+    // Store in a global for Present to access. (Simplified: store in swapchain instance.)
+    let sc = Box::new(ComInstance {
+        vtable: unsafe { SC_VTABLE.as_ptr() as *const c_void },
+    });
+    let sc_ptr = Box::leak(sc) as *mut ComInstance as *mut c_void;
+    // We need to associate the graphics context with the swapchain. Use a side table.
+    SWAPCHAIN_GRAPHICS.insert(sc_ptr as usize, ctx_ptr);
+    unsafe { GLOBAL_GRAPHICS = ctx_ptr };
+    if !pp_swapchain.is_null() {
+        unsafe { *pp_swapchain = sc_ptr };
+    }
+    S_OK
+}
+
+unsafe extern "system" fn factory_create_software_adapter(_this: *mut c_void, _a: *mut c_void, _b: *mut *mut c_void) -> HRESULT { E_NOTIMPL }
+
+// Side table: swapchain ptr -> graphics context ptr.
+static mut SWAPCHAIN_GRAPHICS: std::collections::BTreeMap<usize, *mut graphics::GraphicsContext> =
+    std::collections::BTreeMap::new();
+
+// Global graphics context for ClearRenderTargetView (set by CreateSwapChain).
+static mut GLOBAL_GRAPHICS: *mut graphics::GraphicsContext = std::ptr::null_mut();
+
+static mut FACTORY_VTABLE: [*const (); 20] = [
+    factory_qi as *const (),
+    factory_addref as *const (),
+    factory_release as *const (),
+    factory_set_private_data as *const (),
+    factory_set_private_data_interface as *const (),
+    factory_get_private_data as *const (),
+    factory_get_parent as *const (),
+    factory_enum_adapters as *const (),
+    factory_make_window_association as *const (),
+    factory_get_window_association as *const (),
+    factory_create_swap_chain as *const (),
+    factory_create_software_adapter as *const (),
+    // fill rest with not_impl stubs
+    factory_qi as *const (),
+    factory_qi as *const (),
+    factory_qi as *const (),
+    factory_qi as *const (),
+    factory_qi as *const (),
+    factory_qi as *const (),
+    factory_qi as *const (),
+    factory_qi as *const (),
+];
+
 // ---------- D3D11CreateDevice export ----------
 
 #[no_mangle]
@@ -761,10 +874,14 @@ pub extern "win64" fn CreateDXGIFactory(
     pp_factory: *mut *mut c_void,
 ) -> HRESULT {
     eprintln!("[netherite] CreateDXGIFactory called");
+    let factory = Box::new(ComInstance {
+        vtable: unsafe { FACTORY_VTABLE.as_ptr() as *const c_void },
+    });
+    let ptr = Box::leak(factory) as *mut ComInstance as *mut c_void;
     if !pp_factory.is_null() {
-        unsafe { *pp_factory = std::ptr::null_mut() };
+        unsafe { *pp_factory = ptr };
     }
-    E_NOTIMPL
+    S_OK
 }
 
 #[no_mangle]
@@ -773,10 +890,14 @@ pub extern "win64" fn CreateDXGIFactory1(
     pp_factory: *mut *mut c_void,
 ) -> HRESULT {
     eprintln!("[netherite] CreateDXGIFactory1 called");
+    let factory = Box::new(ComInstance {
+        vtable: unsafe { FACTORY_VTABLE.as_ptr() as *const c_void },
+    });
+    let ptr = Box::leak(factory) as *mut ComInstance as *mut c_void;
     if !pp_factory.is_null() {
-        unsafe { *pp_factory = std::ptr::null_mut() };
+        unsafe { *pp_factory = ptr };
     }
-    E_NOTIMPL
+    S_OK
 }
 
 #[no_mangle]
