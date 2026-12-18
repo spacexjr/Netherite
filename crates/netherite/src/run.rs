@@ -903,29 +903,48 @@ fn main() {
         extern "win64" fn guard_logger(target: usize) {
             eprintln!("[guard] dispatch invoked target=0x{target:x}");
         }
+        // Safe guard dispatch: only jump if target is in the PE .text section.
+        // Otherwise return 0 (failure) instead of executing data. This prevents
+        // crashes when an instance's vtable is a data block (self-referential).
+        // provenance: reconstructed — evidence: recurring segv where guard
+        // target = malloc'd block (0x...d280 etc.)
+        let text_start = mapped.base() + 0x1000;
+        let text_end = mapped.base() + 0xeec7a86;
         let guard_disp = unsafe {
             let p = libc_mmap(0x1000);
-            // push rax ; push rcx ; push rdx ; push r8 ; push r9
             let mut i = 0usize;
-            p.add(i).write(0x50); i += 1; // push rax
-            p.add(i).write(0x51); i += 1; // push rcx
-            p.add(i).write(0x52); i += 1; // push rdx
-            p.add(i).write(0x41); p.add(i+1).write(0x50); i += 2; // push r8
-            p.add(i).write(0x41); p.add(i+1).write(0x51); i += 2; // push r9
-            // mov rcx, rax  (48 89 c1)
-            p.add(i).write(0x48); p.add(i+1).write(0x89); p.add(i+2).write(0xc1); i += 3;
-            // mov rax, imm64 (logger) ; call rax
-            p.add(i).write(0x48); p.add(i+1).write(0xb8); i += 2;
-            (p.add(i) as *mut u64).write(guard_logger as *const () as u64); i += 8;
-            p.add(i).write(0xff); p.add(i+1).write(0xd0); i += 2; // call rax
-            // pop r9 ; pop r8 ; pop rdx ; pop rcx ; pop rax
-            p.add(i).write(0x41); p.add(i+1).write(0x59); i += 2; // pop r9
-            p.add(i).write(0x41); p.add(i+1).write(0x58); i += 2; // pop r8
-            p.add(i).write(0x5a); i += 1; // pop rdx
-            p.add(i).write(0x59); i += 1; // pop rcx
-            p.add(i).write(0x58); i += 1; // pop rax
+            // cmp rax, text_start ; jb fail
+            // mov rcx, text_start ; ... use subtraction
+            // Simpler: if rax < text_start -> fail; if rax >= text_end -> fail
+            // cmp rax, imm64 (text_start)
+            p.add(i).write(0x48); p.add(i+1).write(0x3d); i += 2; // cmp rax, imm32? no, need 64
+            // use: mov rcx, imm64; cmp rax, rcx
+            // Actually rewrite: mov rcx, text_start (48 b9); cmp rax, rcx (48 39 c8); jb fail
+            // Let's do it cleanly:
+            i = 0;
+            // mov rcx, text_start
+            p.add(i).write(0x48); p.add(i+1).write(0xb9); i += 2;
+            (p.add(i) as *mut u64).write(text_start as u64); i += 8;
+            // cmp rax, rcx
+            p.add(i).write(0x48); p.add(i+1).write(0x39); p.add(i+2).write(0xc8); i += 3;
+            // jb fail (offset patched later)
+            p.add(i).write(0x72); let jb_off = i+1; i += 2;
+            // mov rcx, text_end
+            p.add(i).write(0x48); p.add(i+1).write(0xb9); i += 2;
+            (p.add(i) as *mut u64).write(text_end as u64); i += 8;
+            // cmp rax, rcx
+            p.add(i).write(0x48); p.add(i+1).write(0x39); p.add(i+2).write(0xc8); i += 3;
+            // jae fail (offset patched later)
+            p.add(i).write(0x73); let jae_off = i+1; i += 2;
             // jmp rax
             p.add(i).write(0xff); p.add(i+1).write(0xe0); i += 2;
+            // fail: xor rax, rax ; ret
+            let fail_addr = i;
+            // patch jb offset: target = fail_addr, current next = jb_off+1
+            (p.add(jb_off) as *mut i8).write((fail_addr as isize - (jb_off as isize + 1)) as i8);
+            (p.add(jae_off) as *mut i8).write((fail_addr as isize - (jae_off as isize + 1)) as i8);
+            p.add(i).write(0x48); p.add(i+1).write(0x31); p.add(i+2).write(0xc0); i += 3; // xor rax, rax
+            p.add(i).write(0xc3); i += 1; // ret
             p
         };
         unsafe {
@@ -939,6 +958,55 @@ fn main() {
         }
         // Verify the slot readback.
         let slot_val = unsafe { *(guard_slot as *const u64) };
+        // Re-enable the table entry (was nulled previously); we now hook the
+        // function itself instead.
+        let slot_72bcd0 = mapped.base() + 0xf9a4368;
+        let sp = (slot_72bcd0 & !0xfff) as usize;
+        unsafe { mprotect(sp, 0x2000, 7) };
+        unsafe { (slot_72bcd0 as *mut u64).write(mapped.base() + 0x72bcd0) };
+
+        // Hook 0x14072bcd0: it allocates a 0x58 block, makes it self-referential
+        // ([block]=block) and stores it in TLS slot 0xbf8. Later code reads
+        // TLS 0xbf8 as an instance and calls vtable[1] on it, executing the
+        // block's second qword (data) -> crash. Fix: point [block] at the real
+        // vtable 0x14f09f000 (relocated) so vtable[1] = alloc_hook (patched),
+        // and replicate the TLS setup.
+        // provenance: reconstructed — evidence: disassembly of 0x14072bcd0
+        // (allocates 0x58, stores at tls+0xbf8, zeros 0xc08..0xc58).
+        extern "win64" fn hook_14072bcd0_impl() -> usize {
+            let block = win32_runtime::heap::malloc(0x58);
+            unsafe { std::ptr::write_bytes(block, 0, 0x58) };
+            let vtable = unsafe { IMAGE_BASE + 0xf09f000 };
+            unsafe { *(block as *mut usize) = vtable };
+            let tls_slots = win32_runtime::tls::slots_ptr() as usize;
+            if tls_slots != 0 {
+                let tls_data = unsafe { (tls_slots as *const usize).read() };
+                if tls_data != 0 {
+                    unsafe {
+                        (tls_data as *mut usize).add(0xbf8 / 8).write(block as usize);
+                        for off in (0xc08..0xc58).step_by(8) {
+                            (tls_data as *mut u64).add(off / 8).write(0);
+                        }
+                        (tls_data as *mut u64).add(0xc50 / 8).write(0);
+                    }
+                }
+            }
+            block as usize
+        }
+        let target_72bcd0 = mapped.base() + 0x72bcd0;
+        let page_72bcd0 = (target_72bcd0 & !0xfff) as usize;
+        unsafe { mprotect(page_72bcd0, 0x2000, 7) };
+        let hook_72bcd0_addr = hook_14072bcd0_impl as *const () as usize;
+        unsafe {
+            let ptr = target_72bcd0 as *mut u8;
+            ptr.write(0x48);
+            ptr.add(1).write(0xb8);
+            (ptr.add(2) as *mut u64).write(hook_72bcd0_addr as u64);
+            ptr.add(10).write(0xff);
+            ptr.add(11).write(0xe0);
+        }
+        eprintln!("[run.rs] patched 0x{:x} (image+0x72bcd0) with TLS-init hook", target_72bcd0);
+
         eprintln!(
             "[run.rs] _guard_dispatch_icall slot 0x{:x} -> dispatcher 0x{:x} (jmp rax); readback=0x{:x}",
             guard_slot, guard_disp as usize, slot_val
@@ -948,27 +1016,60 @@ fn main() {
         let thunk_bytes = unsafe { (thunk_addr as *const u8).read() };
         eprintln!("[run.rs] thunk at 0x{:x} byte0=0x{:x}", thunk_addr, thunk_bytes);
 
-        // Patch instance 0x15233de18's vtable slot 1 (allocator) to a working
-        // malloc-based allocator. The original 0x1409bb7e0 returns garbage (0x90)
-        // in our environment because its thread-local cache is not initialised,
-        // which crashes the caller at image+0x73118 (movups [rax]).
-        // provenance: reconstructed — evidence: disassembly of 0x1400730c0
-        // (calls instance.vtable[1](instance, 0x20), expects a 0x20-byte buffer)
-        // and instance/vtable layout above (vtable 0x14f09f000, slot1=0x1409bb7e0).
-        extern "win64" fn alloc_hook_730c0(_rcx: usize, rdx: usize) -> usize {
+        // Keep vtable[1] = 0x1409bb7e0 (PE .text, passes guard range check).
+        // The function entry is patched below to a working Rust allocator.
+        let vtable_slot1 = mapped.base() + 0xf09f008;
+        let vtable_page = (vtable_slot1 & !0xfff) as usize;
+        unsafe { mprotect(vtable_page, 0x2000, 7) };
+        unsafe { (vtable_slot1 as *mut u64).write(mapped.base() + 0x9bb7e0) };
+
+        // Hook 0x1409bb7e0 entry -> Rust allocator (pure malloc, no TLS cache).
+        // provenance: reconstructed — evidence: disassembly 0x1400730c0 needs
+        // vtable[1](instance, size) to return a zeroed buffer.
+        extern "win64" fn alloc_hook_bb7e0(_rcx: usize, rdx: usize) -> usize {
             let size = if rdx == 0 { 0x20 } else { rdx };
             let p = win32_runtime::heap::malloc(size + 0x10);
             unsafe { std::ptr::write_bytes(p, 0, size + 0x10) };
+            // Set vtable to the real one so COM calls don't deref null.
+            unsafe { *(p as *mut usize) = IMAGE_BASE + 0xf09f000 };
             p as usize
         }
-        let vtable_slot1 = mapped.base() + 0xf09f008; // 0x14f09f000 + 8
-        let vtable_page = (vtable_slot1 & !0xfff) as usize;
-        unsafe { mprotect(vtable_page, 0x2000, 7) };
-        unsafe { (vtable_slot1 as *mut u64).write(alloc_hook_730c0 as *const () as u64) };
-        eprintln!(
-            "[run.rs] patched vtable slot1 at 0x{:x} -> alloc_hook (was 0x1409bb7e0)",
-            vtable_slot1
-        );
+        let target_bb7e0 = mapped.base() + 0x9bb7e0;
+        let page_bb7e0 = (target_bb7e0 & !0xfff) as usize;
+        unsafe { mprotect(page_bb7e0, 0x2000, 7) };
+        let hook_bb7e0_addr = alloc_hook_bb7e0 as *const () as usize;
+        unsafe {
+            let ptr = target_bb7e0 as *mut u8;
+            ptr.write(0x48);
+            ptr.add(1).write(0xb8);
+            (ptr.add(2) as *mut u64).write(hook_bb7e0_addr as u64);
+            ptr.add(10).write(0xff);
+            ptr.add(11).write(0xe0);
+        }
+        eprintln!("[run.rs] patched 0x{:x} (image+0x9bb7e0) -> alloc_hook (PE addr stays in vtable)", target_bb7e0);
+
+        // Hook 0x1409bb890 (vtable[2] of instance 0x15233de18): it calls guard
+        // dispatch with a possibly-null target. Hook to a no-op returning 0 to
+        // avoid the deliberate trap path.
+        // provenance: reconstructed — evidence: segv rip=0x1409bb8a5, fault=0.
+        extern "win64" fn hook_1409bb890_impl(_rcx: usize, _rdx: usize) -> usize { 0 }
+        let target_890 = mapped.base() + 0x9bb890;
+        let page_890 = (target_890 & !0xfff) as usize;
+        unsafe { mprotect(page_890, 0x2000, 7) };
+        let hook_890_addr = hook_1409bb890_impl as *const () as usize;
+        unsafe {
+            let ptr = target_890 as *mut u8;
+            ptr.write(0x48);
+            ptr.add(1).write(0xb8);
+            (ptr.add(2) as *mut u64).write(hook_890_addr as u64);
+            ptr.add(10).write(0xff);
+            ptr.add(11).write(0xe0);
+        }
+        eprintln!("[run.rs] patched 0x{:x} (image+0x9bb890) -> no-op", target_890);
+
+        // Debug: read vtable slot1 at runtime.
+        let vs = unsafe { (mapped.base() + 0xf09f008) as *const u64 };
+        eprintln!("[run.rs] vtable[1] at runtime = 0x{:x}", unsafe { *vs });
 
         let code = unsafe { mapped.call_entry() };
         println!("entry point returned {code} (0x{code:x})");
