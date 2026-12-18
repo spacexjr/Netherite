@@ -221,6 +221,16 @@ guid_const!(
     0x4A94,
     [0xA1, 0x19, 0x4C, 0x43, 0xF9, 0xEB, 0x5B, 0x74]
 );
+// Xbl interface selector (second GUID passed by thunk 0x14e937c40, slot 0x18).
+// IID_0DD112AC is the API-set; B09D803C is the interface selector.
+// Evidence: objdump of thunk 0x14e937c40 (contextDuplicateHandle, 2 args).
+guid_const!(
+    IID_B09D803C_2414_4A05_82C6_66DFDC9E9A44,
+    0xB09D_803C,
+    0x2414,
+    0x4A05,
+    [0x82, 0xC6, 0x66, 0xDF, 0xDC, 0x9E, 0x9A, 0x44]
+);
 
 /// Per-IID evidence from the thunk analysis.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -727,6 +737,9 @@ pub fn vtable_for(iid: &Guid) -> Option<*const c_void> {
     }
     if *iid == IID_CEF4FAC0_7676_4A94_A119_4C43F9EB5B74 {
         return Some(hidden_vtable_ptr());
+    }
+    if *iid == IID_B09D803C_2414_4A05_82C6_66DFDC9E9A44 {
+        return Some(xbl_vtable_ptr());
     }
     IMPLEMENTED_VTABLES
         .iter()
@@ -1245,6 +1258,156 @@ fn build_hidden_vtable() -> *const c_void {
     Box::leak(v).as_ptr() as *const c_void
 }
 
+// ---------------------------------------------------------------------------
+// Xbl interface (IID B09D803C… / API-set 0DD112AC…)
+//
+// provenance: reconstructed — evidence: objdump of thunks 0x14e937c40 (slot 0x18),
+// 0x14e937cc4 (slot 0x20), 0x14e937e40 (slot 0x40); RTTI strings XblApiWrapper::context*.
+// Only three slots are confirmed (contextCreateHandle, contextCloseHandle,
+// contextDuplicateHandle); the rest are honest E_NOTIMPL stubs.
+// ---------------------------------------------------------------------------
+
+/// A real XblContext handle backed by the active account.
+#[repr(C)]
+pub struct XblContextHandle {
+    pub xuid: u64,
+}
+
+
+unsafe extern "system" fn xbl_query_interface(
+    _this: *mut c_void,
+    _riid: *const Guid,
+    ppv: *mut *mut c_void,
+) -> HRESULT {
+    if !ppv.is_null() {
+        unsafe { *ppv = std::ptr::null_mut() };
+    }
+    E_NOINTERFACE
+}
+
+unsafe extern "system" fn xbl_add_ref(_this: *mut c_void) -> u32 {
+    1
+}
+
+unsafe extern "system" fn xbl_release(_this: *mut c_void) -> u32 {
+    0
+}
+
+// slot 0x18 — contextDuplicateHandle: HRESULT(XblContext*, XblContext**).
+unsafe extern "system" fn xbl_slot_0x18(
+    _this: *mut c_void,
+    in_ctx: *mut XblContextHandle,
+    out_ctx: *mut *mut XblContextHandle,
+) -> HRESULT {
+    if out_ctx.is_null() {
+        return E_INVALIDARG;
+    }
+    let src = if !in_ctx.is_null() {
+        in_ctx
+    } else {
+        return E_INVALIDARG;
+    };
+    let dup = Box::new(XblContextHandle {
+        xuid: unsafe { (*src).xuid },
+    });
+    unsafe { *out_ctx = Box::leak(dup) };
+    0 // S_OK
+}
+
+// slot 0x20 — contextCloseHandle: void(XblContext*).
+unsafe extern "system" fn xbl_slot_0x20(_this: *mut c_void, ctx: *mut XblContextHandle) {
+    if !ctx.is_null() {
+        // Drop the boxed context.
+        let _ = unsafe { Box::from_raw(ctx) };
+    }
+}
+
+// slot 0x40 — contextCreateHandle: HRESULT(XUserHandle*, XblContext**).
+unsafe extern "system" fn xbl_slot_0x40(
+    _this: *mut c_void,
+    user_handle: *mut XUserHandle,
+    out_ctx: *mut *mut XblContextHandle,
+) -> HRESULT {
+    if out_ctx.is_null() {
+        return E_INVALIDARG;
+    }
+    // Get xuid from the user handle if available.
+    let xuid = if !user_handle.is_null() && !is_closed(user_handle as *mut c_void) {
+        unsafe { (*user_handle).xuid }
+    } else {
+        // Fall back to global account.
+        match xuser_handle() {
+            Some(h) => unsafe { (*h).xuid },
+            None => {
+                eprintln!("[netherite] GDK XblContextCreateHandle: no active account");
+                return E_NOTIMPL;
+            }
+        }
+    };
+    if xuid == 0 {
+        eprintln!("[netherite] GDK XblContextCreateHandle: no active account");
+        return E_NOTIMPL;
+    }
+    let ctx = Box::new(XblContextHandle { xuid });
+    unsafe { *out_ctx = Box::leak(ctx) };
+    0 // S_OK
+}
+
+// Default stub for unused slots.
+unsafe extern "system" fn xbl_slot_default(
+    _this: *mut c_void,
+    _a: *mut c_void,
+    _b: *mut c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
+
+fn build_xbl_vtable() -> *const c_void {
+    // The Xbl interface (B09D803C) has slots up to 0x218 (from thunk scan).
+    // We allocate a large enough vtable and fill known slots.
+    let size = 0x220 / 8; // 68 entries
+    let mut v: Box<[usize]> = vec![0usize; size].into_boxed_slice();
+    v[0] = xbl_query_interface as *const () as usize;
+    v[1] = xbl_add_ref as *const () as usize;
+    v[2] = xbl_release as *const () as usize;
+    // slot 0x18 (index 3)
+    if 3 < v.len() {
+        v[3] = xbl_slot_0x18 as *const () as usize;
+    }
+    // slot 0x20 (index 4)
+    if 4 < v.len() {
+        v[4] = xbl_slot_0x20 as *const () as usize;
+    }
+    // slot 0x40 (index 8)
+    if 8 < v.len() {
+        v[8] = xbl_slot_0x40 as *const () as usize;
+    }
+    // All other slots remain 0 (null) — the game should not call them,
+    // but if it does, it will crash. Better to fill with default stub.
+    for i in 0..v.len() {
+        if v[i] == 0 {
+            v[i] = xbl_slot_default as *const () as usize;
+        }
+    }
+    Box::leak(v).as_ptr() as *const c_void
+}
+
+static XBL_VTABLE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+static XBL_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+
+fn xbl_vtable_ptr() -> *const c_void {
+    *XBL_VTABLE_PTR.get_or_init(|| build_xbl_vtable() as usize) as *const c_void
+}
+
+fn xbl_instance_ptr() -> *mut c_void {
+    *XBL_INSTANCE_PTR.get_or_init(|| {
+        let b = Box::new(XUserInstance {
+            vtable: xbl_vtable_ptr(),
+        });
+        Box::leak(b) as *mut XUserInstance as *mut c_void as usize
+    }) as *mut c_void
+}
+
 // Register the vtables.
 
 /// The `QueryApiImpl` export of `xgameruntime.dll`.
@@ -1292,6 +1455,10 @@ pub unsafe extern "system" fn QueryApiImpl(
         || iid == IID_CEF4FAC0_7676_4A94_A119_4C43F9EB5B74
     {
         Some(hidden_instance_ptr())
+    } else if iid2 == IID_B09D803C_2414_4A05_82C6_66DFDC9E9A44
+        || iid == IID_B09D803C_2414_4A05_82C6_66DFDC9E9A44
+    {
+        Some(xbl_instance_ptr())
     } else {
         None
     };
@@ -1419,6 +1586,22 @@ mod tests {
         let first = unsafe { *(out as *const *const c_void) };
         assert_eq!(first, xuser_vtable_ptr());
         assert_ne!(out as usize, xuser_vtable_ptr() as usize);
+    }
+
+    #[test]
+    fn xbl_iid_returns_instance() {
+        let mut out: *mut c_void = std::ptr::null_mut();
+        let hr = unsafe {
+            QueryApiImpl(
+                &IID_0DD112AC_7C24_448C_B92B_3960FB5BD30C,
+                &IID_B09D803C_2414_4A05_82C6_66DFDC9E9A44,
+                &mut out,
+            )
+        };
+        assert_eq!(hr, S_OK);
+        assert!(!out.is_null());
+        let first = unsafe { *(out as *const *const c_void) };
+        assert_eq!(first, xbl_vtable_ptr());
     }
 
     #[test]

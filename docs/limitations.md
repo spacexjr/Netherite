@@ -25,13 +25,17 @@ evidência. "Arquivo criado" não conta como implementação (AGENTS.md §6).
 
 **Existe (atualizado)**
 
-- `QueryApiImpl` entrega vtables para duas interfaces recuperadas: XUser
-  (`01ACD177…`) e a oculta (`CEF4FAC0…`). Slots confirmados implementados;
-  demais slots retornam `E_NOTIMPL` (sem sucesso silencioso). IIDs
-  desconhecidos continuam retornando `REGDB_E_CLASSNOTREG`.
+- `QueryApiImpl` entrega vtables para três interfaces recuperadas: XUser
+  (`01ACD177…`), a oculta (`CEF4FAC0…`) e Xbl (`0DD112AC…`/`B09D803C…`).
+  Slots confirmados implementados; demais slots retornam `E_NOTIMPL` (sem
+  sucesso silencioso). IIDs desconhecidos continuam retornando
+  `REGDB_E_CLASSNOTREG`.
 - Slots XUser implementados: 0x20 `XUserCloseHandle`, 0x38 `XUserAddAsync`,
   0x40 `XUserAddResult`, 0x58 `XUserGetId`/`XUserGetGamertag`, 0xc8, além
   de 0x108/0x110 `Register/UnregisterForChangeEvent` (com dispatch port).
+- Slots Xbl implementados (interface B09D803C): 0x18 `contextDuplicateHandle`,
+  0x20 `contextCloseHandle` (void), 0x40 `contextCreateHandle` (cria contexto
+  a partir do XUser handle ou conta ativa). Demais slots retornam `E_NOTIMPL`.
 - RTTI recuperou 14 nomes de métodos (XalApiWrapper).
 - Client ID próprio validado (perfil Xbox, XUID, perfil Minecraft e
   entitlements obtidos).
@@ -40,7 +44,9 @@ evidência. "Arquivo criado" não conta como implementação (AGENTS.md §6).
 
 - Os outros 5 exports do shim (`InitializeApiImpl`, `InitializeApiImplEx`,
   `InitializeApiImplEx2`, `XErrorReport`, `UninitializeApiImpl`).
-- `XStore*` e multiplayer/conquistas/sessões GDK.
+- `XStore*`: API estática no EXE (sem DLL export), não interponível via
+  `QueryApiImpl`. Requer hooking interno de funções — não implementado.
+- Multiplayer/conquistas/sessões GDK além do contexto Xbl.
 - IIDs adicionais além das duas recuperadas.
 
 **Localizado (evidência, ainda não implementado)**
