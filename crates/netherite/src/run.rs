@@ -10,6 +10,7 @@
 //! Usage: `netherite-run [--game-dir DIR] [--all-imports]`
 
 use audio::AudioOutput;
+use input;
 use pe_loader::{ImportStubs, MappedImage};
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -518,6 +519,23 @@ fn main() {
         win32_runtime::argv::set_command_line(&exe.to_string_lossy());
         win32_runtime::library::set_main_module(mapped.base() as usize);
         segv::install(mapped.base());
+
+        // Connect graphics, audio and input subsystems before entering the PE.
+        println!("\n## Subsystems\n");
+        match graphics::GraphicsContext::new_auto(640, 480) {
+            Ok(ctx) => {
+                println!("graphics: Vulkan context ready ({}x{})", 640, 480);
+                let _ = ctx;
+            }
+            Err(e) => println!("graphics: not available ({e})"),
+        }
+        match audio::detect_backend() {
+            Some(be) => println!("audio: {:?} backend ({})", be, be.command()),
+            None => println!("audio: no backend found"),
+        }
+        let devices = input::list_event_devices();
+        println!("input: {} evdev device(s) found", devices.len());
+
         // Patch 0x14e9836c0 with a hook that logs the return value.
         let target_addr = mapped.base() + 0xe9836c0;
         let page_start = (target_addr & !0xfff) as usize;

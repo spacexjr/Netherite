@@ -594,6 +594,7 @@ dependencies = [
  "dependency-analyzer",
  "gdk-runtime",
  "graphics",
+ "input",
  "pe-analyzer",
  "pe-loader",
  "win32-runtime",
