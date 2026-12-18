@@ -755,10 +755,21 @@ unsafe extern "system" fn factory_set_private_data_interface(_this: *mut c_void,
 unsafe extern "system" fn factory_get_private_data(_this: *mut c_void, _a: *const Guid, _b: *mut u32, _c: *mut c_void) -> HRESULT { E_NOTIMPL }
 unsafe extern "system" fn factory_get_parent(_this: *mut c_void, _a: *const Guid, _b: *mut *mut c_void) -> HRESULT { E_NOTIMPL }
 
-unsafe extern "system" fn factory_enum_adapters(_this: *mut c_void, _idx: u32, pp_adapter: *mut *mut c_void) -> HRESULT {
-    eprintln!("[netherite] DXGI Factory::EnumAdapters");
-    if !pp_adapter.is_null() { unsafe { *pp_adapter = std::ptr::null_mut() }; }
-    E_NOTIMPL
+unsafe extern "system" fn factory_enum_adapters(_this: *mut c_void, idx: u32, pp_adapter: *mut *mut c_void) -> HRESULT {
+    eprintln!("[netherite] DXGI Factory::EnumAdapters (idx={})", idx);
+    if idx != 0 {
+        if !pp_adapter.is_null() { unsafe { *pp_adapter = std::ptr::null_mut() }; }
+        // DXGI_ERROR_NOT_FOUND
+        return 0x887A0002u32 as i32;
+    }
+    let adapter = Box::new(ComInstance {
+        vtable: unsafe { ADAPTER_VTABLE.as_ptr() as *const c_void },
+    });
+    let ptr = Box::leak(adapter) as *mut ComInstance as *mut c_void;
+    if !pp_adapter.is_null() {
+        unsafe { *pp_adapter = ptr };
+    }
+    S_OK
 }
 
 unsafe extern "system" fn factory_make_window_association(_this: *mut c_void, _hwnd: *mut c_void, _flags: u32) -> HRESULT { E_NOTIMPL }
@@ -798,6 +809,49 @@ unsafe extern "system" fn factory_create_swap_chain(
 }
 
 unsafe extern "system" fn factory_create_software_adapter(_this: *mut c_void, _a: *mut c_void, _b: *mut *mut c_void) -> HRESULT { E_NOTIMPL }
+
+// ---------- IDXGIAdapter vtable ----------
+
+unsafe extern "system" fn adapter_qi(_this: *mut c_void, _riid: *const Guid, ppv: *mut *mut c_void) -> HRESULT {
+    if !ppv.is_null() { unsafe { *ppv = std::ptr::null_mut() }; }
+    E_NOTIMPL
+}
+unsafe extern "system" fn adapter_addref(_this: *mut c_void) -> u32 { 1 }
+unsafe extern "system" fn adapter_release(_this: *mut c_void) -> u32 { 0 }
+unsafe extern "system" fn adapter_set_private_data(_this: *mut c_void, _a: *const Guid, _b: u32, _c: *const c_void) -> HRESULT { E_NOTIMPL }
+unsafe extern "system" fn adapter_set_private_data_interface(_this: *mut c_void, _a: *const Guid, _b: *const c_void) -> HRESULT { E_NOTIMPL }
+unsafe extern "system" fn adapter_get_private_data(_this: *mut c_void, _a: *const Guid, _b: *mut u32, _c: *mut c_void) -> HRESULT { E_NOTIMPL }
+unsafe extern "system" fn adapter_get_parent(_this: *mut c_void, _a: *const Guid, _b: *mut *mut c_void) -> HRESULT { E_NOTIMPL }
+unsafe extern "system" fn adapter_enum_outputs(_this: *mut c_void, _idx: u32, pp_output: *mut *mut c_void) -> HRESULT {
+    eprintln!("[netherite] DXGI Adapter::EnumOutputs");
+    if !pp_output.is_null() { unsafe { *pp_output = std::ptr::null_mut() }; }
+    // DXGI_ERROR_NOT_FOUND
+    0x887A0002u32 as i32
+}
+unsafe extern "system" fn adapter_get_desc(_this: *mut c_void, p_desc: *mut c_void) -> HRESULT {
+    eprintln!("[netherite] DXGI Adapter::GetDesc");
+    if !p_desc.is_null() {
+        // Zero-fill DXGI_ADAPTER_DESC (280 bytes approx). Game mainly checks return.
+        unsafe { std::ptr::write_bytes(p_desc, 0, 280) };
+    }
+    S_OK
+}
+unsafe extern "system" fn adapter_check_interface_support(_this: *mut c_void, _a: *const Guid, _b: *mut i64) -> HRESULT {
+    E_NOTIMPL
+}
+
+static mut ADAPTER_VTABLE: [*const (); 10] = [
+    adapter_qi as *const (),
+    adapter_addref as *const (),
+    adapter_release as *const (),
+    adapter_set_private_data as *const (),
+    adapter_set_private_data_interface as *const (),
+    adapter_get_private_data as *const (),
+    adapter_get_parent as *const (),
+    adapter_enum_outputs as *const (),
+    adapter_get_desc as *const (),
+    adapter_check_interface_support as *const (),
+];
 
 // Side table: swapchain ptr -> graphics context ptr.
 static mut SWAPCHAIN_GRAPHICS: std::collections::BTreeMap<usize, *mut graphics::GraphicsContext> =

@@ -329,6 +329,7 @@ struct VulkanFns {
     cmd_end_render_pass: Option<unsafe extern "C" fn(u64)>,
     cmd_bind_pipeline: Option<unsafe extern "C" fn(u64, u32, u64)>,
     cmd_draw: Option<unsafe extern "C" fn(u64, u32, u32, u32, u32)>,
+    cmd_bind_vertex_buffers: Option<unsafe extern "C" fn(u64, u32, u32, *const u64, *const u64)>,
     cmd_set_viewport: Option<unsafe extern "C" fn(u64, u32, u32, *const c_void)>,
     cmd_set_scissor: Option<unsafe extern "C" fn(u64, u32, u32, *const c_void)>,
 }
@@ -624,6 +625,10 @@ impl VulkanFns {
             cmd_draw: vsym_opt!(
                 "vkCmdDraw",
                 unsafe extern "C" fn(u64, u32, u32, u32, u32)
+            ),
+            cmd_bind_vertex_buffers: vsym_opt!(
+                "vkCmdBindVertexBuffers",
+                unsafe extern "C" fn(u64, u32, u32, *const u64, *const u64)
             ),
             cmd_set_viewport: vsym_opt!(
                 "vkCmdSetViewport",
@@ -1447,6 +1452,14 @@ impl GraphicsContext {
             return Err(GraphicsError::VulkanCallFailed(r));
         }
         Ok(img)
+    }
+
+    /// Shaders SPIR-V embutidos (copiados de Steam runtime).
+    pub fn embedded_vert_spv() -> &'static [u8] {
+        include_bytes!("../shaders/vert.spv")
+    }
+    pub fn embedded_frag_spv() -> &'static [u8] {
+        include_bytes!("../shaders/frag.spv")
     }
 
     /// Aloca memória de dispositivo para um recurso Vulkan.
@@ -2969,6 +2982,31 @@ mod tests {
                     let _ = ctx.bind_buffer_memory(buf, mem, 0);
                     ctx.free_memory(mem);
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn embedded_shaders_nonempty() {
+        assert!(!GraphicsContext::embedded_vert_spv().is_empty());
+        assert!(!GraphicsContext::embedded_frag_spv().is_empty());
+        // SPIR-V magic number: 0x07230203
+        let vert = GraphicsContext::embedded_vert_spv();
+        assert!(vert.len() >= 4);
+        let magic = u32::from_le_bytes([vert[0], vert[1], vert[2], vert[3]]);
+        assert_eq!(magic, 0x07230203);
+    }
+
+    #[test]
+    fn graphics_create_shader_module() {
+        if let Ok(ctx) = GraphicsContext::new() {
+            let vert = GraphicsContext::embedded_vert_spv();
+            match ctx.create_shader_module(vert) {
+                Ok(m) => {
+                    assert!(m != 0);
+                }
+                Err(GraphicsError::VulkanCallFailed(_)) => {}
+                Err(e) => panic!("unexpected error: {}", e),
             }
         }
     }
