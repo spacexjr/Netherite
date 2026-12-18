@@ -248,6 +248,29 @@ struct VulkanFns {
         ) -> VkResult,
     >,
     destroy_surface: Option<unsafe extern "C" fn(VkInstance, VkSurfaceKHR, *const c_void)>,
+    get_surface_capabilities: Option<
+        unsafe extern "C" fn(
+            VkPhysicalDevice,
+            VkSurfaceKHR,
+            *mut c_void,
+        ) -> VkResult,
+    >,
+    get_surface_formats: Option<
+        unsafe extern "C" fn(
+            VkPhysicalDevice,
+            VkSurfaceKHR,
+            *mut u32,
+            *mut c_void,
+        ) -> VkResult,
+    >,
+    get_surface_present_modes: Option<
+        unsafe extern "C" fn(
+            VkPhysicalDevice,
+            VkSurfaceKHR,
+            *mut u32,
+            *mut u32,
+        ) -> VkResult,
+    >,
     create_swapchain: Option<
         unsafe extern "C" fn(
             VkDevice,
@@ -361,6 +384,24 @@ impl VulkanFns {
         } else {
             (None, None)
         };
+        let (get_surface_capabilities, get_surface_formats, get_surface_present_modes) = if want_surface {
+            (
+                vsym_opt!(
+                    "vkGetPhysicalDeviceSurfaceCapabilitiesKHR",
+                    unsafe extern "C" fn(VkPhysicalDevice, VkSurfaceKHR, *mut c_void) -> VkResult
+                ),
+                vsym_opt!(
+                    "vkGetPhysicalDeviceSurfaceFormatsKHR",
+                    unsafe extern "C" fn(VkPhysicalDevice, VkSurfaceKHR, *mut u32, *mut c_void) -> VkResult
+                ),
+                vsym_opt!(
+                    "vkGetPhysicalDeviceSurfacePresentModesKHR",
+                    unsafe extern "C" fn(VkPhysicalDevice, VkSurfaceKHR, *mut u32, *mut u32) -> VkResult
+                ),
+            )
+        } else {
+            (None, None, None)
+        };
         Ok(Self {
             handle,
             create_instance: vsym!(
@@ -411,6 +452,9 @@ impl VulkanFns {
                 None
             },
             destroy_surface,
+            get_surface_capabilities,
+            get_surface_formats,
+            get_surface_present_modes,
             create_swapchain: vsym_opt!(
                 "vkCreateSwapchainKHR",
                 unsafe extern "C" fn(
@@ -614,6 +658,7 @@ pub struct GraphicsContext {
     _wayland: Option<WaylandWindow>,
     swapchain: Option<VkSwapchainKHR>,
     swap_images: Vec<VkImage>,
+    current_image: Option<u32>,
     image_available: Option<VkSemaphore>,
     render_finished: Option<VkSemaphore>,
     command_pool: Option<u64>,
@@ -895,6 +940,7 @@ impl GraphicsContext {
             _wayland: wayland,
             swapchain: None,
             swap_images: Vec::new(),
+            current_image: None,
             image_available,
             render_finished,
             command_pool: None,
@@ -920,21 +966,25 @@ impl GraphicsContext {
             Some(f) => f,
             None => return Err(GraphicsError::VulkanSymbolMissing("vkQueuePresentKHR")),
         };
-        let mut idx: u32 = 0;
-        let r = unsafe {
-            acquire(
-                self.device,
-                sc,
-                1_000_000_000u64,
-                self.image_available.unwrap_or(0),
-                0,
-                &mut idx,
-            )
+        let idx = if let Some(i) = self.current_image.take() {
+            i
+        } else {
+            let mut i: u32 = 0;
+            let r = unsafe {
+                acquire(
+                    self.device,
+                    sc,
+                    1_000_000_000u64,
+                    self.image_available.unwrap_or(0),
+                    0,
+                    &mut i,
+                )
+            };
+            if r != VK_SUCCESS && r != 1 {
+                return Err(GraphicsError::VulkanCallFailed(r));
+            }
+            i
         };
-        if r != VK_SUCCESS && r != 1 {
-            // 1 = VK_SUBOPTIMAL_KHR
-            return Err(GraphicsError::VulkanCallFailed(r));
-        }
         // Present.
         #[repr(C)]
         struct VkPresentInfoKHR {
@@ -1194,6 +1244,7 @@ impl GraphicsContext {
         if r != VK_SUCCESS && r != 1 {
             return Err(GraphicsError::VulkanCallFailed(r));
         }
+        self.current_image = Some(idx);
         let image = match self.swap_images.get(idx as usize) {
             Some(&img) => img,
             None => return Err(GraphicsError::NotImplemented("swap image index out of range")),
