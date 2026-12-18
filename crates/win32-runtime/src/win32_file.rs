@@ -87,10 +87,16 @@ pub extern "win64" fn delete_file_a(path: *const i8) -> i32 {
 }
 
 /// `BOOL FindClose(HANDLE hFindFile)`
-/// `BOOL CloseHandle(HANDLE hObject)` — no-op on Linux; returns TRUE.
-/// provenance: reimplemented — evidence: KERNEL32.dll / api-ms-win-core-handle export.
-pub extern "win64" fn close_handle(_handle: usize) -> i32 {
-    1
+/// `BOOL CloseHandle(HANDLE hObject)` — closes a real file handle.
+pub extern "win64" fn close_handle(handle: usize) -> i32 {
+    let mut guard = FILE_HANDLES.lock().unwrap();
+    if guard.remove(&handle).is_some() {
+        1
+    } else {
+        // Not a tracked file handle; accept (mirrors Windows leniency for
+        // pseudo-handles).
+        1
+    }
 }
 
 pub extern "win64" fn find_close(handle: usize) -> i32 {
@@ -421,21 +427,51 @@ pub extern "win64" fn get_file_information_by_handle(
 }
 
 /// `BOOL GetFileSizeEx(HANDLE hFile, PLARGE_INTEGER lpFileSize)`
-pub extern "win64" fn get_file_size_ex(_hfile: usize, _lp_file_size: *mut u64) -> i32 {
-    // Handle-to-file mapping is not implemented; report failure honestly.
-    0
+pub extern "win64" fn get_file_size_ex(hfile: usize, lp_file_size: *mut u64) -> i32 {
+    if lp_file_size.is_null() {
+        return 0;
+    }
+    let size = with_file(hfile, |f| {
+        let pos = f.stream_position().unwrap_or(0);
+        let end = f.seek(SeekFrom::End(0)).unwrap_or(0);
+        let _ = f.seek(SeekFrom::Start(pos));
+        end
+    });
+    match size {
+        Some(s) => {
+            unsafe { *lp_file_size = s };
+            1
+        }
+        None => 0,
+    }
 }
 
-/// `BOOL ReadFile(HFILE hFile, LPVOID lpBuffer, DWORD nNumberOfBytesToRead,`
-/// `LPDWORD lpNumberOfBytesRead, LPOVERLAPPED lpOverlapped)`
+/// `BOOL ReadFile(...)`
 pub extern "win64" fn read_file(
-    _hfile: usize,
-    _buffer: *mut u8,
-    _n_number_of_bytes_to_read: u32,
-    _lp_number_of_bytes_read: *mut u32,
+    hfile: usize,
+    buffer: *mut u8,
+    n_number_of_bytes_to_read: u32,
+    lp_number_of_bytes_read: *mut u32,
     _lp_overlapped: *mut u8,
 ) -> i32 {
-    0
+    if buffer.is_null() {
+        return 0;
+    }
+    let n = n_number_of_bytes_to_read as usize;
+    let mut buf = vec![0u8; n];
+    let r = with_file(hfile, |f| f.read(&mut buf));
+    match r {
+        Some(Ok(read)) => {
+            unsafe {
+                std::ptr::copy_nonoverlapping(buf.as_ptr(), buffer, read);
+                if !lp_number_of_bytes_read.is_null() {
+                    *lp_number_of_bytes_read = read as u32;
+                }
+            }
+            1
+        }
+        _ => 0,
+    }
 }
 
 /// `BOOL SetFileAttributesW(LPCWstr lpFileName, DWORD dwFileAttributes)`
@@ -463,45 +499,125 @@ pub extern "win64" fn set_file_time(
     0
 }
 
-/// `BOOL WriteFile(HFILE hFile, LPCVOID lpBuffer, DWORD nNumberOfBytesToWrite,`
-/// `LPDWORD lpNumberOfBytesWritten, LPOVERLAPPED lpOverlapped)`
+/// `BOOL WriteFile(...)`
 pub extern "win64" fn write_file(
-    _hfile: usize,
-    _buffer: *const u8,
-    _n_number_of_bytes_to_write: u32,
-    _lp_number_of_bytes_written: *mut u32,
+    hfile: usize,
+    buffer: *const u8,
+    n_number_of_bytes_to_write: u32,
+    lp_number_of_bytes_written: *mut u32,
     _lp_overlapped: *mut u8,
 ) -> i32 {
-    0
+    if buffer.is_null() && n_number_of_bytes_to_write > 0 {
+        return 0;
+    }
+    let n = n_number_of_bytes_to_write as usize;
+    let data = if n == 0 {
+        &[] as &[u8]
+    } else {
+        unsafe { std::slice::from_raw_parts(buffer, n) }
+    };
+    let r = with_file(hfile, |f| f.write(data));
+    match r {
+        Some(Ok(written)) => {
+            unsafe {
+                if !lp_number_of_bytes_written.is_null() {
+                    *lp_number_of_bytes_written = written as u32;
+                }
+            }
+            1
+        }
+        _ => 0,
+    }
 }
 
-/// `HANDLE CreateFileA(...)` — returns INVALID_HANDLE_VALUE (-1).
-/// provenance: reimplemented — evidence: KERNEL32 / api-ms-win-core-file export.
-pub extern "win64" fn create_file_a(
-    _name: *const i8,
-    _access: u32,
-    _share: u32,
-    _sa: *mut u8,
-    _creation: u32,
-    _flags: u32,
-    _template: usize,
-) -> usize {
-    usize::MAX // INVALID_HANDLE_VALUE
+// ---------------------------------------------------------------------------
+// Real file handle registry (CreateFileW/A -> std::fs::File).
+// ---------------------------------------------------------------------------
+
+use std::fs::{File, OpenOptions};
+use std::io::{Read, Seek, SeekFrom, Write as IoWrite};
+
+static FILE_HANDLES: Mutex<std::collections::BTreeMap<usize, File>> =
+    Mutex::new(std::collections::BTreeMap::new());
+static FILE_COUNTER: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0x1000);
+
+fn alloc_handle(f: File) -> usize {
+    let h = FILE_COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    FILE_HANDLES.lock().unwrap().insert(h, f);
+    h
 }
 
-/// `HANDLE CreateFileW(...)` — returns INVALID_HANDLE_VALUE (-1).
+fn with_file<R>(h: usize, f: impl FnOnce(&mut File) -> R) -> Option<R> {
+    let mut guard = FILE_HANDLES.lock().unwrap();
+    let file = guard.get_mut(&h)?;
+    Some(f(file))
+}
+
+/// `HANDLE CreateFileW(...)` — opens/creates a real file on Linux.
 /// provenance: reimplemented — evidence: KERNEL32 / api-ms-win-core-file export.
 pub extern "win64" fn create_file_w(
-    _name: *const u16,
-    _access: u32,
+    name: *const u16,
+    access: u32,
     _share: u32,
     _sa: *mut u8,
-    _creation: u32,
+    creation: u32,
     _flags: u32,
     _template: usize,
 ) -> usize {
-    usize::MAX
+    let Some(s) = wide_to_string(name) else {
+        return usize::MAX; // INVALID_HANDLE_VALUE
+    };
+    // Access flags: GENERIC_READ=0x80000000, GENERIC_WRITE=0x40000000
+    let read = access & 0x80000000 != 0 || access == 0;
+    let write = access & 0x40000000 != 0;
+    // Creation disposition: CREATE_NEW=1, CREATE_ALWAYS=2, OPEN_EXISTING=3,
+    // OPEN_ALWAYS=4, TRUNCATE_EXISTING=5
+    let mut opts = OpenOptions::new();
+    opts.read(read || !write);
+    opts.write(write);
+    match creation {
+        1 => {
+            opts.create_new(true);
+        } // CREATE_NEW
+        2 => {
+            opts.create(true).truncate(true);
+        } // CREATE_ALWAYS
+        3 => {} // OPEN_EXISTING (default)
+        4 => {
+            opts.create(true);
+        } // OPEN_ALWAYS
+        5 => {
+            opts.truncate(true);
+        } // TRUNCATE_EXISTING
+        _ => {}
+    }
+    match opts.open(&s) {
+        Ok(f) => alloc_handle(f),
+        Err(_) => usize::MAX,
+    }
 }
+
+/// `HANDLE CreateFileA(...)`
+pub extern "win64" fn create_file_a(
+    name: *const i8,
+    access: u32,
+    share: u32,
+    sa: *mut u8,
+    creation: u32,
+    flags: u32,
+    template: usize,
+) -> usize {
+    // Convert ANSI path to wide via lossy UTF-8 and delegate.
+    let s = ansi_to_string(name);
+    let Some(s) = s else {
+        return usize::MAX;
+    };
+    // Build a temporary wide string.
+    let wide: Vec<u16> = s.encode_utf16().chain(std::iter::once(0)).collect();
+    create_file_w(wide.as_ptr(), access, share, sa, creation, flags, template)
+}
+
 
 /// `HANDLE FindFirstFileExW(...)` — returns INVALID_HANDLE_VALUE.
 /// provenance: reimplemented — evidence: KERNEL32 / api-ms-win-core-file export.
@@ -558,17 +674,29 @@ pub extern "win64" fn set_file_information_by_handle(
 /// `BOOL SetFilePointerEx(HANDLE, LARGE_INTEGER, PLARGE_INTEGER, DWORD)`
 /// provenance: reimplemented — evidence: KERNEL32 / api-ms-win-core-file export.
 pub extern "win64" fn set_file_pointer_ex(
-    _h: usize,
-    _dist: i64,
+    h: usize,
+    dist: i64,
     new_ptr: *mut i64,
-    _method: u32,
+    method: u32,
 ) -> i32 {
-    if !new_ptr.is_null() {
-        unsafe {
-            *new_ptr = 0;
+    let r = with_file(h, |f| {
+        let pos = match method {
+            0 => SeekFrom::Start(dist as u64), // FILE_BEGIN
+            1 => SeekFrom::Current(dist),      // FILE_CURRENT
+            2 => SeekFrom::End(dist),          // FILE_END
+            _ => SeekFrom::Start(0),
+        };
+        f.seek(pos)
+    });
+    match r {
+        Some(Ok(p)) => {
+            if !new_ptr.is_null() {
+                unsafe { *new_ptr = p as i64 };
+            }
+            1
         }
+        _ => 0,
     }
-    1
 }
 
 /// `DWORD GetTempPathW(DWORD, LPWSTR)`
