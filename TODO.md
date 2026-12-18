@@ -205,7 +205,7 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 - [x] `pe-loader::stubs` — stub x86-64 por import: log `UNIMPLEMENTED import <lib>!<sym>` + `SIGABRT`; teste em processo filho valida a mensagem e o sinal
 - [x] Camada de imports Win32/api-set/CRT com 323 imports ligados a implementações diretas em `win32-runtime` (TEB/PEB, TLS, tempo, processo, ambiente, FLS, initialize, argv, env, I SListHead, stringas)
 - [ ] Loader de DLLs (`LoadLibraryA`) mapeando as 88 DLLs do alvo, relocações e resolução de imports em ordem
-- [~] `crates/graphics`: Vulkan bootstrap + swapchain + clear color + buffers/images/samplers + descriptor sets + MSAA + mipmaps + depth/stencil + blending + resource binding + indexed draw/dispatch + UAV/storage + stream output (emulado) + D3D11 wiring (contexto global) + D3D12 shim. Pendente: draw/dispatch com dados reais do jogo (depende do PE rodar), conexão completa ao run.
+- [~] `crates/graphics`: Vulkan bootstrap + swapchain + clear color + buffers/images/samplers + image views + descriptor sets + MSAA + mipmaps + depth/stencil + blending + resource binding + indexed draw/dispatch + UAV/storage + stream output (emulado) + D3D11 wiring (contexto global) + D3D12 shim. Pendente: draw/dispatch com dados reais do jogo (depende do PE rodar), conexão completa ao run.
 - [ ] `crates/audio`: FMOD → PipeWire (fallback PulseAudio/ALSA)
 - [ ] `crates/input`: teclado, mouse, gamepad Xbox/genérico, hotplug, mapeamento
 - [ ] `crates/elf-builder`: link final, `rpath`, versionamento de `.so`

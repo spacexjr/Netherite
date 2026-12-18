@@ -294,6 +294,10 @@ struct VulkanFns {
         unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult,
     >,
     destroy_sampler: Option<unsafe extern "C" fn(VkDevice, u64, *const c_void)>,
+    create_image_view: Option<
+        unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult,
+    >,
+    destroy_image_view: Option<unsafe extern "C" fn(VkDevice, u64, *const c_void)>,
     create_descriptor_set_layout: Option<
         unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult,
     >,
@@ -614,6 +618,14 @@ impl VulkanFns {
             ),
             destroy_sampler: vsym_opt!(
                 "vkDestroySampler",
+                unsafe extern "C" fn(VkDevice, u64, *const c_void)
+            ),
+            create_image_view: vsym_opt!(
+                "vkCreateImageView",
+                unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult
+            ),
+            destroy_image_view: vsym_opt!(
+                "vkDestroyImageView",
                 unsafe extern "C" fn(VkDevice, u64, *const c_void)
             ),
             create_descriptor_set_layout: vsym_opt!(
@@ -2358,6 +2370,61 @@ impl GraphicsContext {
     ) -> Result<u64, GraphicsError> {
         // VK_IMAGE_USAGE_STORAGE_BIT = 0x00000008 | SAMPLED = 0x00000004
         self.create_image_msaa(width, height, format, 0x0000000C, 1)
+    }
+
+    /// Cria uma image view para uma imagem Vulkan.
+    /// `aspect_mask`: 1 = COLOR, 2 = DEPTH, 4 = STENCIL, 3 = DEPTH|STENCIL.
+    pub fn create_image_view(
+        &self,
+        image: u64,
+        format: u32,
+        aspect_mask: u32,
+    ) -> Result<u64, GraphicsError> {
+        let create = match self.fns.create_image_view {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkCreateImageView")),
+        };
+        #[repr(C)]
+        struct VkImageViewCreateInfo {
+            s_type: i32,
+            p_next: *const c_void,
+            flags: u32,
+            image: u64,
+            view_type: u32,
+            format: u32,
+            components: [u32; 4], // r,g,b,a swizzle
+            subresource_range: [u32; 5], // aspectMask, baseMipLevel, levelCount, baseArrayLayer, layerCount
+        }
+        let ci = VkImageViewCreateInfo {
+            s_type: 15, // VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO
+            p_next: std::ptr::null(),
+            flags: 0,
+            image,
+            view_type: 1, // VK_IMAGE_VIEW_TYPE_2D
+            format,
+            components: [0, 0, 0, 0], // IDENTITY
+            subresource_range: [aspect_mask, 0, 1, 0, 1],
+        };
+        let mut view: u64 = 0;
+        let r = unsafe {
+            create(
+                self.device,
+                &ci as *const _ as *const c_void,
+                std::ptr::null(),
+                &mut view,
+            )
+        };
+        if r != VK_SUCCESS {
+            return Err(GraphicsError::VulkanCallFailed(r));
+        }
+        Ok(view)
+    }
+
+    /// Destroi uma image view.
+    pub fn destroy_image_view(&self, view: u64) {
+        if let Some(f) = self.fns.destroy_image_view {
+            unsafe { f(self.device, view, std::ptr::null()) };
+        }
     }
 
     /// Cria uma imagem de depth/stencil (formato depth). `format`: 126 (D32_SFLOAT) ou 129 (D24_UNORM_S8_UINT).

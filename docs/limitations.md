@@ -476,6 +476,7 @@ Nenhum desses pontos é declarado "concluído"; são bloqueios documentados.
 - Draw indexado e dispatch: `cmd_bind_index_buffer`, `cmd_draw_indexed`, `cmd_dispatch`.
 - UAV/stream output: `create_storage_buffer`, `create_storage_image`, `create_stream_output_buffer` (stream output emulado via storage buffer); descriptor writes de storage buffer/image.
 - Conexão ao run: `D3D11CreateDevice` inicializa contexto Vulkan global; clear/present já ligados.
+- Image views: `create_image_view` / `destroy_image_view` (texturas/framebuffers).
 - (Fences e samplers já implementados.)
 - Interceptação das chamadas D3D do jogo: D3D11/D3D12/DXGI exports presentes; D3D12CreateDevice shimeado para evitar null. Conexão completa ao run ainda pendente.
 
