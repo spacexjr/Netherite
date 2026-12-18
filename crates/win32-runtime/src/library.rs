@@ -16,7 +16,6 @@ fn is_native_library(name: &str) -> bool {
         || n.starts_with("ucrtbase")
         || n.starts_with("msvcrt")
         || n.starts_with("mallocredirect")
-        || n.starts_with("xgameruntime")
         || n.starts_with("microsoft.windowsappruntime")
         || n.starts_with("msvcp140")
         || n.starts_with("vcruntime140")
@@ -38,17 +37,7 @@ pub extern "win64" fn load_library_a(name: *const std::ffi::c_char) -> usize {
             .to_string_lossy()
             .into_owned()
     };
-    if is_native_library(&s) {
-        let mut m = NATIVE_MODULES.lock().unwrap();
-        if let Some((h, _)) = m.iter().find(|(_, x)| x.eq_ignore_ascii_case(&s)) {
-            return *h;
-        }
-        let h = Box::into_raw(Box::new(0u8)) as usize;
-        m.push((h, s));
-        h
-    } else {
-        load_app_dll(&s)
-    }
+    load_library_a_by_name(&s)
 }
 
 fn read_wide(p: *const u16) -> Option<String> {
@@ -95,18 +84,7 @@ pub extern "win64" fn load_library_ex_a(
 }
 
 fn load_library_a_by_name(s: &str) -> usize {
-    if is_native_library(s) {
-        let mut m = NATIVE_MODULES.lock().unwrap();
-        if let Some((h, _)) = m.iter().find(|(_, x)| x.eq_ignore_ascii_case(s)) {
-            return *h;
-        }
-        let h = Box::into_raw(Box::new(0u8)) as usize;
-        m.push((h, s.to_string()));
-        h
-    } else {
-        eprintln!("[netherite] LoadLibraryExW({s}): app DLL not loaded yet");
-        0
-    }
+    load_app_dll(s)
 }
 
 /// Base address of the mapped main executable. `HMODULE` is the module base on
@@ -307,8 +285,27 @@ fn find_dll(name: &str) -> Option<PathBuf> {
 }
 
 pub fn load_app_dll(name: &str) -> usize {
-    if is_native_library(name) {
-        // Native Windows DLL: synthetic handle, resolved via NativeImports.
+    // Prefer a real on-disk PE when one exists, even for libraries that are
+    // otherwise treated as native (e.g. xgameruntime, windowsappruntime), so
+    // the genuine DLL from the game dir is mapped instead of a synthetic
+    // handle. Fall back to a synthetic handle only when no file is found or
+    // the file cannot be mapped.
+    if let Some(path) = find_dll(name) {
+        // Continue into the PE-mapping path below.
+        let _ = path;
+    } else if is_native_library(name) {
+        let mut m = NATIVE_MODULES.lock().unwrap();
+        if let Some((h, _)) = m.iter().find(|(_, x)| x.eq_ignore_ascii_case(name)) {
+            return *h;
+        }
+        let h = Box::into_raw(Box::new(0u8)) as usize;
+        m.push((h, name.to_string()));
+        return h;
+    } else {
+        eprintln!(
+            "[netherite] LoadLibrary({}): not found as file, synthetic handle",
+            name
+        );
         let mut m = NATIVE_MODULES.lock().unwrap();
         if let Some((h, _)) = m.iter().find(|(_, x)| x.eq_ignore_ascii_case(name)) {
             return *h;

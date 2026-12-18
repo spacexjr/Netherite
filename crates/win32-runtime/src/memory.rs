@@ -11,9 +11,17 @@
 
 /// `void *memset(void *destination, int value, size_t count)`
 pub extern "win64" fn memset(destination: *mut u8, value: i32, count: usize) -> *mut u8 {
-    if !destination.is_null() {
-        unsafe { std::ptr::write_bytes(destination, value as u8, count) };
+    // Capture the caller's return address before touching memory.
+    let ret_addr: usize;
+    unsafe { core::arch::asm!("mov {}, [rsp]", out(reg) ret_addr, options(nostack, preserves_flags)); }
+    if destination.is_null() || (destination as usize) < 0x1000 {
+        eprintln!(
+            "[memset] INVALID dest=0x{:x} val={} count={} caller_ret=0x{:x}",
+            destination as usize, value, count, ret_addr
+        );
+        return destination;
     }
+    unsafe { std::ptr::write_bytes(destination, value as u8, count) };
     destination
 }
 

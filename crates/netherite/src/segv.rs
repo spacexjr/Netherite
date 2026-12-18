@@ -165,16 +165,8 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
             let guard3 = unsafe { (0x152881564usize as *const u32).read_unaligned() };
             let flag3 = unsafe { (0x15288157cusize as *const u32).read_unaligned() };
             eprintln!("[netherite]   guard3(0x152881564) = {guard3}  flag3(0x15288157c) = {flag3}");
-            if com_ptr != 0 {
-                let vtable = unsafe { (com_ptr as *const u64).read_unaligned() };
-                eprintln!("[netherite]   vtable = 0x{vtable:x}");
-                if vtable > 0x140000000 && vtable < 0x150000000 {
-                    for i in 0..4 {
-                        let method = unsafe { (vtable as *const u64).add(i).read_unaligned() };
-                        eprintln!("[netherite]     vtable[{i}] = 0x{method:x}");
-                    }
-                }
-            }
+            // Skip com_ptr dereference: the stored value is not a full pointer
+            // and dereferencing it faults inside this handler.
         }
     }
     eprintln!(
@@ -196,39 +188,10 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
         }
         addr += 8;
     }
-    // Walk the frame-pointer chain so the caller can be identified.
-    let mut frame = rbp;
-    for depth in 0..16 {
-        if frame == 0 || frame < 0x1000 {
-            break;
-        }
-        // SAFETY: best-effort stack walk; stop on obviously bad frames.
-        let ret = unsafe { (frame as *const u64).add(1).read_unaligned() };
-        let prev = unsafe { (frame as *const u64).read_unaligned() };
-        let rva = ret.wrapping_sub(base);
-        eprintln!("[netherite]   frame {depth}: rbp=0x{frame:x} ret=0x{ret:x} (image+0x{rva:x})");
-        if ret == 0 {
-            break;
-        }
-        frame = prev;
-        if frame <= rbp {
-            // Avoid infinite loops on corrupted chains.
-            // (rbp should strictly decrease toward lower addresses.)
-        }
-    }
-    // Print a backtrace via libc.
-    let mut bt_buf = [std::ptr::null_mut::<c_void>(); 64];
-    let n = unsafe { backtrace(bt_buf.as_mut_ptr(), 64) };
-    eprintln!("[netherite] backtrace ({n} frames):");
-    let syms = unsafe { backtrace_symbols(bt_buf.as_ptr(), n) };
-    for i in 0..n as usize {
-        let s = if !syms.is_null() {
-            unsafe { std::ffi::CStr::from_ptr(*syms.add(i)).to_string_lossy().into_owned() }
-        } else {
-            String::from("?")
-        };
-        eprintln!("[netherite]   #{i}: {s}");
-    }
+    // Skip the heavy frame walk; print only the immediate return address.
+    let ret0 = unsafe { (rsp as *const u64).read_unaligned() };
+    eprintln!("[netherite]   ret@rsp = 0x{ret0:x} (image+0x{:x})", ret0.wrapping_sub(base));
+    // Skip libc backtrace (can hang); rely on rsp return address above.
     eprintln!("[netherite] no signal handler is faked; aborting");
     std::process::abort();
 }
