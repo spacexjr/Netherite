@@ -350,7 +350,11 @@ fn build_i073b_vtable() -> *const c_void {
     Box::leak(v).as_ptr() as *const c_void
 }
 
-unsafe extern "win64" fn b884_slot_0x18(_this: *mut c_void, out: *mut *mut c_void) -> i32 {
+unsafe extern "win64" fn b884_slot_0x18(_this: *mut c_void, out: *mut *mut c_void) -> *mut c_void {
+    // The thunk at 0x14e936ff4 calls this slot and uses its return value
+    // (rax) as a pointer to a 64-byte (0x40) block, copying it with movups.
+    // Returning S_OK (0) crashed on the movups; return a valid pointer
+    // instead. Evidence: objdump of thunk 0x14e936ff4.
     let boxed = Box::new([0u8; 0x80]);
     let ptr = Box::leak(boxed).as_mut_ptr();
     if !out.is_null() {
@@ -358,7 +362,7 @@ unsafe extern "win64" fn b884_slot_0x18(_this: *mut c_void, out: *mut *mut c_voi
             *out = ptr as *mut c_void;
         }
     }
-    0 // S_OK
+    ptr as *mut c_void
 }
 
 fn build_b884_vtable() -> *const c_void {
