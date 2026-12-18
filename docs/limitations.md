@@ -497,8 +497,14 @@ Nenhum desses pontos é declarado "concluído"; são bloqueios documentados.
 - Testes: 9.
 
 **Não existe**
-- Streaming contínuo, mixer em tempo real, efeitos FMOD (reverb, 3D, DSP), captura de microfone, sincronização com vídeo.
+- Sincronização com vídeo.
 - Integração com PipeWire nativa via libpipewire (atualmente via subprocesso).
+
+**Já existe (implementado)**
+- Streaming contínuo (`AudioStream`, `open_stream`, `write_chunk`, `finish`).
+- Mixer em tempo real (`Mixer`: mix, clamp, peak).
+- Efeitos DSP: `apply_gain`, `apply_stereo_pan`, `Reverb` (comb filter com feedback).
+- Captura de microfone: `MicrophoneCapture` via arecord (subprocesso), `detect_capture_backend`.
 
 **Como falha:** comandos externos que falham retornam `AudioError::UnsupportedFormat` com código de saída; ausência de backend retorna `None` em `detect_backend`.
 
@@ -509,8 +515,13 @@ Nenhum desses pontos é declarado "concluído"; são bloqueios documentados.
   (InputState com apply). 9 testes.
 
 **Não existe**
-- Abertura de `/dev/input/event*`, hotplug, gamepad Xbox/genérico, remapeamento.
 - Integração com o jogo (ainda não consumido pelo run).
+
+**Já existe (implementado)**
+- Abertura de `/dev/input/event*` (`EvdevDevice::open`, `read_events`).
+- Hotplug: `HotplugWatcher` (poll de novos/removidos `/dev/input/event*`).
+- Gamepad Xbox/genérico: `GamepadState` com botões/axes, `apply_evdev` (mapeamento ABS/KEY → gamepad).
+- Remapeamento: `KeyRemapper` (bind/unbind/action_for/remap_event).
 
 ## ELF builder (`crates/elf-builder`)
 

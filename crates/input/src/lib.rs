@@ -34,8 +34,10 @@ pub const REL_WHEEL: u16 = 8;
 /// Eixos absolutos (gamepad).
 pub const ABS_X: u16 = 0;
 pub const ABS_Y: u16 = 1;
+pub const ABS_Z: u16 = 2;
 pub const ABS_RX: u16 = 3;
 pub const ABS_RY: u16 = 4;
+pub const ABS_RZ: u16 = 5;
 pub const ABS_HAT0X: u16 = 16;
 pub const ABS_HAT0Y: u16 = 17;
 
@@ -256,6 +258,201 @@ pub fn list_event_devices() -> Vec<std::path::PathBuf> {
     out
 }
 
+// ---------------------------------------------------------------------------
+// Gamepad Xbox/genérico (mapeamento evdev → estado de gamepad).
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GamepadButton {
+    A,
+    B,
+    X,
+    Y,
+    LB,
+    RB,
+    Back,
+    Start,
+    L3,
+    R3,
+    DPadUp,
+    DPadDown,
+    DPadLeft,
+    DPadRight,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct GamepadState {
+    pub buttons: u32,
+    pub left_x: i32,
+    pub left_y: i32,
+    pub right_x: i32,
+    pub right_y: i32,
+    pub left_trigger: i32,
+    pub right_trigger: i32,
+}
+
+impl GamepadState {
+    pub fn set_button(&mut self, btn: GamepadButton, pressed: bool) {
+        let bit = match btn {
+            GamepadButton::A => 1 << 0,
+            GamepadButton::B => 1 << 1,
+            GamepadButton::X => 1 << 2,
+            GamepadButton::Y => 1 << 3,
+            GamepadButton::LB => 1 << 4,
+            GamepadButton::RB => 1 << 5,
+            GamepadButton::Back => 1 << 6,
+            GamepadButton::Start => 1 << 7,
+            GamepadButton::L3 => 1 << 8,
+            GamepadButton::R3 => 1 << 9,
+            GamepadButton::DPadUp => 1 << 10,
+            GamepadButton::DPadDown => 1 << 11,
+            GamepadButton::DPadLeft => 1 << 12,
+            GamepadButton::DPadRight => 1 << 13,
+        };
+        if pressed {
+            self.buttons |= bit;
+        } else {
+            self.buttons &= !bit;
+        }
+    }
+
+    pub fn is_button_down(&self, btn: GamepadButton) -> bool {
+        let bit = match btn {
+            GamepadButton::A => 1 << 0,
+            GamepadButton::B => 1 << 1,
+            GamepadButton::X => 1 << 2,
+            GamepadButton::Y => 1 << 3,
+            GamepadButton::LB => 1 << 4,
+            GamepadButton::RB => 1 << 5,
+            GamepadButton::Back => 1 << 6,
+            GamepadButton::Start => 1 << 7,
+            GamepadButton::L3 => 1 << 8,
+            GamepadButton::R3 => 1 << 9,
+            GamepadButton::DPadUp => 1 << 10,
+            GamepadButton::DPadDown => 1 << 11,
+            GamepadButton::DPadLeft => 1 << 12,
+            GamepadButton::DPadRight => 1 << 13,
+        };
+        self.buttons & bit != 0
+    }
+
+    /// Aplica um evento evdev ao estado do gamepad.
+    pub fn apply_evdev(&mut self, ev: &InputEvent) {
+        match ev.type_ {
+            EV_ABS => match ev.code {
+                ABS_X => self.left_x = ev.value,
+                ABS_Y => self.left_y = ev.value,
+                ABS_RX => self.right_x = ev.value,
+                ABS_RY => self.right_y = ev.value,
+                ABS_Z => self.left_trigger = ev.value,
+                ABS_RZ => self.right_trigger = ev.value,
+                ABS_HAT0X => {
+                    self.set_button(GamepadButton::DPadLeft, ev.value < 0);
+                    self.set_button(GamepadButton::DPadRight, ev.value > 0);
+                }
+                ABS_HAT0Y => {
+                    self.set_button(GamepadButton::DPadUp, ev.value < 0);
+                    self.set_button(GamepadButton::DPadDown, ev.value > 0);
+                }
+                _ => {}
+            },
+            EV_KEY => {
+                let pressed = ev.value != 0;
+                let btn = match ev.code {
+                    304 => Some(GamepadButton::A), // BTN_A
+                    305 => Some(GamepadButton::B), // BTN_B
+                    307 => Some(GamepadButton::X), // BTN_X
+                    308 => Some(GamepadButton::Y), // BTN_Y
+                    310 => Some(GamepadButton::LB), // BTN_TL
+                    311 => Some(GamepadButton::RB), // BTN_TR
+                    314 => Some(GamepadButton::Back), // BTN_SELECT
+                    315 => Some(GamepadButton::Start), // BTN_START
+                    317 => Some(GamepadButton::L3), // BTN_THUMBL
+                    318 => Some(GamepadButton::R3), // BTN_THUMBR
+                    _ => None,
+                };
+                if let Some(b) = btn {
+                    self.set_button(b, pressed);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Hotplug: monitora surgimento/remoção de dispositivos /dev/input/event*.
+// ---------------------------------------------------------------------------
+
+pub struct HotplugWatcher {
+    known: std::collections::HashSet<std::path::PathBuf>,
+}
+
+impl HotplugWatcher {
+    pub fn new() -> Self {
+        Self {
+            known: list_event_devices().into_iter().collect(),
+        }
+    }
+
+    /// Retorna (adicionados, removidos) desde a última chamada.
+    pub fn poll(&mut self) -> (Vec<std::path::PathBuf>, Vec<std::path::PathBuf>) {
+        let current: std::collections::HashSet<_> = list_event_devices().into_iter().collect();
+        let added: Vec<_> = current.difference(&self.known).cloned().collect();
+        let removed: Vec<_> = self.known.difference(&current).cloned().collect();
+        self.known = current;
+        (added, removed)
+    }
+}
+
+impl Default for HotplugWatcher {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Remapeamento de teclas (input code → ação).
+// ---------------------------------------------------------------------------
+
+pub struct KeyRemapper {
+    map: std::collections::HashMap<u16, String>,
+}
+
+impl KeyRemapper {
+    pub fn new() -> Self {
+        Self {
+            map: std::collections::HashMap::new(),
+        }
+    }
+
+    pub fn bind(&mut self, code: u16, action: impl Into<String>) {
+        self.map.insert(code, action.into());
+    }
+
+    pub fn unbind(&mut self, code: u16) {
+        self.map.remove(&code);
+    }
+
+    pub fn action_for(&self, code: u16) -> Option<&str> {
+        self.map.get(&code).map(|s| s.as_str())
+    }
+
+    pub fn remap_event(&self, ev: &InputEvent) -> Option<String> {
+        if ev.type_ == EV_KEY {
+            self.map.get(&ev.code).cloned()
+        } else {
+            None
+        }
+    }
+}
+
+impl Default for KeyRemapper {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// Lista caminhos /dev/input/js* (joydev) disponíveis (gamepads legados).
 pub fn list_js_devices() -> Vec<std::path::PathBuf> {
     let mut out = Vec::new();
@@ -284,11 +481,9 @@ pub fn probe_js_device(path: &std::path::Path) -> Option<(u8, u8)> {
     let fd = f.as_raw_fd();
     let mut axes: u8 = 0;
     let mut buttons: u8 = 0;
-    unsafe {
-        // ioctl(fd, JSIOCGAXES, &axes)
-        libc_ioctl(fd, JSIOCGAXES, &mut axes as *mut u8 as usize);
-        libc_ioctl(fd, JSIOCGBUTTONS, &mut buttons as *mut u8 as usize);
-    }
+    // ioctl(fd, JSIOCGAXES, &axes)
+    libc_ioctl(fd, JSIOCGAXES, &mut axes as *mut u8 as usize);
+    libc_ioctl(fd, JSIOCGBUTTONS, &mut buttons as *mut u8 as usize);
     Some((axes, buttons))
 }
 

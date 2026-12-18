@@ -206,8 +206,8 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 - [x] Camada de imports Win32/api-set/CRT com 323 imports ligados a implementações diretas em `win32-runtime` (TEB/PEB, TLS, tempo, processo, ambiente, FLS, initialize, argv, env, I SListHead, stringas)
 - [ ] Loader de DLLs (`LoadLibraryA`) mapeando as 88 DLLs do alvo, relocações e resolução de imports em ordem
 - [~] `crates/graphics`: Vulkan bootstrap + swapchain + clear color + buffers/images/samplers + image views + descriptor sets + MSAA + mipmaps + depth/stencil + blending + resource binding + indexed draw/dispatch + UAV/storage + stream output (emulado) + D3D11 wiring (contexto global) + D3D12 shim. Pendente: draw/dispatch com dados reais do jogo (depende do PE rodar), conexão completa ao run.
-- [ ] `crates/audio`: FMOD → PipeWire (fallback PulseAudio/ALSA)
-- [ ] `crates/input`: teclado, mouse, gamepad Xbox/genérico, hotplug, mapeamento
+- [~] `crates/audio`: FMOD → PipeWire (fallback PulseAudio/ALSA); streaming (`AudioStream`), mixer, DSP (gain/pan/reverb), captura de microfone (`MicrophoneCapture`). Pendente: sincronização com vídeo, integração PipeWire nativa via libpipewire.
+- [~] `crates/input`: teclado, mouse, gamepad Xbox/genérico (`GamepadState`+`apply_evdev`), hotplug (`HotplugWatcher`), mapeamento (`KeyRemapper`), evdev (`EvdevDevice`). Pendente: integração com o jogo.
 - [ ] `crates/elf-builder`: link final, `rpath`, versionamento de `.so`
 - [ ] Integrar componentes portados e substituições
 - [ ] `dist/netherite` ELF64 executável + `dist/libnetherite_*.so` (copiados para a pasta do jogo; ADR 0004)

@@ -196,6 +196,138 @@ impl Mixer {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Efeitos de áudio (DSP) — reverb, delay, ganho, pan 3D.
+// ---------------------------------------------------------------------------
+
+/// Aplica ganho (volume) a um buffer interleaved.
+pub fn apply_gain(samples: &mut [f32], gain: f32) {
+    for s in samples.iter_mut() {
+        *s *= gain;
+    }
+}
+
+/// Pan estéreo: distribui um sinal mono em L/R conforme posição (-1..1).
+pub fn apply_stereo_pan(mono: &[f32], out: &mut [f32], pan: f32) {
+    // pan: -1.0 = esquerda, 0.0 = centro, 1.0 = direita
+    let p = pan.clamp(-1.0, 1.0);
+    let left_gain = ((1.0 - p) * 0.5).sqrt();
+    let right_gain = ((1.0 + p) * 0.5).sqrt();
+    let n = mono.len().min(out.len() / 2);
+    for i in 0..n {
+        out[i * 2] += mono[i] * left_gain;
+        out[i * 2 + 1] += mono[i] * right_gain;
+    }
+}
+
+/// Reverb simples por feedback delay (comb filter).
+pub struct Reverb {
+    pub delay_samples: usize,
+    pub feedback: f32,
+    pub wet: f32,
+    buf: Vec<f32>,
+    pos: usize,
+}
+
+impl Reverb {
+    pub fn new(delay_samples: usize, feedback: f32, wet: f32) -> Self {
+        Self {
+            delay_samples: delay_samples.max(1),
+            feedback: feedback.clamp(0.0, 0.99),
+            wet: wet.clamp(0.0, 1.0),
+            buf: vec![0.0; delay_samples.max(1)],
+            pos: 0,
+        }
+    }
+
+    /// Processa um sample mono e retorna o sample com reverb.
+    pub fn process(&mut self, input: f32) -> f32 {
+        let delayed = self.buf[self.pos];
+        let out = input + delayed * self.wet;
+        self.buf[self.pos] = input + delayed * self.feedback;
+        self.pos = (self.pos + 1) % self.buf.len();
+        out
+    }
+
+    /// Processa um buffer mono in-place.
+    pub fn process_buffer(&mut self, buf: &mut [f32]) {
+        for s in buf.iter_mut() {
+            *s = self.process(*s);
+        }
+    }
+}
+
+/// Captura de microfone via arecord (ALSA) — subprocesso.
+pub struct MicrophoneCapture {
+    child: std::process::Child,
+    channels: u16,
+    #[allow(dead_code)]
+    sample_rate: u32,
+}
+
+impl MicrophoneCapture {
+    /// Inicia captura de áudio do microfone padrão.
+    /// Retorna None se arecord não estiver disponível.
+    pub fn start(channels: u16, sample_rate: u32) -> Option<Self> {
+        let mut cmd = std::process::Command::new("arecord");
+        cmd.args([
+            "-f",
+            "S16_LE",
+            "-r",
+            &sample_rate.to_string(),
+            "-c",
+            &channels.to_string(),
+            "-t",
+            "raw",
+            "-",
+        ])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null());
+        let child = cmd.spawn().ok()?;
+        Some(Self {
+            child,
+            channels,
+            sample_rate,
+        })
+    }
+
+    /// Lê até `frames` frames de PCM i16 do microfone. Retorna samples f32 interleaved.
+    pub fn read(&mut self, frames: usize) -> Result<Vec<f32>, AudioError> {
+        use std::io::Read;
+        let bytes_needed = frames * self.channels as usize * 2;
+        let mut buf = vec![0u8; bytes_needed];
+        if let Some(stdout) = self.child.stdout.as_mut() {
+            let n = stdout.read(&mut buf).map_err(AudioError::Io)?;
+            let mut out = Vec::with_capacity(n / 2);
+            let mut i = 0;
+            while i + 2 <= n {
+                let v = i16::from_le_bytes([buf[i], buf[i + 1]]);
+                out.push(v as f32 / 32768.0);
+                i += 2;
+            }
+            Ok(out)
+        } else {
+            Err(AudioError::UnsupportedFormat("no stdout".into()))
+        }
+    }
+
+    pub fn stop(mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// Detecta backend de captura disponível.
+pub fn detect_capture_backend() -> Option<&'static str> {
+    ["arecord", "parec", "pw-cat"].into_iter().find(|c| {
+        std::process::Command::new("which")
+            .arg(c)
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
