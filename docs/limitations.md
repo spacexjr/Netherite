@@ -578,3 +578,15 @@ Nenhum desses pontos é declarado "concluído"; são bloqueios documentados.
   - 733 sites COM de deref de vtable (`mov rax,[rcx]; mov rax,[rax]; mov rbx,rdx; call guard`) patchados para usar `safe_vtable0`.
   - Site `0x14011d87e` (instância nula) pulado para o epílogo.
 - **Próximo passo:** instrumentar o slot/vtable que aponta para heap; identificar origem do ponteiro executado.
+
+## Bloqueio atual (2026-12-18, atualizado): crash em função libc/heap executado como código (nova variante)
+
+- **Natureza:** segfault executando endereço de heap (`0x55...`/`0x7f...`) como código, após boot passar dos bloqueios anteriores (guard dispatch seguro, 0x1409bb890 null-guard, allocator sem vtable forçada).
+- **Progresso nesta rodada:**
+  - `segv::LAST_GUARD_TARGET` exposto e gravado pelo dispatcher `guard_disp` (naked, via `naked_asm!`) antes do check de range; crash handler imprime o alvo.
+  - `guard_disp` reimplementado como função naked em Rust (em vez de assembly mmap'd), logando o alvo e retornando-o se estiver em `.text`, senão 0.
+  - 0x1409bb890 deixou de ser no-op global; ganhou null-guard em cave para `[rcx+0x10]`, vtable e slot 5 (pula para epílogo se nulos).
+  - `alloc_hook_bb7e0` deixou de forçar vtable em `+0` (corrompia buffers de dados como strings, ex. "DynamicProperties"), evitando que `+0` virasse lixo executável.
+  - `safe_vtable0`/733 sites COM mantidos.
+- **Estado atual do crash:** rip em heap, `LAST_GUARD_TARGET=0x1409bb7e0` (allocator) ou `0x0`; rax/rdi contêm valor string-like (`0x726f6622...`) tratado como ponteiro/código. Stack mostra `0x14e9eb01e` e `0x14f9a43f0` (área TLS).
+- **Próximo passo:** instrumentar qual chamador executa o ponteiro retornado pelo allocator; identificar se o bloco alocado é usado como instância COM (requer vtable) ou dado. Provável necessidade de distinguir alocações por contexto ou de implementar vtable real para o objeto em `0x15233e1a8` (cujo slot 1 é o allocator).

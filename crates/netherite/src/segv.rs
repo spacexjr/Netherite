@@ -38,6 +38,11 @@ const REG_R9: usize = 1;
 
 static IMAGE_BASE: AtomicU64 = AtomicU64::new(0);
 
+/// Last target passed to __guard_dispatch_icall (stored by the Rust guard
+/// dispatcher in run.rs). Printed on crash to identify which vtable/slot
+/// jumped into bad code.
+pub static LAST_GUARD_TARGET: AtomicU64 = AtomicU64::new(0);
+
 /// glibc `struct sigaction` (handler, 128-byte mask, flags, restorer).
 #[repr(C)]
 struct SigAction {
@@ -119,6 +124,8 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
         "[netherite]   rax=0x{rax:x} rcx=0x{rcx:x} rdx=0x{rdx:x} \
          rsi=0x{rsi:x} rdi=0x{rdi:x} r8=0x{r8:x} r9=0x{r9:x}"
     );
+    let last_guard = LAST_GUARD_TARGET.load(Ordering::Relaxed);
+    eprintln!("[netherite]   LAST_GUARD_TARGET=0x{last_guard:x} (image+0x{:x})", last_guard.wrapping_sub(base));
     // The crash is inside 0x1403b1130 whose rbp is an interior pointer.
     // Walk one frame to the caller (0x140ae2270) and print its locals.
     // 0x1403b1130: push rbp; push r14; push rsi; push rdi; push rbx;

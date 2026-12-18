@@ -364,6 +364,38 @@ const GAME_MARKER: &str = "Minecraft.Windows.exe";
 const GAME_DIR_ENV: &str = "NETHERITE_GAME_DIR";
 const DEFAULT_TARGET: &str = "./Minecraft26.63GDK";
 
+// Helper for the naked guard dispatcher: logs the target, records it, and
+// returns the target if it lies in the PE .text range, otherwise 0.
+extern "C" fn guard_helper(target: usize) -> usize {
+    eprintln!("[guard] dispatch invoked target=0x{target:x}");
+    segv::LAST_GUARD_TARGET.store(target as u64, std::sync::atomic::Ordering::Relaxed);
+    let base = unsafe { IMAGE_BASE };
+    let ts = base + 0x1000;
+    let te = base + 0xeec7a86;
+    if target >= ts && target < te {
+        target
+    } else {
+        0
+    }
+}
+
+#[unsafe(naked)]
+unsafe extern "C" fn guard_disp() {
+    core::arch::naked_asm!(
+        "lea    r11, [rip + {last}]",
+        "mov    [r11], rax",
+        "mov    rcx, rax",
+        "call   {helper}",
+        "test   rax, rax",
+        "jz     1f",
+        "jmp    rax",
+        "1:",
+        "ret",
+        last = sym segv::LAST_GUARD_TARGET,
+        helper = sym guard_helper,
+    );
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "-h" || a == "--help") {
@@ -971,47 +1003,11 @@ fn main() {
         // crashes when an instance's vtable is a data block (self-referential).
         // provenance: reconstructed — evidence: recurring segv where guard
         // target = malloc'd block (0x...d280 etc.)
-        let text_start = mapped.base() + 0x1000;
-        let text_end = mapped.base() + 0xeec7a86;
-        let guard_disp = unsafe {
-            let p = libc_mmap(0x1000);
-            let mut i = 0usize;
-            // cmp rax, text_start ; jb fail
-            // mov rcx, text_start ; ... use subtraction
-            // Simpler: if rax < text_start -> fail; if rax >= text_end -> fail
-            // cmp rax, imm64 (text_start)
-            p.add(i).write(0x48); p.add(i+1).write(0x3d); i += 2; // cmp rax, imm32? no, need 64
-            // use: mov rcx, imm64; cmp rax, rcx
-            // Actually rewrite: mov rcx, text_start (48 b9); cmp rax, rcx (48 39 c8); jb fail
-            // Let's do it cleanly:
-            i = 0;
-            // mov rcx, text_start
-            p.add(i).write(0x48); p.add(i+1).write(0xb9); i += 2;
-            (p.add(i) as *mut u64).write(text_start as u64); i += 8;
-            // cmp rax, rcx
-            p.add(i).write(0x48); p.add(i+1).write(0x39); p.add(i+2).write(0xc8); i += 3;
-            // jb fail (offset patched later)
-            p.add(i).write(0x72); let jb_off = i+1; i += 2;
-            // mov rcx, text_end
-            p.add(i).write(0x48); p.add(i+1).write(0xb9); i += 2;
-            (p.add(i) as *mut u64).write(text_end as u64); i += 8;
-            // cmp rax, rcx
-            p.add(i).write(0x48); p.add(i+1).write(0x39); p.add(i+2).write(0xc8); i += 3;
-            // jae fail (offset patched later)
-            p.add(i).write(0x73); let jae_off = i+1; i += 2;
-            // jmp rax
-            p.add(i).write(0xff); p.add(i+1).write(0xe0); i += 2;
-            // fail: xor rax, rax ; ret
-            let fail_addr = i;
-            // patch jb offset: target = fail_addr, current next = jb_off+1
-            (p.add(jb_off) as *mut i8).write((fail_addr as isize - (jb_off as isize + 1)) as i8);
-            (p.add(jae_off) as *mut i8).write((fail_addr as isize - (jae_off as isize + 1)) as i8);
-            p.add(i).write(0x48); p.add(i+1).write(0x31); p.add(i+2).write(0xc0); i += 3; // xor rax, rax
-            p.add(i).write(0xc3); i += 1; // ret
-            p
-        };
+        let _text_start = mapped.base() + 0x1000;
+        let _text_end = mapped.base() + 0xeec7a86;
+        let guard_disp_addr = guard_disp as *const () as usize;
         unsafe {
-            (guard_slot as *mut u64).write(guard_disp as u64);
+            (guard_slot as *mut u64).write(guard_disp_addr as u64);
             // Also patch the original thunk location in case anything calls it directly.
             // Make it safe: jump to guard_disp instead of `jmp rax` (which would
             // execute arbitrary rax, including heap pointers).
@@ -1020,7 +1016,7 @@ fn main() {
             mprotect(thunk_page, 0x2000, 7);
             (thunk_addr as *mut u8).write(0x48);
             (thunk_addr as *mut u8).add(1).write(0xb8);
-            (thunk_addr as *mut u8).add(2).cast::<u64>().write(guard_disp as u64);
+            (thunk_addr as *mut u8).add(2).cast::<u64>().write(guard_disp_addr as u64);
             (thunk_addr as *mut u8).add(10).write(0xff);
             (thunk_addr as *mut u8).add(11).write(0xe0);
         }
@@ -1098,8 +1094,12 @@ fn main() {
             let size = if rdx == 0 { 0x20 } else { rdx };
             let p = win32_runtime::heap::malloc(size + 0x10);
             unsafe { std::ptr::write_bytes(p, 0, size + 0x10) };
-            // Set vtable to the real one so COM calls don't deref null.
-            unsafe { *(p as *mut usize) = IMAGE_BASE + 0xf09f000 };
+            // Do NOT set a vtable here: this allocator is used for both COM
+            // objects and data buffers. Setting +0 to a vtable corrupts data
+            // buffers (e.g. strings) whose callers overwrite +0 anyway, and
+            // COM-object callers set the vtable themselves after allocation.
+            // provenance: reconstructed — evidence: 0x1400730c0 stores a string
+            // into the allocated block, clobbering any vtable we set.
             p as usize
         }
         let target_bb7e0 = mapped.base() + 0x9bb7e0;
@@ -1116,24 +1116,79 @@ fn main() {
         }
         eprintln!("[run.rs] patched 0x{:x} (image+0x9bb7e0) -> alloc_hook (PE addr stays in vtable)", target_bb7e0);
 
-        // Hook 0x1409bb890 (vtable[2] of instance 0x15233de18): it calls guard
-        // dispatch with a possibly-null target. Hook to a no-op returning 0 to
-        // avoid the deliberate trap path.
-        // provenance: reconstructed — evidence: segv rip=0x1409bb8a5, fault=0.
-        extern "win64" fn hook_1409bb890_impl(_rcx: usize, _rdx: usize) -> usize { 0 }
+        // Null-guard 0x1409bb890 at the deref of [rcx+0x10]: if that member is
+        // null, jump to the function's early-return epilogue (0x1409bb8fb)
+        // instead of crashing. Otherwise fall through to the original code.
+        // provenance: reconstructed — evidence: segv rip=0x1409bb8a5, fault=0;
+        // new crash shows 0x1409bb890 is needed as a real method (vtable[4]
+        // of an instance in 0x140f2b9a0) and must not be no-op'd globally.
         let target_890 = mapped.base() + 0x9bb890;
         let page_890 = (target_890 & !0xfff) as usize;
         unsafe { mprotect(page_890, 0x2000, 7) };
-        let hook_890_addr = hook_1409bb890_impl as *const () as usize;
+        let early_ret = mapped.base() + 0x9bb8fb;
+        let cave = libc_mmap(0x1000);
+        // cave: load member into rax; if rax==0 jump to early_ret; else rcx=rax; jmp back to target+5 (0x8a5)
+        let mut ci = 0usize;
         unsafe {
-            let ptr = target_890 as *mut u8;
+        // mov rax, [rcx+0x10]  (member)
+        cave.add(ci).write(0x48); cave.add(ci+1).write(0x8b); cave.add(ci+2).write(0x41); cave.add(ci+3).write(0x10); ci += 4;
+        // test rax, rax
+        cave.add(ci).write(0x48); cave.add(ci+1).write(0x85); cave.add(ci+2).write(0xc0); ci += 3;
+        // je early_ret (rel8 placeholder)
+        cave.add(ci).write(0x74); let je_off = ci+1; ci += 2;
+        // mov rcx, rax  (rcx = member)
+        cave.add(ci).write(0x48); cave.add(ci+1).write(0x89); cave.add(ci+2).write(0xc1); ci += 3;
+        // mov rax, [rcx]  (vtable)
+        cave.add(ci).write(0x48); cave.add(ci+1).write(0x8b); cave.add(ci+2).write(0x01); ci += 3;
+        // test rax, rax
+        cave.add(ci).write(0x48); cave.add(ci+1).write(0x85); cave.add(ci+2).write(0xc0); ci += 3;
+        // je early_ret (rel8 placeholder) -- need another je slot
+        cave.add(ci).write(0x74); let je_off2 = ci+1; ci += 2;
+        // mov rax, [rax+0x28]  (slot5)
+        cave.add(ci).write(0x48); cave.add(ci+1).write(0x8b); cave.add(ci+2).write(0x40); cave.add(ci+3).write(0x28); ci += 4;
+        // test rax, rax
+        cave.add(ci).write(0x48); cave.add(ci+1).write(0x85); cave.add(ci+2).write(0xc0); ci += 3;
+        // je early_ret (rel8 placeholder)
+        cave.add(ci).write(0x74); let je_off3 = ci+1; ci += 2;
+        // restore rcx = member (we overwrote rcx? no, rcx still member; but rax=slot5). Need rcx=member for back. rcx unchanged. Good.
+        // xor r8d, r8d
+        cave.add(ci).write(0x45); cave.add(ci+1).write(0x31); cave.add(ci+2).write(0xc0); ci += 3;
+        // jmp back to original 0x8af (call guard site)
+        let back_addr = target_890 + 0x1f; // 0x8af
+        // mov r10, back_addr
+        cave.add(ci).write(0x49); cave.add(ci+1).write(0xba); ci += 2;
+        (cave.add(ci) as *mut u64).write(back_addr as u64); ci += 8;
+        // jmp r10
+        cave.add(ci).write(0x41); cave.add(ci+1).write(0xff); cave.add(ci+2).write(0xe2); ci += 3;
+        // patch je rel8s -> je_target (filled below)
+        let je_target = ci; // early_ret path starts here
+        // early return path: jmp to early_ret (absolute) via r10
+        cave.add(ci).write(0x49); cave.add(ci+1).write(0xba); ci += 2;
+        (cave.add(ci) as *mut u64).write(early_ret as u64); ci += 8;
+        cave.add(ci).write(0x41); cave.add(ci+1).write(0xff); cave.add(ci+2).write(0xe2); ci += 3;
+        // patch je rel8 offsets
+        (cave.add(je_off) as *mut i8).write((je_target as isize - (je_off as isize + 1)) as i8);
+        (cave.add(je_off2) as *mut i8).write((je_target as isize - (je_off2 as isize + 1)) as i8);
+        (cave.add(je_off3) as *mut i8).write((je_target as isize - (je_off3 as isize + 1)) as i8);
+        // early return path: jmp to early_ret (absolute)
+        cave.add(ci).write(0x48); cave.add(ci+1).write(0xb8); ci += 2;
+        (cave.add(ci) as *mut u64).write(early_ret as u64); ci += 8;
+        cave.add(ci).write(0xff); cave.add(ci+1).write(0xe0); ci += 2;
+        // patch je rel8: from je_off to je_target
+        (cave.add(je_off) as *mut i8).write((je_target as isize - (je_off as isize + 1)) as i8);
+        } // end unsafe cave build
+        // Now patch original 4 bytes at 0x8a1 with jmp to cave
+        let patch_site = target_890 + 0x11;
+        unsafe {
+            let ptr = patch_site as *mut u8;
             ptr.write(0x48);
             ptr.add(1).write(0xb8);
-            (ptr.add(2) as *mut u64).write(hook_890_addr as u64);
+            (ptr.add(2) as *mut u64).write(cave as u64);
             ptr.add(10).write(0xff);
             ptr.add(11).write(0xe0);
         }
-        eprintln!("[run.rs] patched 0x{:x} (image+0x9bb890) -> no-op", target_890);
+        // Need 12 bytes writable; mprotect already covers page. But patch_site+11 within page? 0x8a1+11=0x8ac, within 0x8000..0x9000 page? page base 0x9bb000? Actually target_890=0x...9bb890, page base 0x...9bb000. patch_site 0x...9bb8a1, +11=0x...9bb8ac. Within page. Good.
+        eprintln!("[run.rs] patched 0x{:x} (image+0x9bb890) +0x11 with null-guard tramp to cave 0x{:x}", target_890, cave as usize);
 
         // Patch the two `mov rax,[rcx]; mov rax,[rax]` sites in 0x140f2b9a0
         // that deref a possibly-uninitialized instance (rbp+0x428 / +0x470).
