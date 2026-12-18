@@ -283,6 +283,14 @@ struct VulkanFns {
     queue_wait_idle: Option<unsafe extern "C" fn(VkQueue) -> VkResult>,
     create_buffer: Option<unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult>,
     create_image: Option<unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult>,
+    allocate_memory: Option<unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult>,
+    free_memory: Option<unsafe extern "C" fn(VkDevice, u64, *const c_void)>,
+    bind_buffer_memory: Option<unsafe extern "C" fn(VkDevice, u64, u64, u64) -> VkResult>,
+    bind_image_memory: Option<unsafe extern "C" fn(VkDevice, u64, u64, u64) -> VkResult>,
+    map_memory: Option<unsafe extern "C" fn(VkDevice, u64, u64, u64, u32, *mut *mut c_void) -> VkResult>,
+    unmap_memory: Option<unsafe extern "C" fn(VkDevice, u64)>,
+    cmd_copy_buffer: Option<unsafe extern "C" fn(u64, u64, u64, u32, *const c_void)>,
+    cmd_copy_buffer_to_image: Option<unsafe extern "C" fn(u64, u64, u64, u32, u32, *const c_void)>,
     create_shader_module: Option<unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult>,
     destroy_shader_module: Option<unsafe extern "C" fn(VkDevice, u64, *const c_void)>,
     create_pipeline_layout: Option<unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult>,
@@ -483,6 +491,38 @@ impl VulkanFns {
             create_image: vsym_opt!(
                 "vkCreateImage",
                 unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult
+            ),
+            allocate_memory: vsym_opt!(
+                "vkAllocateMemory",
+                unsafe extern "C" fn(VkDevice, *const c_void, *const c_void, *mut u64) -> VkResult
+            ),
+            free_memory: vsym_opt!(
+                "vkFreeMemory",
+                unsafe extern "C" fn(VkDevice, u64, *const c_void)
+            ),
+            bind_buffer_memory: vsym_opt!(
+                "vkBindBufferMemory",
+                unsafe extern "C" fn(VkDevice, u64, u64, u64) -> VkResult
+            ),
+            bind_image_memory: vsym_opt!(
+                "vkBindImageMemory",
+                unsafe extern "C" fn(VkDevice, u64, u64, u64) -> VkResult
+            ),
+            map_memory: vsym_opt!(
+                "vkMapMemory",
+                unsafe extern "C" fn(VkDevice, u64, u64, u64, u32, *mut *mut c_void) -> VkResult
+            ),
+            unmap_memory: vsym_opt!(
+                "vkUnmapMemory",
+                unsafe extern "C" fn(VkDevice, u64)
+            ),
+            cmd_copy_buffer: vsym_opt!(
+                "vkCmdCopyBuffer",
+                unsafe extern "C" fn(u64, u64, u64, u32, *const c_void)
+            ),
+            cmd_copy_buffer_to_image: vsym_opt!(
+                "vkCmdCopyBufferToImage",
+                unsafe extern "C" fn(u64, u64, u64, u32, u32, *const c_void)
             ),
             create_shader_module: vsym_opt!(
                 "vkCreateShaderModule",
@@ -1314,6 +1354,180 @@ impl GraphicsContext {
             return Err(GraphicsError::VulkanCallFailed(r));
         }
         Ok(img)
+    }
+
+    /// Aloca memória de dispositivo para um recurso Vulkan.
+    pub fn allocate_memory(&self, size: u64, memory_type_index: u32) -> Result<u64, GraphicsError> {
+        let alloc = match self.fns.allocate_memory {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkAllocateMemory")),
+        };
+        #[repr(C)]
+        struct VkMemoryAllocateInfo {
+            s_type: i32,
+            p_next: *const c_void,
+            allocation_size: u64,
+            memory_type_index: u32,
+        }
+        let ai = VkMemoryAllocateInfo {
+            s_type: 5, // VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO
+            p_next: std::ptr::null(),
+            allocation_size: size,
+            memory_type_index,
+        };
+        let mut mem: u64 = 0;
+        let r = unsafe { alloc(self.device, &ai as *const _ as *const c_void, std::ptr::null(), &mut mem) };
+        if r != VK_SUCCESS {
+            return Err(GraphicsError::VulkanCallFailed(r));
+        }
+        Ok(mem)
+    }
+
+    /// Libera memória de dispositivo previamente alocada.
+    pub fn free_memory(&self, memory: u64) {
+        if let Some(f) = self.fns.free_memory {
+            unsafe { f(self.device, memory, std::ptr::null()) };
+        }
+    }
+
+    /// Vincula memória a um buffer Vulkan.
+    pub fn bind_buffer_memory(&self, buffer: u64, memory: u64, offset: u64) -> Result<(), GraphicsError> {
+        let bind = match self.fns.bind_buffer_memory {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkBindBufferMemory")),
+        };
+        let r = unsafe { bind(self.device, buffer, memory, offset) };
+        if r != VK_SUCCESS {
+            return Err(GraphicsError::VulkanCallFailed(r));
+        }
+        Ok(())
+    }
+
+    /// Vincula memória a uma imagem Vulkan.
+    pub fn bind_image_memory(&self, image: u64, memory: u64, offset: u64) -> Result<(), GraphicsError> {
+        let bind = match self.fns.bind_image_memory {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkBindImageMemory")),
+        };
+        let r = unsafe { bind(self.device, image, memory, offset) };
+        if r != VK_SUCCESS {
+            return Err(GraphicsError::VulkanCallFailed(r));
+        }
+        Ok(())
+    }
+
+    /// Mapeia memória de dispositivo para acesso de CPU. Retorna ponteiro.
+    pub fn map_memory(&self, memory: u64, offset: u64, size: u64) -> Result<*mut c_void, GraphicsError> {
+        let map = match self.fns.map_memory {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkMapMemory")),
+        };
+        let mut ptr: *mut c_void = std::ptr::null_mut();
+        let r = unsafe { map(self.device, memory, offset, size, 0, &mut ptr) };
+        if r != VK_SUCCESS {
+            return Err(GraphicsError::VulkanCallFailed(r));
+        }
+        Ok(ptr)
+    }
+
+    /// Desmapeia memória de dispositivo.
+    pub fn unmap_memory(&self, memory: u64) {
+        if let Some(f) = self.fns.unmap_memory {
+            unsafe { f(self.device, memory) };
+        }
+    }
+
+    /// Copia dados entre buffers (cmd buffer).
+    pub fn cmd_copy_buffer(&self, cmd: u64, src: u64, dst: u64, size: u64) -> Result<(), GraphicsError> {
+        let copy = match self.fns.cmd_copy_buffer {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkCmdCopyBuffer")),
+        };
+        #[repr(C)]
+        struct VkBufferCopy {
+            src_offset: u64,
+            dst_offset: u64,
+            size: u64,
+        }
+        let region = VkBufferCopy {
+            src_offset: 0,
+            dst_offset: 0,
+            size,
+        };
+        unsafe { copy(cmd, src, dst, 1, &region as *const _ as *const c_void) };
+        Ok(())
+    }
+
+    /// Copia buffer para imagem (upload de textura).
+    pub fn cmd_copy_buffer_to_image(
+        &self,
+        cmd: u64,
+        src: u64,
+        dst: u64,
+        width: u32,
+        height: u32,
+    ) -> Result<(), GraphicsError> {
+        let copy = match self.fns.cmd_copy_buffer_to_image {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkCmdCopyBufferToImage")),
+        };
+        #[repr(C)]
+        struct VkImageSubresourceLayers {
+            aspect_mask: u32,
+            mip_level: u32,
+            base_array_layer: u32,
+            layer_count: u32,
+        }
+        #[repr(C)]
+        struct VkOffset3D {
+            x: i32,
+            y: i32,
+            z: i32,
+        }
+        #[repr(C)]
+        struct VkExtent3D {
+            width: u32,
+            height: u32,
+            depth: u32,
+        }
+        #[repr(C)]
+        struct VkBufferImageCopy {
+            buffer_offset: u64,
+            buffer_row_length: u32,
+            buffer_image_height: u32,
+            image_subresource: VkImageSubresourceLayers,
+            image_offset: VkOffset3D,
+            image_extent: VkExtent3D,
+        }
+        let region = VkBufferImageCopy {
+            buffer_offset: 0,
+            buffer_row_length: 0,
+            buffer_image_height: 0,
+            image_subresource: VkImageSubresourceLayers {
+                aspect_mask: 0x0000000F, // COLOR_BIT (VK_IMAGE_ASPECT_COLOR_BIT)
+                mip_level: 0,
+                base_array_layer: 0,
+                layer_count: 1,
+            },
+            image_offset: VkOffset3D { x: 0, y: 0, z: 0 },
+            image_extent: VkExtent3D {
+                width,
+                height,
+                depth: 1,
+            },
+        };
+        // VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL = 7
+        unsafe {
+            copy(
+                cmd,
+                src,
+                dst,
+                7,
+                1,
+                &region as *const _ as *const c_void,
+            );
+        }
+        Ok(())
     }
 
     /// Cria um shader module a partir de bytecode SPIR-V.
@@ -2616,4 +2830,54 @@ mod tests {
         assert_eq!(front, 1);
         assert_eq!(bias, 4);
     }
+
+    #[test]
+    fn graphics_memory_allocate_and_free() {
+        if let Ok(ctx) = GraphicsContext::new() {
+            // Allocate 256 bytes of host-visible memory (type index 0 may not be valid,
+            // so we tolerate VulkanCallFailed).
+            match ctx.allocate_memory(256, 0) {
+                Ok(mem) => {
+                    assert!(mem != 0);
+                    ctx.free_memory(mem);
+                }
+                Err(GraphicsError::VulkanCallFailed(_)) => {
+                    // Acceptable: memory type 0 may not exist on this device.
+                }
+                Err(e) => panic!("unexpected error: {}", e),
+            }
+        }
+    }
+
+    #[test]
+    fn graphics_map_unmap_memory() {
+        if let Ok(ctx) = GraphicsContext::new() {
+            if let Ok(mem) = ctx.allocate_memory(256, 0) {
+                match ctx.map_memory(mem, 0, 256) {
+                    Ok(ptr) => {
+                        assert!(!ptr.is_null());
+                        ctx.unmap_memory(mem);
+                    }
+                    Err(GraphicsError::VulkanCallFailed(_)) => {}
+                    Err(e) => panic!("unexpected error: {}", e),
+                }
+                ctx.free_memory(mem);
+            }
+        }
+    }
+
+    #[test]
+    fn graphics_bind_buffer_memory() {
+        if let Ok(ctx) = GraphicsContext::new() {
+            let buf = ctx.create_buffer(256, 0x80).unwrap_or(0);
+            if buf != 0 {
+                if let Ok(mem) = ctx.allocate_memory(256, 0) {
+                    // binding may fail due to memory type mismatch; tolerate.
+                    let _ = ctx.bind_buffer_memory(buf, mem, 0);
+                    ctx.free_memory(mem);
+                }
+            }
+        }
+    }
+
 }
