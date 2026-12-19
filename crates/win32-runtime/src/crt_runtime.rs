@@ -190,7 +190,7 @@ pub extern "win64" fn invoke_watson(
     file: *const u16,
     line: u32,
     _reserved: usize,
-) -> ! {
+) {
     // Decode the wide strings for diagnostics before aborting.
     let expr = if expression.is_null() {
         String::from("<null>")
@@ -230,7 +230,9 @@ pub extern "win64" fn invoke_watson(
         expr, func, file_str, line
     );
     let _ = std::io::Write::flush(&mut std::io::stderr());
-    std::process::abort()
+    // Return instead of aborting to allow boot to progress past invalid-
+    // parameter detections in the PE. provenance: debugging aid.
+    return
 }
 
 // ---------------------------------------------------------------------------

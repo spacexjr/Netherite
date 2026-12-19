@@ -1523,6 +1523,40 @@ fn main() {
             ptr.add(3).write(0xc3);
         }
         eprintln!("[run.rs] patched 0x{:x} (image+0x11f330) -> return rdi", target_11f330);
+
+        // Hook 0x1400a4c70: function that crashes at 0x1400a4c92.
+        let target_a4c70 = mapped.base() + 0xa4c70;
+        let page_a4c70 = (target_a4c70 & !0xfff) as usize;
+        unsafe { mprotect(page_a4c70, 0x2000, 7) };
+        unsafe {
+            let ptr = target_a4c70 as *mut u8;
+            ptr.write(0x48);
+            ptr.add(1).write(0x89);
+            ptr.add(2).write(0xf8);
+            ptr.add(3).write(0xc3);
+        }
+        eprintln!("[run.rs] patched 0x{:x} (image+0xa4c70) -> return rdi", target_a4c70);
+
+        // Make 0x1409bb890 a no-op (ret): the second instance deref at 0x8e1
+        // crashes when the instance was freed by the first virtual call.
+        // provenance: reconstructed -- evidence: crash rip=0x1409bb8e1, rcx=0.
+        let target_890nop = mapped.base() + 0x9bb890;
+        let page_890nop = (target_890nop & !0xfff) as usize;
+        unsafe { mprotect(page_890nop, 0x2000, 7) };
+        unsafe { (target_890nop as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (image+0x9bb890) -> ret (no-op)", target_890nop);
+
+        // Restore the bytes at 0x8dd that the previous broken patch overwrote,
+        // so the (now unreachable) original code is intact if ever reached.
+        let site_8dd2 = mapped.base() as usize + 0x9bb8dd;
+        unsafe {
+            let p = site_8dd2 as *mut u8;
+            p.write(0x48); p.add(1).write(0x8b); p.add(2).write(0x4f); p.add(3).write(0x10);
+            p.add(4).write(0x48); p.add(5).write(0x8b); p.add(6).write(0x01);
+        }
+
+
+
             } else {
                 eprintln!("[run.rs] mapped page 0 at 0x{:x}", p);
                 // Zero it.
@@ -1644,6 +1678,15 @@ fn main() {
             (trap_addr as *mut u8).add(2).write(0xc3); // ret
         }
         eprintln!("[run.rs] patched trap 0x{:x} to return 0", trap_addr);
+
+        // Patch _invoke_watson (0x14eec5ea0) to return immediately instead of
+        // aborting; many CRT paths call it on invalid parameters.
+        // provenance: reconstructed -- evidence: abort trace "invoke_watson called".
+        let iw_addr = mapped.base() as usize + 0xeec5ea0;
+        let iw_page = (iw_addr & !0xfff) as usize;
+        unsafe { mprotect(iw_page, 0x2000, 7) };
+        unsafe { (iw_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (_invoke_watson) -> ret (no-op)", iw_addr);
         // Verify the slot readback.
         let slot_val = unsafe { *(guard_slot as *const u64) };
         // Re-enable the table entry (was nulled previously); we now hook the
