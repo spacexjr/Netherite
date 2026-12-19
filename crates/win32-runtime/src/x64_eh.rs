@@ -322,8 +322,7 @@ pub extern "win64" fn netherite_dispatch_raise(
 /// subtracting this value leaves `rsp % 16 == 0` for the nested call.
 const STUB_FRAME: u32 = 32
     + (core::mem::size_of::<Context>() as u32)
-    + (core::mem::size_of::<RaiseArguments>() as u32)
-    + 8;
+    + (core::mem::size_of::<RaiseArguments>() as u32);
 /// Offset of the saved argument record from the `CONTEXT` base (`rax`).
 const STUB_ARGUMENTS: u32 = core::mem::size_of::<Context>() as u32;
 
@@ -386,6 +385,7 @@ pub extern "win64" fn raise_exception(
         "movdqu [rax + {xmm0} + 240], xmm15",
 
         "mov rcx, rax",
+        "lea rdx, [rax + {arguments}]",
         "call netherite_dispatch_raise",
         "ud2",
         frame = const STUB_FRAME,

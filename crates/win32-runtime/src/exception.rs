@@ -63,6 +63,7 @@ pub extern "win64" fn dispatch_raise_entry(
     context: *mut Context,
     arguments: *const x64_eh::RaiseArguments,
 ) -> ! {
+    eprintln!("[exc] dispatch_raise_entry context=0x{:x} args=0x{:x}", context as usize, arguments as usize);
     if context.is_null() || arguments.is_null() {
         eprintln!("[netherite] RaiseException: null capture frame; aborting");
         std::process::abort();

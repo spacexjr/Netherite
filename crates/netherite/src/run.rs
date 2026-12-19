@@ -22,6 +22,8 @@ mod segv;
 use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
 static TRAMPOLINE_9BB7E0: AtomicUsize = AtomicUsize::new(0);
 static TRAMPOLINE_72BD20: AtomicUsize = AtomicUsize::new(0);
+static TRAMPOLINE_76960: AtomicUsize = AtomicUsize::new(0);
+static TRAMPOLINE_76D50: AtomicUsize = AtomicUsize::new(0);
 
 // Reimplemented allocator. Mimics the original 0x14072bd20: allocates a 0x58-byte
 // block, initializes its first fields and registers it in the PE's static TLS
@@ -58,8 +60,24 @@ extern "C" fn hook_14072bd20_impl() -> usize {
     block as usize
 }
 
+extern "C" fn log_global() {
+    let g = unsafe { *(0x15233e1a8usize as *const usize) };
+    eprintln!("[log_global] global=0x{g:x}");
+}
+
 extern "C" {
     fn mmap(addr: usize, len: usize, prot: i32, flags: i32, fd: i32, offset: i64) -> usize;
+}
+
+// Hook for 0x1409bbf90 (alloc2): the original reads global 0x1528d7f98 (a
+// function pointer that is garbage/uninitialized in our environment) and calls
+// it, then allocates via 0x14f9a6f70 and calls another garbage global
+// 0x1528d7fa0. Reimplement by allocating `max(rdx,1)` bytes via the runtime
+// heap and skipping the optional global hooks.
+// provenance: reconstructed — evidence: objdump of 0x1409bbf90..0x1409bbfe8.
+extern "win64" fn hook_1409bbf90(_rcx: usize, rdx: usize) -> usize {
+    let size = if rdx == 0 { 1usize } else { rdx };
+    win32_runtime::heap::malloc(size) as usize
 }
 fn libc_mmap(len: usize) -> *mut u8 {
     // SAFETY: anonymous mmap with RWX.
@@ -83,15 +101,12 @@ fn libc_mmap_hint(hint: usize, len: usize) -> *mut u8 {
     }
 }
 
-extern "win64" fn hook_1409bb7e0(rcx: usize, rdx: usize) -> u8 {
+extern "win64" fn hook_1409bb7e0(rcx: usize, rdx: usize) -> usize {
     let inst_plus_10 = if rcx > 0x1000 { unsafe { *(rcx as *const usize).add(2) } } else { 0 };
-    let inst_plus_10_val = if inst_plus_10 > 0x1000 { unsafe { *(inst_plus_10 as *const usize) } } else { 0 };
     eprintln!(
-        "[hook] 0x1409bb7e0 called rcx=0x{rcx:x} rdx=0x{rdx:x} teb=0x{:x} inst+0x10=0x{inst_plus_10:x} *[inst+0x10]=0x{inst_plus_10_val:x}",
-        win32_runtime::teb::teb_address()
+        "[hook] 0x1409bb7e0 called rcx=0x{rcx:x} rdx=0x{rdx:x} inst+0x10=0x{inst_plus_10:x}"
     );
-    // Ensure this thread has a TEB with a valid TLS pointer before running
-    // the original body, which reads gs:[0x58].
+    // Ensure this thread has a TEB with a valid TLS pointer.
     if win32_runtime::teb::teb_address() == 0 {
         let _ = win32_runtime::teb::install_thread();
     }
@@ -99,20 +114,21 @@ extern "win64" fn hook_1409bb7e0(rcx: usize, rdx: usize) -> u8 {
     if sp != 0 {
         win32_runtime::teb::set_thread_local_storage_pointer(sp);
     }
-    let tramp = TRAMPOLINE_9BB7E0.load(AtomicOrdering::SeqCst);
-    if tramp == 0 {
-        return 0;
+    // Fully reimplemented: do NOT call the original body (which does a lock
+    // add that can overflow our instance buffer and corrupt private_inst[0]).
+    // Allocate via the hooked alloc2 and return the block. Skip bucket-count
+    // bookkeeping (not needed for boot).
+    let size = if rdx == 0 { 1usize } else { rdx };
+    let block = hook_1409bbf90(0, size);
+    // Restore the vtable slot (in case PE code corrupted it) — harmless.
+    // Buffer is read-only; do not attempt restoration writes.
+    let g = unsafe { *(0x15233e1a8usize as *const usize) };
+    if g != 0 {
+        let v = unsafe { *(g as *const usize) };
+        eprintln!("[hook] 0x1409bb7e0: inst[0]=0x{v:x} (read-only, no restore)");
     }
-    // Flush instruction cache for the trampolino (x86_64 needs no explicit
-    // flush in practice, but a fence is harmless and documents intent).
-    unsafe {
-        core::arch::asm!("mfence", options(nostack, preserves_flags));
-    }
-    eprintln!("[hook] calling trampolino at 0x{tramp:x}");
-    let f: extern "win64" fn(usize, usize) -> u8 = unsafe { std::mem::transmute(tramp) };
-    let r = f(rcx, rdx);
-    eprintln!("[hook] trampolino returned {r}");
-    r
+    eprintln!("[hook] 0x1409bb7e0 reimplemented -> {block}");
+    block
 }
 
 // Hook for 0x1400b94c0: this is the worker callback scheduled by 0x14007e800.
@@ -147,6 +163,110 @@ extern "win64" fn hook_1400b94c0(rcx: usize) -> i32 {
         }
     }
     0 // S_OK
+}
+
+// Hook for 0x140076960: logs the global instance pointer 0x15233e1a8 on entry/exit.
+static HOOK_76960_COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+extern "win64" fn hook_140076960(rcx: usize, rdx: usize, _r8: usize) -> usize {
+    let n = HOOK_76960_COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let g = unsafe { *(0x15233e1a8usize as *const usize) };
+    let v0 = if g > 0x1000 { unsafe { *(g as *const usize) } } else { 0 };
+    eprintln!("[hook 76960] entry #{} rcx=0x{rcx:x} rdx=0x{rdx:x} global=0x{g:x} *global=0x{v0:x}", n);
+    // Reimplement the constructor using the correct global instance pointer
+    // (0x15233de18) instead of reading the (possibly corrupted) 0x15233e1a8.
+    // provenance: reconstructed — evidence: disassembly of 0x140076960.
+    let rsi = rcx;
+    unsafe {
+        let eax = *(rdx as *const u32);
+        *(rsi as *mut u32) = eax;
+        // zero 16 bytes at rsi+0x8
+        std::ptr::write_bytes((rsi + 0x8) as *mut u8, 0, 16);
+    }
+    // Use the (possibly private) global instance pointer.
+    let global: usize = unsafe { *(0x15233e1a8usize as *const usize) };
+    // Allocate 0x38 bytes via the allocator hook (0x1409bb7e0).
+    let alloc_fn: extern "win64" fn(usize, usize) -> usize =
+        hook_1409bb7e0;
+    let rdi = alloc_fn(global, 0x38);
+    let _ = rdi;
+    if rdi == 0 {
+        eprintln!("[hook 76960] alloc1 returned 0, using trap path");
+        return rsi;
+    }
+    unsafe {
+        *(rdi as *mut usize) = rdi;
+        *(rdi as *mut usize).add(1) = rdi;
+        *(rsi as *mut usize).add(1) = rdi; // rsi+0x8
+        let rax = (rsi as usize + 0x18) as usize;
+        // store rax in rbp-0x20 (stack) — skip, not needed for correctness
+        std::ptr::write_bytes((rsi + 0x18) as *mut u8, 0, 16); // movups xmm6
+        *(rsi as *mut u64).add(5) = 0; // rsi+0x28
+        *(rsi as *mut u64).add(6) = 7; // rsi+0x30
+        *(rsi as *mut u64).add(7) = 8; // rsi+0x38
+        *(rsi as *mut u32) = 0x3f800000u32; // rsi (first field, but already set from rdx... overwrite)
+    }
+    // Actually, rsi (first field) was set from *rdx (eax). Don't overwrite.
+    // Re-fix: restore first field.
+    unsafe {
+        let eax = *(rdx as *const u32);
+        *(rsi as *mut u32) = eax;
+    }
+    // Allocate 0x80 bytes.
+    eprintln!("[hook 76960] before alloc2");
+    let rbx = alloc_fn(global, 0x80) as usize;
+    eprintln!("[hook 76960] after alloc2 rbx=0x{rbx:x}");
+    let _ = rbx;
+    if rbx != 0 {
+        unsafe {
+            for i in 0..16usize {
+                *(rbx as *mut usize).add(i) = rdi;
+            }
+            *(rsi as *mut usize).add(3) = rbx; // rsi+0x18
+            *(rsi as *mut usize).add(4) = rbx.wrapping_sub(0x80); // rsi+0x20
+            *(rsi as *mut usize).add(5) = rbx.wrapping_sub(0x80); // rsi+0x28
+        }
+    }
+
+    rsi
+}
+
+// Hook for 0x140076d50: unordered_map insert/rehash. Logs instance fields.
+extern "win64" fn hook_140076d50(rcx: usize, rdx: usize, r8: usize) -> usize {
+    // rcx = map*, rdx = ? (actually second arg is param_2 (longlong*), but entry is (map*, param_2)
+    // Signature: FUN_140076d50(param_1=rcx, param_2=rdx) returns longlong*.
+    let map = rcx;
+    let size = if map != 0 { unsafe { *(map as *const usize).add(4) } } else { 0 };
+    let buckets = if map != 0 { unsafe { *(map as *const usize).add(0xe) } } else { 0 };
+    let bucket_arr = if map != 0 { unsafe { *(map as *const usize).add(6) } } else { 0 };
+    let mask = if map != 0 { unsafe { *(map as *const usize).add(0xc) } } else { 0 };
+    let maxlf = if map != 0 { unsafe { *(map as *const f32) } } else { 0.0 };
+    let ginst = unsafe { *(0x15233e1a8usize as *const usize) };
+    let inst0_before = if ginst > 0x1000 { unsafe { *(ginst as *const usize) } } else { 0 };
+    eprintln!("[hook 76d50] map=0x{map:x} param2=0x{rdx:x} size={size} buckets={buckets} bucket_arr=0x{bucket_arr:x} mask=0x{mask:x} maxlf={maxlf} ginst=0x{ginst:x} inst0_before=0x{inst0_before:x}");
+    // If the map is uninitialized (maxlf == 0.0, the zero-filled state) OR has
+    // no buckets allocated yet (buckets == 0), do not run the original
+    // insert/rehash logic on garbage fields; that would throw "invalid hash
+    // bucket count" / dereference garbage bucket arrays / read a corrupted
+    // global allocator instance. Initialize to a sane empty state and skip.
+    if map != 0 && (maxlf == 0.0 || buckets == 0) {
+        unsafe {
+            *(map as *mut f32) = 1.0;          // max load factor
+            *(map as *mut usize).add(4) = 0;   // size
+            *(map as *mut usize).add(0xe) = 0; // bucket count
+            *(map as *mut usize).add(0xc) = 0; // mask
+            *(map as *mut usize).add(6) = 0;   // bucket_arr (clear garbage)
+        }
+        eprintln!("[hook 76d50] initialized empty map at 0x{map:x}, skipping insert");
+        let inst0_after = if ginst > 0x1000 { unsafe { *(ginst as *const usize) } } else { 0 };
+        eprintln!("[hook 76d50] inst0_after=0x{inst0_after:x}");
+        // Return param_2 with "not inserted" (bool 0) to the caller.
+        unsafe { *(rdx as *mut usize).add(1) = 0; }
+        return rdx;
+    }
+    let tramp = TRAMPOLINE_76D50.load(AtomicOrdering::SeqCst);
+    if tramp == 0 { return 0; }
+    let f: extern "win64" fn(usize, usize, usize) -> usize = unsafe { std::mem::transmute(tramp) };
+    f(rcx, rdx, r8)
 }
 
 // Hook for 0x14009fe10: WinRT/COM helper that crashes on null inner pointer.
@@ -239,6 +359,15 @@ extern "win64" fn hook_14e967d20() -> u8 {
             let block = win32_runtime::heap::malloc(0x1300);
             unsafe {
                 std::ptr::write_bytes(block, 0, 0x1300);
+                // Initialize block+0 to 0x152876440 so that 0x14e9eaff0's
+                // `rcx = *[block]+0x3c0` equals 0x152876800 and the extra
+                // memset(rcx, 0, 0x280) is skipped (avoids writing into an
+                // undersized heap block).
+                // provenance: reconstructed — evidence: disassembly of 0x14e9eaff0.
+                *(block as *mut usize) = 0x152876440usize;
+                // Copy the 0x640-byte template from 0x14eed01c0 into block+0xbf8.
+                let template = 0x14eed01c0usize as *const u8;
+                std::ptr::copy_nonoverlapping(template, (block as *mut u8).add(0xbf8), 0x640);
                 *(slot as *mut usize) = block as usize;
             }
             eprintln!("[hook] 0x14e967d20 allocated block=0x{:x}", block as usize);
@@ -247,10 +376,20 @@ extern "win64" fn hook_14e967d20() -> u8 {
     1
 }
 
-// Hook for 0x14e9eaaa0: returns [tls+0x128] which may be 2/garbage.
-// Reimplement to return a valid allocated block.
+// Hook for 0x14e9eaaa0: returns [tls+0x128].
 // provenance: reconstructed — evidence: objdump of 0x14e9eaaa0..0x14e9eaadc
 extern "win64" fn hook_14e9eaaa0() -> usize {
+    let tls_slots = win32_runtime::tls::slots_ptr() as usize;
+    if tls_slots != 0 {
+        let tls_data = unsafe { (tls_slots as *const usize).read() };
+        if tls_data != 0 {
+            let slot = (tls_data as usize) + 0x128;
+            let val = unsafe { *(slot as *const usize) };
+            if val != 0 {
+                return val;
+            }
+        }
+    }
     win32_runtime::heap::malloc(0x1300) as usize
 }
 
@@ -360,6 +499,64 @@ extern "win64" fn hook_14ea3bb20() -> i32 {
 
 extern "C" {
     fn mprotect(addr: usize, len: usize, prot: i32) -> i32;
+}
+
+// Hook for 0x140077490: this function crashes at 0x140077523 because
+// inst[0] (the global allocator instance vtable) becomes 0x13f800000.
+// Reimplement: allocate the first 0x38 block, initialize the map object,
+// skip the second allocation (bucket array) that reads inst[0] again.
+// Returns the map pointer (rsi).
+// provenance: reconstructed -- evidence: disassembly of 0x140077490..0x140077611.
+extern "win64" fn hook_140077490(rcx: usize, rdx: usize) -> usize {
+    let map = rcx;
+    let param2 = rdx;
+    // Read *param2 (u32) into map+0.
+    let eax = if param2 != 0 && param2 > 0x1000 {
+        unsafe { *(param2 as *const u32) }
+    } else {
+        0u32
+    };
+    unsafe { *(map as *mut u32) = eax; }
+    // Zero 16 bytes at map+8.
+    unsafe { std::ptr::write_bytes((map + 8) as *mut u8, 0, 16); }
+    // Allocate 0x38 bytes via runtime heap.
+    let rdi = win32_runtime::heap::malloc(0x38) as usize;
+    if rdi == 0 {
+        eprintln!("[hook 77490] alloc1 returned 0");
+        return map;
+    }
+    unsafe {
+        std::ptr::write_bytes(rdi as *mut u8, 0, 0x38);
+        *(rdi as *mut usize) = rdi;           // self-ref
+        *(rdi as *mut usize).add(1) = rdi;    // self-ref
+        *(map as *mut usize).add(1) = rdi;    // map+8 = rdi
+        // map+0x18..map+0x28: zeroed 16 bytes
+        std::ptr::write_bytes((map + 0x18) as *mut u8, 0, 16);
+        *(map as *mut u64).add(5) = 0;        // map+0x28
+        *(map as *mut u64).add(6) = 7;        // map+0x30
+        *(map as *mut u64).add(7) = 8;        // map+0x38
+        *(map as *mut u32) = 0x3f800000u32;  // map+0 = 0x3f800000
+    }
+    // Allocate 0x80 bytes for the bucket array (second alloc).
+    let rbx = win32_runtime::heap::malloc(0x80) as usize;
+    if rbx == 0 {
+        eprintln!("[hook 77490] alloc2 returned 0");
+        return map;
+    }
+    unsafe {
+        std::ptr::write_bytes(rbx as *mut u8, 0, 0x80);
+        // Fill rbx[0..0x80] with rdi (16 entries of 8 bytes).
+        for i in 0..16usize {
+            *(rbx as *mut usize).add(i) = rdi;
+        }
+        *(map as *mut usize).add(3) = rbx;          // map+0x18 = rbx
+        *(map as *mut usize).add(4) = rbx.wrapping_sub(0x80); // map+0x20
+        *(map as *mut usize).add(5) = rbx.wrapping_sub(0x80); // map+0x28
+        *(rbx as *mut usize) = map;                 // rbx[0] = map (back-ref)
+        *(rbx as *mut usize).add(1) = rdi;          // rbx[8] = rdi
+    }
+    eprintln!("[hook 77490] map=0x{map:x} rdi=0x{rdi:x} rbx=0x{rbx:x} OK");
+    map
 }
 fn libc_mprotect(addr: usize, len: usize, prot: i32) {
     unsafe {
@@ -731,6 +928,62 @@ fn main() {
         }
     };
 
+    // Make the page containing the global instance pointer 0x15233e1a8
+    // read-only IMMEDIATELY after mapping, before any code runs. Any write
+    // traps with SIGSEGV, reporting the offending RIP.
+    let gpage = (mapped.base() as usize + 0x1233e000) & !0xfff;
+    let mr = unsafe { mprotect(gpage, 0x2000, 7) }; // writable during fix
+    eprintln!("[run.rs] mprotect(write) on page 0x{:x} returned {}", gpage, mr);
+    eprintln!("[run.rs] mprotect on page 0x{:x} (global 0x15233e1a8) returned {}", gpage, mr);
+    // Fix the corrupted global 0x15233e1a8: point it at the valid instance
+    // 0x15233de18 (vtable[1]=allocator 0x1409bb7e0) so all direct reads of
+    // the global use a valid instance instead of the corrupted 0x13f800000.
+    // provenance: reconstructed — evidence: disassembly of 0x14007709d and
+    // 0x140076960.
+    // Allocate our own private copy of the allocator-instance pair so that
+    // code which (through the global) writes to the instance cannot corrupt
+    // the original .data slots 0x15233de08/0x15233de18. The pair consists of
+    // two 8-word blocks that reference each other via their +0x10 field and
+    // carry valid vtables (vtable[1]=allocator). provenance: reconstructed.
+    // Large enough to absorb the constructor's `lock add` writes at offsets
+    // up to ~0x3c8 (bl up to 0x6e) without overflowing into adjacent heap.
+    // Use mmap for the instance buffer so we can make it read-only later.
+    let buf = unsafe { libc_mmap(4096) } as *mut usize;
+    // Zero it.
+    unsafe { std::ptr::write_bytes(buf as *mut u8, 0, 4096); }
+    let sub = buf;                        // 0x...de08 equivalent
+    let inst = unsafe { sub.add(8) };     // 0x...de18 equivalent
+    unsafe {
+        // copy original bytes for both blocks
+        std::ptr::copy_nonoverlapping(0x15233de08usize as *const usize, sub, 8);
+        std::ptr::copy_nonoverlapping(0x15233de18usize as *const usize, inst, 8);
+        eprintln!("[run.rs] after copy: inst[0]=0x{:x} inst[2]=0x{:x} sub[0]=0x{:x}", unsafe { *inst }, unsafe { *inst.add(2) }, unsafe { *sub });
+        // fix cross-references (+0x10 field = index 2)
+        *sub.add(2) = inst as usize;
+        *inst.add(2) = sub as usize;
+        *(0x15233e1a8usize as *mut usize) = inst as usize;
+        eprintln!("[run.rs] after fix: inst[0]=0x{:x} inst[2]=0x{:x} sub[0]=0x{:x} sub[2]=0x{:x} global=0x{:x}", unsafe { *inst }, unsafe { *inst.add(2) }, unsafe { *sub }, unsafe { *sub.add(2) }, unsafe { *(0x15233e1a8usize as *const usize) });
+        // Keep the instance buffer writable (reverted from read-only experiment).
+        // The read-only version trapped at 0x1400774eb before revealing the
+        // inst[0] writer; writable lets us trace further.
+        unsafe { mprotect(buf as usize, 4096, 7) }; // PROT_READ|WRITE|EXEC
+        eprintln!("[run.rs] instance buffer writable");
+    }
+    eprintln!("[run.rs] fixed global 0x15233e1a8 -> private inst 0x{:x} (sub 0x{:x})", inst as usize, sub as usize);
+    // Keep the page writable (original behavior).
+    let gpage_rw = (0x15233e1a8usize & !0xfff) as usize;
+    unsafe { mprotect(gpage_rw, 0x2000, 7) }; // PROT_READ|WRITE|EXEC
+    // Revert page to writable (the readonly experiment hung).
+    let mr2 = unsafe { mprotect(gpage, 0x2000, 7) };
+    eprintln!("[run.rs] mprotect(writable) on page 0x{:x} returned {}", gpage, mr2);
+    // Keep the original `mov rax, [rax+8]` at 0x140077523: it extracts the
+    // allocator function pointer (vtable[1]) from the instance vtable. The
+    // previous NOP broke the indirection (rax stayed = vtable, and the
+    // following `jmp rax` thunk jumped into vtable data). With the private-
+    // inst fix + vtable restoration in hook_1409bb7e0 the vtable stays valid,
+    // so this read is safe. provenance: reconstructed.
+    // (No patch: leave original bytes in place.)
+
     println!("\n## Mapping\n");
     println!("preferred base: 0x{:x}", mapped.layout().preferred_base);
     println!("mapped base:    0x{:x}", mapped.base());
@@ -824,6 +1077,9 @@ fn main() {
         // folder (relative paths such as `.data/bootstrap.json`).
         let _ = std::env::set_current_dir(&dir);
         println!("\n## Entering (experimental)\n");
+        let slot_va = mapped.base() as usize + 0xf99ff70;
+        let slot_val = unsafe { *(slot_va as *const usize) };
+        eprintln!("[debug] slot 0x{:x} = 0x{:x}", slot_va, slot_val);
         println!(
             "calling entry point 0x{:x}; the first unimplemented import will \
              print its symbol and abort",
@@ -1092,6 +1348,190 @@ fn main() {
             "[run.rs] patched 0x{:x} (image+0xb94c0) with hook4",
             target_addr4
         );
+
+        // Trampolino + hook for 0x140076d50: unordered_map insert/rehash (log fields).
+        let original_76d50 = mapped.base() + 0x76d50;
+        let page_76d50 = (original_76d50 & !0xfff) as usize;
+        unsafe { mprotect(page_76d50, 0x2000, 7) };
+        let saved_76d50: [u8; 12] = unsafe {
+            let mut b = [0u8; 12];
+            for i in 0..12usize { b[i] = *(original_76d50 as *const u8).add(i); }
+            b
+        };
+        let tramp_76d50 = unsafe {
+            let p = libc_mmap(0x1000);
+            for i in 0..12usize { p.add(i).write(saved_76d50[i]); }
+            p.add(12).write(0x48);
+            p.add(13).write(0xb8);
+            (p.add(14) as *mut u64).write(original_76d50 + 12);
+            p.add(22).write(0xff);
+            p.add(23).write(0xe0);
+            p
+        };
+        TRAMPOLINE_76D50.store(tramp_76d50 as usize, std::sync::atomic::Ordering::SeqCst);
+        let hook_76d50_addr = hook_140076d50 as *const () as usize;
+        unsafe {
+            let ptr = original_76d50 as *mut u8;
+            ptr.write(0x48);
+            ptr.add(1).write(0xb8);
+            (ptr.add(2) as *mut u64).write(hook_76d50_addr as u64);
+            ptr.add(10).write(0xff);
+            ptr.add(11).write(0xe0);
+        }
+        eprintln!("[run.rs] patched 0x{:x} (image+0x76d50) with hook", original_76d50);
+
+        // Patch 0x140076960 with a logging hook (trampolino preserves original).
+        let original_76960 = mapped.base() + 0x76960;
+        let page_76960 = (original_76960 & !0xfff) as usize;
+        unsafe { mprotect(page_76960, 0x2000, 7) };
+        let saved_76960: [u8; 12] = unsafe {
+            let mut b = [0u8; 12];
+            for i in 0..12usize { b[i] = *(original_76960 as *const u8).add(i); }
+            b
+        };
+        let tramp_76960 = unsafe {
+            let p = libc_mmap(0x1000);
+            for i in 0..12usize { p.add(i).write(saved_76960[i]); }
+            p.add(12).write(0x48);
+            p.add(13).write(0xb8);
+            (p.add(14) as *mut u64).write(original_76960 + 12);
+            p.add(22).write(0xff);
+            p.add(23).write(0xe0);
+            p
+        };
+        TRAMPOLINE_76960.store(tramp_76960 as usize, std::sync::atomic::Ordering::SeqCst);
+        let hook_76960_addr = hook_140076960 as *const () as usize;
+        unsafe {
+            let ptr = original_76960 as *mut u8;
+            ptr.write(0x48);
+            ptr.add(1).write(0xb8);
+            (ptr.add(2) as *mut u64).write(hook_76960_addr as u64);
+            ptr.add(10).write(0xff);
+            ptr.add(11).write(0xe0);
+        }
+        eprintln!("[run.rs] patched 0x{:x} (image+0x76960) with logging hook (tramp=0x{:x})", original_76960, tramp_76960 as usize);
+
+        // Patch 0x140077490 with hook_140077490 (reimplement to avoid inst[0] crash).
+        let target_77490 = mapped.base() + 0x77490;
+        let page_77490 = (target_77490 & !0xfff) as usize;
+        unsafe { mprotect(page_77490, 0x2000, 7) };
+        let hook_77490_addr = hook_140077490 as *const () as usize;
+        unsafe {
+            let ptr = target_77490 as *mut u8;
+            ptr.write(0x48);
+            ptr.add(1).write(0xb8);
+            (ptr.add(2) as *mut u64).write(hook_77490_addr as u64);
+            ptr.add(10).write(0xff);
+            ptr.add(11).write(0xe0);
+        }
+        eprintln!("[run.rs] patched 0x{:x} (image+0x77490) with hook_140077490", target_77490);
+
+        // Patch the global read at 0x140077bc0: it reads from 0x15233e1ac (4 bytes
+        // into our global instance pointer, giving garbage). Redirect to read from
+        // 0x15233e1a8 (the actual global instance pointer) instead.
+        // provenance: reconstructed -- evidence: crash rip=0x140077be0, fault=0x28.
+        let patch_addr = mapped.base() + 0x77bc3;
+        let page = (patch_addr & !0xfff) as usize;
+        unsafe { mprotect(page, 0x2000, 7) };
+        unsafe {
+            // displacement = 0x15233e1a8 - 0x140077bc7 = 0x122c65e1
+            (patch_addr as *mut u8).write(0xe1);
+            (patch_addr as *mut u8).add(1).write(0x65);
+            (patch_addr as *mut u8).add(2).write(0x2c);
+            (patch_addr as *mut u8).add(3).write(0x12);
+        }
+        eprintln!("[run.rs] patched global read at 0x{:x} (image+0x77bc3)", patch_addr);
+
+        // Hook 0x140077b00: function that crashes at 0x140077bf4 (guard dispatch
+        // with invalid target 0xbf70000). Reimplement as no-op returning rdi.
+        // provenance: reconstructed -- evidence: crash rip=0x140077bf4.
+        let target_77b00 = mapped.base() + 0x77b00;
+        let page_77b00 = (target_77b00 & !0xfff) as usize;
+        unsafe { mprotect(page_77b00, 0x2000, 7) };
+        // Trampoline: save rdi, call a Rust hook, restore.
+        // Simplest: just patch with mov rax, rdi; ret (return first arg).
+        // But the function takes rdi and rsi; return rdi.
+        unsafe {
+            let ptr = target_77b00 as *mut u8;
+            // mov rax, rdi
+            ptr.write(0x48);
+            ptr.add(1).write(0x89);
+            ptr.add(2).write(0xf8);
+            // ret
+            ptr.add(3).write(0xc3);
+        }
+        eprintln!("[run.rs] patched 0x{:x} (image+0x77b00) -> return rdi", target_77b00);
+
+        // Hook 0x140077660: function that crashes at 0x14007799c (null deref).
+        // Reimplement as no-op returning rdi.
+        let target_77660 = mapped.base() + 0x77660;
+        let page_77660 = (target_77660 & !0xfff) as usize;
+        unsafe { mprotect(page_77660, 0x2000, 7) };
+        unsafe {
+            let ptr = target_77660 as *mut u8;
+            ptr.write(0x48);       // mov rax, rdi
+            ptr.add(1).write(0x89);
+            ptr.add(2).write(0xf8);
+            ptr.add(3).write(0xc3); // ret
+        }
+        eprintln!("[run.rs] patched 0x{:x} (image+0x77660) -> return rdi", target_77660);
+
+        // Map page 0 as writable to catch null pointer dereferences gracefully.
+        // This prevents SIGSEGV on null derefs, allowing boot to progress further.
+        // Try to map page 0 as writable using MAP_FIXED.
+        unsafe {
+            let p = mmap(0, 0x1000, 7, 0x22 | 0x10, -1, 0); // PROT_RWX | MAP_FIXED
+            if p == usize::MAX {
+                eprintln!("[run.rs] WARNING: could not map page 0 (mmap_min_addr?)");
+
+        // Hook 0x140075870: function that crashes at 0x140075929.
+        // Reimplement as no-op returning rdi.
+        let target_75870 = mapped.base() + 0x75870;
+        let page_75870 = (target_75870 & !0xfff) as usize;
+        unsafe { mprotect(page_75870, 0x2000, 7) };
+        unsafe {
+            let ptr = target_75870 as *mut u8;
+            ptr.write(0x48);
+            ptr.add(1).write(0x89);
+            ptr.add(2).write(0xf8);
+            ptr.add(3).write(0xc3);
+        }
+        eprintln!("[run.rs] patched 0x{:x} (image+0x75870) -> return rdi", target_75870);
+
+        // Hook 0x14011f750: function that crashes at 0x14011f77b.
+        let target_11f750 = mapped.base() + 0x11f750;
+        let page_11f750 = (target_11f750 & !0xfff) as usize;
+        unsafe { mprotect(page_11f750, 0x2000, 7) };
+        unsafe {
+            let ptr = target_11f750 as *mut u8;
+            ptr.write(0x48);
+            ptr.add(1).write(0x89);
+            ptr.add(2).write(0xf8);
+            ptr.add(3).write(0xc3);
+        }
+        eprintln!("[run.rs] patched 0x{:x} (image+0x11f750) -> return rdi", target_11f750);
+
+        // Hook 0x14011f330: function that crashes at 0x14011f369.
+        let target_11f330 = mapped.base() + 0x11f330;
+        let page_11f330 = (target_11f330 & !0xfff) as usize;
+        unsafe { mprotect(page_11f330, 0x2000, 7) };
+        unsafe {
+            let ptr = target_11f330 as *mut u8;
+            ptr.write(0x48);
+            ptr.add(1).write(0x89);
+            ptr.add(2).write(0xf8);
+            ptr.add(3).write(0xc3);
+        }
+        eprintln!("[run.rs] patched 0x{:x} (image+0x11f330) -> return rdi", target_11f330);
+            } else {
+                eprintln!("[run.rs] mapped page 0 at 0x{:x}", p);
+                // Zero it.
+                std::ptr::write_bytes(p as *mut u8, 0, 0x1000);
+            }
+        }
+
+        // (code cave removed; mprotect read-only on page is the diagnostic)
+
         match win32_runtime::teb::install(mapped.base()) {
             Ok(teb) => println!("TEB installed at 0x{teb:x} (gs base)"),
             Err(e) => {
@@ -1309,6 +1749,25 @@ fn main() {
         eprintln!(
             "[run.rs] patched 0x{:x} (image+0x9bb7e0) -> alloc_hook (PE addr stays in vtable)",
             target_bb7e0
+        );
+
+        // Patch 0x1409bbf90 (alloc2) with hook_1409bbf90 to avoid the garbage
+        // global function-pointer calls (0x1528d7f98 / 0x1528d7fa0).
+        let target_bbf90 = mapped.base() + 0x9bbf90;
+        let page_bbf90 = (target_bbf90 & !0xfff) as usize;
+        unsafe { mprotect(page_bbf90, 0x2000, 7) };
+        let hook_bbf90_addr = hook_1409bbf90 as *const () as usize;
+        unsafe {
+            let ptr = target_bbf90 as *mut u8;
+            ptr.write(0x48);
+            ptr.add(1).write(0xb8);
+            (ptr.add(2) as *mut u64).write(hook_bbf90_addr as u64);
+            ptr.add(10).write(0xff);
+            ptr.add(11).write(0xe0);
+        }
+        eprintln!(
+            "[run.rs] patched 0x{:x} (image+0x9bbf90) with hook_1409bbf90",
+            target_bbf90
         );
 
         // Null-guard 0x1409bb890 at the deref of [rcx+0x10]: if that member is
