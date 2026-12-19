@@ -374,7 +374,8 @@ const DEFAULT_TARGET: &str = "./Minecraft26.63GDK";
 // Returning the target means "valid, dispatch"; 0 means "invalid, skip".
 // provenance: reconstructed — evidence: Load Config GuardCFFunctionTable/Count.
 extern "C" fn guard_helper(target: usize) -> usize {
-    eprintln!("[guard_helper] target=0x{target:x}");
+    let instance = segv::LAST_GUARD_INSTANCE.load(std::sync::atomic::Ordering::Relaxed);
+    eprintln!("[guard_helper] target=0x{target:x} instance=0x{instance:x}");
     segv::LAST_GUARD_TARGET.store(target as u64, std::sync::atomic::Ordering::Relaxed);
     let base = unsafe { IMAGE_BASE };
     // Some vtables store 2 as their allocator slot (unimplemented). Treat
@@ -441,6 +442,8 @@ extern "C" fn guard_helper(target: usize) -> usize {
 unsafe extern "C" fn guard_disp() {
     core::arch::naked_asm!(
         "sub    rsp, 8",                  // align stack before calling Rust fn
+        "lea    r11, [rip + {inst}]",
+        "mov    [r11], rcx",              // LAST_GUARD_INSTANCE = original rcx (instance)
         "mov    rcx, rax",                // rcx = target (1st arg)
         "lea    r11, [rip + {last}]",
         "mov    [r11], rax",              // LAST_GUARD_TARGET = rax
@@ -452,6 +455,7 @@ unsafe extern "C" fn guard_disp() {
         "1:",
         "xor    eax, eax",
         "ret",
+        inst = sym segv::LAST_GUARD_INSTANCE,
         last = sym segv::LAST_GUARD_TARGET,
         helper = sym guard_helper,
     );

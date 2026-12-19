@@ -45,6 +45,10 @@ static IMAGE_BASE: AtomicU64 = AtomicU64::new(0);
 /// jumped into bad code.
 pub static LAST_GUARD_TARGET: AtomicU64 = AtomicU64::new(0);
 
+/// Instance (rcx) passed to __guard_dispatch_icall before dispatch. Stored by
+/// the Rust guard dispatcher in run.rs.
+pub static LAST_GUARD_INSTANCE: AtomicU64 = AtomicU64::new(0);
+
 /// glibc `struct sigaction` (handler, 128-byte mask, flags, restorer).
 #[repr(C)]
 struct SigAction {

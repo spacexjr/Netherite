@@ -609,10 +609,19 @@ Correção em `crates/netherite/src/run.rs`:
   `_invoke_watson`, evitando o abort.
 
 O processo agora executa além de `0x140073766` sem `SIGABRT`/`SIGSEGV`
-nesse caminho. Limitação restante: a causa original (por que o alvo indireto
-é um endereço de stack em vez do alocador esperado) ainda não foi
-identificada; a correção é um desvio documentado, não uma correção da
-causa raiz.
+nesse caminho. Investigação da causa raiz (2026-12-19):
+- A função `0x1400730c0` lê `rcx = *[0x15233e1a8] = 0x15233de18` (instância),
+  depois `rax = *[0x15233de18] = 0x14f09f000` (vtable), depois
+  `rax = vtable[1]`. Em runtime, `*[instance]=0x14f09f000` (correto) e
+  `vtable[1]=0x1409bb7e0` (correto), mas o guard dispatch recebe alvos
+  diferentes: `0x2` (vtable com slot não implementado) e endereços de stack
+  (`0x7ff...`). Isso indica que **múltiplos caminhos de código** chamam
+  `guard_dispatch_icall` com alvos diferentes, alguns inválidos.
+- O desvio (redirect para o alocador reimplementado) permanece necessário.
+- Causa raiz completa ainda não identificada: por que alguns caminhos passam
+  endereços de stack em vez do alocador. Possível relação com RTTI/vtables
+  não inicializados ou com chamadas indiretas via ponteiros na stack.
+- O processo executa 60+ segundos sem crash após o desvio.
 
 ## Bloqueio anterior (2026-12-18): invoke_watson chamado com argumentos null pelo PE
 
