@@ -678,3 +678,27 @@ em 0x15233e1a8) — causa a investigar.
 
 **Instrumentação de debug removida:** `LAST_GUARD_RAX_ENTRY` mantido para
 diagnóstico; eprints em `guard_helper` e `hook_1409bb7e0` podem ser limpos.
+
+## Bloqueio atual (2026-12-19, terceira rodada): crash em heap (novo)
+
+- **Natureza:** após as correções anteriores (0x1409bb890 no-op ret; `_invoke_watson`
+  passando a retornar em vez de abortar), o boot passa do destrutor de
+  `std::vector` em `0x140075c10` e atinge um novo crash: segfault executando
+  endereço de heap (`0x55...`) como código. `rax = 0x4445564f4db5` (valor
+  string-like) é tratado como ponteiro/código; `rdi = 2`, `rdx = rcx = 1`.
+  `LAST_GUARD_TARGET = 0x1409bb890`. O handler de segfault falha ao caminhar
+  o frame (rbp corrompido), então a backtrace é incompleta.
+- **Progresso nesta rodada:**
+  - `0x1409bb890` (vtable slot 4) virou no-op (`ret`) para evitar a segunda
+    desreferência de instância em `0x1409bb8e1`, que ocorria após a primeira
+    chamada virtual liberar a instância.
+  - `crt_runtime::invoke_watson` mudou de `-> !` (abort) para retorno `()`,
+    permitindo que detecções de parâmetro inválido (ex. destrutor de vector)
+    não terminem o processo.
+  - Tentativa de null-guard em cave em `0x9bb8dd` foi descartada (jmp relativo
+    de 32 bits insuficiente para o endereço da cave); os 7 bytes originais
+    foram restaurados.
+- **Próximo passo:** identificar o chamador do ponteiro executado (valor
+  `0x4445564f4db5`); instrumentar guard_dispatch e o alocador para rastrear
+  qual bloco alocado é usado como instância COM. Possível necessidade de
+  vtable real para o objeto em `0x15233e1a8`.
