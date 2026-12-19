@@ -49,6 +49,20 @@ pub static LAST_GUARD_TARGET: AtomicU64 = AtomicU64::new(0);
 /// the Rust guard dispatcher in run.rs.
 pub static LAST_GUARD_INSTANCE: AtomicU64 = AtomicU64::new(0);
 
+/// PE return address captured by guard_disp before calling guard_helper.
+pub static LAST_GUARD_PE_RET: AtomicU64 = AtomicU64::new(0);
+
+/// Vtable pointer (*[instance]) captured by guard_disp at entry, before rcx
+/// is overwritten. Tells us whether *[instance] is already wrong at entry.
+pub static LAST_GUARD_VTABLE_PTR: AtomicU64 = AtomicU64::new(0);
+
+/// Size (rdx) passed to __guard_dispatch_icall. Stored to restore before dispatch.
+pub static LAST_GUARD_SIZE: AtomicU64 = AtomicU64::new(0);
+
+/// rax value at entry of guard_disp (before any clobber). Stored to diagnose
+/// the paradox where PE reads vtable[1] but guard receives a different target.
+pub static LAST_GUARD_RAX_ENTRY: AtomicU64 = AtomicU64::new(0);
+
 /// glibc `struct sigaction` (handler, 128-byte mask, flags, restorer).
 #[repr(C)]
 struct SigAction {

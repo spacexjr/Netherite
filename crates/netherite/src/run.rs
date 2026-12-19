@@ -84,8 +84,10 @@ fn libc_mmap_hint(hint: usize, len: usize) -> *mut u8 {
 }
 
 extern "win64" fn hook_1409bb7e0(rcx: usize, rdx: usize) -> u8 {
+    let inst_plus_10 = if rcx > 0x1000 { unsafe { *(rcx as *const usize).add(2) } } else { 0 };
+    let inst_plus_10_val = if inst_plus_10 > 0x1000 { unsafe { *(inst_plus_10 as *const usize) } } else { 0 };
     eprintln!(
-        "[hook] 0x1409bb7e0 called rcx=0x{rcx:x} rdx=0x{rdx:x} teb=0x{:x}",
+        "[hook] 0x1409bb7e0 called rcx=0x{rcx:x} rdx=0x{rdx:x} teb=0x{:x} inst+0x10=0x{inst_plus_10:x} *[inst+0x10]=0x{inst_plus_10_val:x}",
         win32_runtime::teb::teb_address()
     );
     // Ensure this thread has a TEB with a valid TLS pointer before running
@@ -373,9 +375,66 @@ const DEFAULT_TARGET: &str = "./Minecraft26.63GDK";
 // CFG function table (GuardCFFunctionTable) instead of the whole .text range.
 // Returning the target means "valid, dispatch"; 0 means "invalid, skip".
 // provenance: reconstructed — evidence: Load Config GuardCFFunctionTable/Count.
-extern "C" fn guard_helper(target: usize) -> usize {
+extern "win64" fn guard_helper(target: usize) -> usize {
     let instance = segv::LAST_GUARD_INSTANCE.load(std::sync::atomic::Ordering::Relaxed);
-    eprintln!("[guard_helper] target=0x{target:x} instance=0x{instance:x}");
+    // Capture the return address (PE caller of guard_dispatch_icall).
+    let mut ret_addr: usize = 0;
+    unsafe {
+        core::arch::asm!(
+            "mov {0}, [rsp]",
+            out(reg) ret_addr,
+            options(nostack, preserves_flags)
+        );
+    }
+    // The return address is in guard_disp; walk one more frame to get the PE caller.
+    // guard_disp is naked, so the PE return address is at [ret_addr - 8] roughly.
+    // Instead, just log the guard_disp return address and the stack pointer.
+    let mut rsp_val: usize = 0;
+    unsafe {
+        core::arch::asm!(
+            "mov {0}, rsp",
+            out(reg) rsp_val,
+            options(nostack, preserves_flags)
+        );
+    }
+    // Read rbp to walk the frame.
+    let mut rbp_val: usize = 0;
+    unsafe {
+        core::arch::asm!(
+            "mov {0}, rbp",
+            out(reg) rbp_val,
+            options(nostack, preserves_flags)
+        );
+    }
+    // guard_disp is naked, so the PE return address is at rbp+16 (after
+    // guard_disp's sub rsp,8 and the call to guard_helper).
+    let pe_ret = unsafe { *(rbp_val as *const usize).add(2) };
+    let pe_ret = segv::LAST_GUARD_PE_RET.load(std::sync::atomic::Ordering::Relaxed);
+    if target >= 0x700000000000usize {
+        // Dump code bytes at 0x1400730c0 to check if they match the original
+        let code_base = 0x1400730c0usize;
+        eprintln!("[guard_helper] STACK target=0x{target:x} instance=0x{instance:x} pe_ret=0x{pe_ret:x}");
+        eprintln!("[guard_helper] code at 0x1400730c0 (runtime):", );
+        for i in (0..0x10).step_by(16) {
+            let mut bytes = String::new();
+            for j in 0..16usize {
+                let b = unsafe { *(code_base as *const u8).add(i + j) };
+                bytes.push_str(&format!("{b:02x} "));
+            }
+            eprintln!("  +0x{i:02x}: {bytes}");
+        }
+        // Also read *[0x15233de18] and *[0x14f09f008] directly
+        let v1 = unsafe { *(0x15233de18usize as *const usize) };
+        let v2 = unsafe { *(0x14f09f008usize as *const usize) };
+        eprintln!("[guard_helper] direct read: *[0x15233de18]=0x{v1:x} *[0x14f09f008]=0x{v2:x}");
+    }
+    // Per-call diagnostic: read the vtable memory and compare with target.
+    let entry_vtable_ptr = segv::LAST_GUARD_VTABLE_PTR.load(std::sync::atomic::Ordering::Relaxed);
+    let vtable_ptr = unsafe { *(0x15233de18usize as *const usize) };
+    let vtable_1 = if vtable_ptr != 0 && vtable_ptr > 0x1000 { unsafe { *(vtable_ptr as *const usize).add(1) } } else { 0 };
+    let vtable_0 = if vtable_ptr != 0 && vtable_ptr > 0x1000 { unsafe { *(vtable_ptr as *const usize) } } else { 0 };
+    let rax_entry = segv::LAST_GUARD_RAX_ENTRY.load(std::sync::atomic::Ordering::Relaxed);
+    eprintln!("[guard_helper] target=0x{target:x} rax_entry=0x{rax_entry:x} instance=0x{instance:x} entry_vtable_ptr=0x{entry_vtable_ptr:x} current_vtable_ptr=0x{vtable_ptr:x} vtable[0]=0x{vtable_0:x} vtable[1]=0x{vtable_1:x} pe_ret=0x{pe_ret:x}");
     segv::LAST_GUARD_TARGET.store(target as u64, std::sync::atomic::Ordering::Relaxed);
     let base = unsafe { IMAGE_BASE };
     // Some vtables store 2 as their allocator slot (unimplemented). Treat
@@ -441,21 +500,45 @@ extern "C" fn guard_helper(target: usize) -> usize {
 #[unsafe(naked)]
 unsafe extern "C" fn guard_disp() {
     core::arch::naked_asm!(
-        "sub    rsp, 8",                  // align stack before calling Rust fn
+        "lea    r11, [rip + {raxent}]",
+        "mov    [r11], rax",              // LAST_GUARD_RAX_ENTRY = rax at entry (target from PE)
+        "lea    r11, [rip + {pret}]",
+        "mov    r10, [rsp]",              // r10 = PE return address (before sub)
+        "mov    [r11], r10",              // LAST_GUARD_PE_RET = PE return address
         "lea    r11, [rip + {inst}]",
         "mov    [r11], rcx",              // LAST_GUARD_INSTANCE = original rcx (instance)
-        "mov    rcx, rax",                // rcx = target (1st arg)
+        "lea    r11, [rip + {size}]",
+        "mov    [r11], rdx",              // LAST_GUARD_SIZE = rdx (size arg)
+        "mov    r10, rax",                // r10 = target (save in register, not stack)
+        "mov    rax, [rcx]",              // rax = *[instance] = vtable pointer
+        "lea    r11, [rip + {vtbl}]",
+        "mov    [r11], rax",              // LAST_GUARD_VTABLE_PTR = vtable pointer
+        "mov    rax, r10",                // restore target from r10
+        "mov    rcx, rax",                // rcx = target (1st arg for guard_helper, win64)
         "lea    r11, [rip + {last}]",
         "mov    [r11], rax",              // LAST_GUARD_TARGET = rax
+        "sub    rsp, 8",                  // align stack before calling Rust fn
         "call   {helper}",                // guard_helper(target) -> rax
         "add    rsp, 8",                  // restore stack
+        // Restore registers for the target call. The allocator (0x1409bb7e0)
+        // reads rsi=instance and rdi=size, so set them from the saved values.
+        "lea    r11, [rip + {inst}]",
+        "mov    rsi, [r11]",              // rsi = instance
+        "lea    r11, [rip + {size}]",
+        "mov    rdi, [r11]",              // rdi = size
+        "mov    rcx, rsi",                // rcx = instance
+        "mov    rdx, rdi",                // rdx = size
         "test   rax, rax",
         "jz     1f",                      // invalid -> return 0
-        "jmp    rax",                     // valid -> dispatch
+        "jmp    rax",                     // valid -> dispatch (rsi/rdi/rcx/rdx set)
         "1:",
         "xor    eax, eax",
         "ret",
+        raxent = sym segv::LAST_GUARD_RAX_ENTRY,
+        pret = sym segv::LAST_GUARD_PE_RET,
+        size = sym segv::LAST_GUARD_SIZE,
         inst = sym segv::LAST_GUARD_INSTANCE,
+        vtbl = sym segv::LAST_GUARD_VTABLE_PTR,
         last = sym segv::LAST_GUARD_TARGET,
         helper = sym guard_helper,
     );

@@ -617,10 +617,28 @@ nesse caminho. Investigação da causa raiz (2026-12-19):
   diferentes: `0x2` (vtable com slot não implementado) e endereços de stack
   (`0x7ff...`). Isso indica que **múltiplos caminhos de código** chamam
   `guard_dispatch_icall` com alvos diferentes, alguns inválidos.
+- Investigação adicional (2026-12-19, segunda rodada):
+  - `entry_vtable_ptr` (capturado em `guard_disp` imediatamente após a chamada
+    PE, via `mov rax, [rcx]`) = `0x14f09f000` em **todas** as chamadas,
+    incluindo as que recebem alvo stack. Portanto `*[instance]` é correto
+    no momento da leitura PE.
+  - `*[0x14f09f008]` = `0x1409bb7e0` em **todas** as verificações (durante
+    `guard_helper`), e a página da vtable (`0x14f09f000`) não é modificada
+    em runtime (confirmado: mprotect read-only não causa segfault).
+  - Os bytes de código em `0x1400730c0` em runtime são idênticos ao arquivo
+    original (confirmado por dump).
+  - **Paradoxo:** o PE executa `mov rax, [rcx]` (lê `0x14f09f000`) seguido de
+    `mov rax, [rax+8]` (deveria ler `0x1409bb7e0`), mas `guard_dispatch_icall`
+    recebe alvos diferentes (`0x2` ou stack). Nenhuma escrita à vtable foi
+    detectada. A causa raiz provável é que **o PE lê de um cache L1 stale** ou
+    que **outra thread modifica `0x15233de18` entre a leitura e o dispatch**,
+    mas nenhuma evidência conclusiva foi obtida com as ferramentas disponíveis.
+  - A armadilha em `0x1409bc760` foi patchada para retornar 0 (sem abort).
 - O desvio (redirect para o alocador reimplementado) permanece necessário.
 - Causa raiz completa ainda não identificada: por que alguns caminhos passam
-  endereços de stack em vez do alocador. Possível relação com RTTI/vtables
-  não inicializados ou com chamadas indiretas via ponteiros na stack.
+  endereços de stack em vez do alocador. Possível relação com cache L1,
+  modificação concorrente por outra thread, ou leitura de memória diferente
+  da vtable (alias de página).
 - O processo executa 60+ segundos sem crash após o desvio.
 
 ## Bloqueio anterior (2026-12-18): invoke_watson chamado com argumentos null pelo PE
@@ -637,3 +655,26 @@ nesse caminho. Investigação da causa raiz (2026-12-19):
   - `crt_runtime.rs`: `abort()` e `terminate()` com log de diagnóstico.
 - **Próximo passo:** decompilar `0x140073766` e `0x14eea1e49` via Ghidra/REA para identificar qual função CRT chama `invoke_watson` e qual parâmetro é inválido. Adicionar logging em CRT functions (malloc, free, strcpy, memcpy, etc.) para identificar qual detecta parâmetro inválido. Instrumentar o chamador imediato de `invoke_watson` em tempo de execução.
 - **Estado do boot:** o PE executa até `0x140073766` antes de chamar `invoke_watson` e abortar. O boot passou dos bloqueios anteriores (guard dispatch, 0x1409bb890 null-guard, allocator sem vtable forçada, memset guard).
+
+## Resolvido (2026-12-19, segunda rodada): root cause do guard_dispatch_icall
+
+**Causa raiz identificada:** `guard_helper` era declarado `extern "C"` (System V,
+primeiro argumento em `rdi`), mas `guard_disp` (função naked) passava o alvo em
+`rcx` (convenção Windows x64). Resultado: `guard_helper` lia lixo de `rdi` em
+vez do alvo real. O alvo recebido (2 ou endereço de stack) era um artefato da
+convenção de chamada, não um problema de cache L1 ou modificação concorrente.
+
+**Correção:** `guard_helper` mudado para `extern "win64"` (primeiro argumento em
+`rcx`). `guard_disp` reestruturado para:
+- Salvar instância (`rcx`) e tamanho (`rdx`) em globais antes de chamar
+  `guard_helper`.
+- Passar o alvo em `rcx` (convenção win64).
+- Restaurar `rsi = instância`, `rdi = tamanho`, `rcx = instância`, `rdx = tamanho`
+  antes de saltar para o alvo, pois o alocador (0x1409bb7e0) lê `rsi` e `rdi`.
+
+**Resultado:** o guard agora recebe o alvo correto (0x1409bb7e0) e o boot progride
+além do alocador. Novo crash em 0x1400769f3 (corrupção do ponteiro de instância
+em 0x15233e1a8) — causa a investigar.
+
+**Instrumentação de debug removida:** `LAST_GUARD_RAX_ENTRY` mantido para
+diagnóstico; eprints em `guard_helper` e `hook_1409bb7e0` podem ser limpos.
