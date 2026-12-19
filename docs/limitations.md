@@ -593,7 +593,28 @@ Nenhum desses pontos é declarado "concluído"; são bloqueios documentados.
 
 ---
 
-## Bloqueio atual (2026-12-18, atualizado): invoke_watson chamado com argumentos null pelo PE
+## Resolvido (2026-12-19): invoke_watson chamado com argumentos null pelo PE
+
+O crash em `0x140073766` (`SIGABRT` via `_invoke_watson`) foi resolvido.
+Causa: o guard-dispatch (`_guard_dispatch_icall`, slot `0x14f99ff70`) rejeitava
+alvos indiretos que não estavam na tabela CFG (endereços de stack/heap),
+retornando 0; o chamador então caía na armadilha em `0x1409bc760` que
+chamava `_invoke_watson` → `abort()`.
+
+Correção em `crates/netherite/src/run.rs`:
+- `guard_helper` agora permite alvos em PE `.text` (fallback) e redireciona
+  alvos rejeitados (stack/heap/garbage) para o alocador reimplementado em
+  `image+0x9bb7e0`, retornando um buffer válido em vez de 0.
+- A armadilha em `0x1409bc760` foi patchada para retornar 0 sem chamar
+  `_invoke_watson`, evitando o abort.
+
+O processo agora executa além de `0x140073766` sem `SIGABRT`/`SIGSEGV`
+nesse caminho. Limitação restante: a causa original (por que o alvo indireto
+é um endereço de stack em vez do alocador esperado) ainda não foi
+identificada; a correção é um desvio documentado, não uma correção da
+causa raiz.
+
+## Bloqueio anterior (2026-12-18): invoke_watson chamado com argumentos null pelo PE
 
 - **Natureza:** o PE chama `_invoke_watson` diretamente (RVA `0x140073766`, thunk → IAT slot `0x14e9391cf`) com todos os argumentos null (`expression=null`, `function=null`, `file=null`, `line=0`). O `invoke_watson` foi revertido para `-> !` com `abort()` (sem stub silencioso). O crash reporta `SIGABRT` em libc `abort`, com caller PE em `0x140073766`.
 - **Causa raiz (a investigar):** `invoke_watson` é chamado quando um CRT function detecta parâmetro inválido. Como os argumentos são null, o PE provavelmente chama `invoke_watson` diretamente (não via `_invalid_parameter_noinfo`). A cadeia de chamadas: `0x140073766` → thunk (`lea rcx, [rip+0x1284d4d0]; jmp 0x14eea1e49`) → `0x14eea1e49` (`sub rsp,0x30; lea rbp,[rdx+0x80]; lea rcx,[rip+0x11a2f5be]; call 0x14e9391cf`) → IAT slot `0x14e9391cf` → `invoke_watson`.

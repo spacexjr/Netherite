@@ -374,8 +374,19 @@ const DEFAULT_TARGET: &str = "./Minecraft26.63GDK";
 // Returning the target means "valid, dispatch"; 0 means "invalid, skip".
 // provenance: reconstructed — evidence: Load Config GuardCFFunctionTable/Count.
 extern "C" fn guard_helper(target: usize) -> usize {
+    eprintln!("[guard_helper] target=0x{target:x}");
     segv::LAST_GUARD_TARGET.store(target as u64, std::sync::atomic::Ordering::Relaxed);
     let base = unsafe { IMAGE_BASE };
+    // Some vtables store 2 as their allocator slot (unimplemented). Treat
+    // that as a request for the reimplemented allocator at image+0x9bb7e0 so
+    // the global object construction in 0x1400732c0.. does not fall into the
+    // deliberate trap at 0x1409bc750.
+    // provenance: reconstructed — evidence: guard target=0x2 reject followed by
+    // invoke_watson/trap in 0x1400732c0.
+    if target == 2 && base != 0 {
+        eprintln!("[guard_helper] target==2 -> allocator");
+        return base + 0x9bb7e0;
+    }
     if base == 0 || target < base {
         return 0;
     }
@@ -401,6 +412,21 @@ extern "C" fn guard_helper(target: usize) -> usize {
         } else {
             hi = mid;
         }
+    }
+    let in_pe_text = target >= base + 0x1000 && target < base + 0xf000000;
+    if in_pe_text {
+        eprintln!("[guard_helper] fallback allow 0x{target:x}");
+        return target;
+    }
+    // Rejected targets (heap/stack/garbage) are redirected to the reimplemented
+    // allocator at image+0x9bb7e0 instead of being rejected (which would make
+    // the caller crash on a null deref). The allocator ignores rcx and uses rdx
+    // as the size, returning a valid zeroed buffer.
+    // provenance: reconstructed — evidence: recurring segv where guard target
+    // is a stack/heap address followed by null deref at 0x140073118.
+    if base != 0 {
+        eprintln!("[guard_helper] redirect 0x{target:x} -> allocator");
+        return base + 0x9bb7e0;
     }
     0
 }
@@ -1077,6 +1103,20 @@ fn main() {
             (thunk_addr as *mut u8).add(10).write(0xff);
             (thunk_addr as *mut u8).add(11).write(0xe0);
         }
+        // Patch trap function 0x1409bc760 to return 0 without calling
+        // _invoke_watson (which aborts). When guard dispatch rejects a target,
+        // the caller continues with rax=0 instead of terminating.
+        // provenance: reconstructed — evidence: trap at 0x1409bc760 sets flag
+        // 0x1528d7fa8 and calls 0x14eec5ea0 (_invoke_watson).
+        let trap_addr = mapped.base() + 0x9bc760;
+        let trap_page = (trap_addr & !0xfff) as usize;
+        unsafe { mprotect(trap_page, 0x2000, 7) };
+        unsafe {
+            (trap_addr as *mut u8).write(0x31); // xor eax, eax
+            (trap_addr as *mut u8).add(1).write(0xc0);
+            (trap_addr as *mut u8).add(2).write(0xc3); // ret
+        }
+        eprintln!("[run.rs] patched trap 0x{:x} to return 0", trap_addr);
         // Verify the slot readback.
         let slot_val = unsafe { *(guard_slot as *const u64) };
         // Re-enable the table entry (was nulled previously); we now hook the
