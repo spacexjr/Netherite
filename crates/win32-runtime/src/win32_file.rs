@@ -418,12 +418,65 @@ pub extern "win64" fn get_disk_free_space_w(
     1
 }
 
+/// BY_HANDLE_FILE_INFORMATION (52 bytes on x64).
+#[repr(C)]
+pub struct ByHandleFileInformation {
+    pub dw_file_attributes: u32,
+    pub ft_creation_time: u64,
+    pub ft_last_access_time: u64,
+    pub ft_last_write_time: u64,
+    pub dw_volume_serial_number: u32,
+    pub n_file_size_high: u32,
+    pub n_file_size_low: u32,
+    pub n_number_of_links: u32,
+    pub n_file_index_high: u32,
+    pub n_file_index_low: u32,
+}
+
 /// `BOOL GetFileInformationByHandle(HFILE hFile, LPBY_HANDLE_FILE_INFORMATION lpFileInformation)`
 pub extern "win64" fn get_file_information_by_handle(
-    _hfile: usize,
-    _lp_file_information: *mut u8,
+    hfile: usize,
+    lp_file_information: *mut u8,
 ) -> i32 {
-    0
+    if lp_file_information.is_null() {
+        return 0;
+    }
+    let meta = with_file(hfile, |f| f.metadata());
+    let Some(meta) = meta.and_then(|r| r.ok()) else {
+        return 0;
+    };
+    let to_filetime = |t: std::time::SystemTime| -> u64 {
+        t.duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .map(|d| d.as_nanos() as u64 / 100 + 116444736000000000u64)
+            .unwrap_or(0)
+    };
+    let size = meta.len();
+    let attrs = if meta.is_dir() {
+        FILE_ATTRIBUTE_DIRECTORY
+    } else {
+        FILE_ATTRIBUTE_NORMAL
+    };
+    unsafe {
+        let out = lp_file_information as *mut ByHandleFileInformation;
+        (*out).dw_file_attributes = attrs;
+        (*out).ft_creation_time = to_filetime(
+            meta.created()
+                .unwrap_or(meta.modified().unwrap_or(std::time::UNIX_EPOCH)),
+        );
+        (*out).ft_last_access_time = to_filetime(
+            meta.accessed()
+                .unwrap_or(meta.modified().unwrap_or(std::time::UNIX_EPOCH)),
+        );
+        (*out).ft_last_write_time = to_filetime(meta.modified().unwrap_or(std::time::UNIX_EPOCH));
+        (*out).dw_volume_serial_number = 0;
+        (*out).n_file_size_high = (size >> 32) as u32;
+        (*out).n_file_size_low = size as u32;
+        (*out).n_number_of_links = 1;
+        (*out).n_file_index_high = 0;
+        (*out).n_file_index_low = 0;
+    }
+    1
 }
 
 /// `BOOL GetFileSizeEx(HANDLE hFile, PLARGE_INTEGER lpFileSize)`
@@ -631,31 +684,114 @@ pub extern "win64" fn find_first_file_ex_w(
 }
 
 /// `BOOL GetFileTime(HANDLE, LPFILETIME, LPFILETIME, LPFILETIME)`
+///
+/// Reads the real creation/access/write timestamps from the tracked file
+/// handle's metadata. Returns 0 (failure) when the handle is unknown or the
+/// metadata cannot be read. No fabricated success.
 /// provenance: reimplemented — evidence: KERNEL32 / api-ms-win-core-file export.
-pub extern "win64" fn get_file_time(_h: usize, _c: *mut u64, _a: *mut u64, _w: *mut u64) -> i32 {
+pub extern "win64" fn get_file_time(
+    h: usize,
+    creation: *mut u64,
+    access: *mut u64,
+    write: *mut u64,
+) -> i32 {
+    let meta = with_file(h, |f| f.metadata());
+    let Some(meta) = meta.and_then(|r| r.ok()) else {
+        return 0;
+    };
+    // Windows FILETIME is 100 ns intervals since 1601-01-01.
+    let to_filetime = |t: std::time::SystemTime| -> u64 {
+        t.duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .map(|d| d.as_nanos() as u64 / 100 + 116444736000000000u64)
+            .unwrap_or(0)
+    };
+    unsafe {
+        if !creation.is_null() {
+            *creation = to_filetime(
+                meta.created()
+                    .unwrap_or(meta.modified().unwrap_or(std::time::UNIX_EPOCH)),
+            );
+        }
+        if !access.is_null() {
+            *access = to_filetime(
+                meta.accessed()
+                    .unwrap_or(meta.modified().unwrap_or(std::time::UNIX_EPOCH)),
+            );
+        }
+        if !write.is_null() {
+            *write = to_filetime(meta.modified().unwrap_or(std::time::UNIX_EPOCH));
+        }
+    }
     1
 }
 
 /// `DWORD GetFileType(HANDLE)`
+///
+/// Returns FILE_TYPE_DISK (1) for a tracked real file handle, FILE_TYPE_UNKNOWN
+/// (0) for anything else. No fabricated type for unknown handles.
 /// provenance: reimplemented — evidence: KERNEL32 / api-ms-win-core-file export.
-pub extern "win64" fn get_file_type(_h: usize) -> u32 {
-    1 // FILE_TYPE_DISK
+pub extern "win64" fn get_file_type(h: usize) -> u32 {
+    if FILE_HANDLES.lock().unwrap().contains_key(&h) {
+        1 // FILE_TYPE_DISK
+    } else {
+        0 // FILE_TYPE_UNKNOWN
+    }
 }
 
-/// `DWORD GetFullPathNameW(...)`
+/// `DWORD GetFullPathNameW(LPCWSTR lpFileName, DWORD nBufferLength,
+/// LPWSTR lpBuffer, LPWSTR *lpFilePart)`
+///
+/// Resolves the input path to an absolute path via `std::fs::canonicalize` when
+/// the target exists; otherwise keeps the input as-is. Writes the result (with
+/// a terminating NUL) into `lpBuffer` when it fits. Returns the number of wide
+/// characters in the full path excluding the NUL, or the required size when the
+/// buffer is too small. Returns 0 for a null input.
 /// provenance: reimplemented — evidence: KERNEL32 / api-ms-win-core-file export.
 pub extern "win64" fn get_full_path_name_w(
-    _path: *const u16,
+    path: *const u16,
     buf_len: u32,
     buf: *mut u16,
-    _file_part: *mut *mut u16,
+    file_part: *mut *mut u16,
 ) -> u32 {
+    let Some(s) = wide_to_string(path) else {
+        return 0;
+    };
+    let full = std::fs::canonicalize(&s)
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| {
+            if std::path::Path::new(&s).is_absolute() {
+                s.clone()
+            } else {
+                std::env::current_dir()
+                    .map(|d| d.join(&s).to_string_lossy().into_owned())
+                    .unwrap_or(s)
+            }
+        });
+    let wide: Vec<u16> = full.encode_utf16().collect();
+    let required = wide.len() as u32;
     if !buf.is_null() && buf_len > 0 {
-        unsafe {
-            *buf = 0;
+        if buf_len > required {
+            unsafe {
+                std::ptr::copy_nonoverlapping(wide.as_ptr(), buf, wide.len());
+                *buf.add(wide.len()) = 0;
+                if !file_part.is_null() {
+                    // file part = last path component.
+                    let mut idx = wide.len();
+                    while idx > 0 && wide[idx - 1] != b'\\' as u16 && wide[idx - 1] != b'/' as u16 {
+                        idx -= 1;
+                    }
+                    *file_part = buf.add(idx);
+                }
+            }
         }
     }
-    1
+    // If buffer too small, return required size (without NUL) per Win32.
+    if buf.is_null() || buf_len == 0 || buf_len <= required {
+        required + 1
+    } else {
+        required
+    }
 }
 
 /// `BOOL SetFileInformationByHandle(HANDLE, FILE_INFO_BY_HANDLE_CLASS, LPVOID, DWORD)`
@@ -727,20 +863,90 @@ pub extern "win64" fn get_temp_path_a(buf_len: u32, buf: *mut i8) -> u32 {
 }
 
 /// `BOOL GetFileInformationByHandleEx(HANDLE, FILE_INFO_BY_HANDLE_CLASS, LPVOID, DWORD)`
+///
+/// Implements FileBasicInfo (0) and FileStandardInfo (1) from real metadata.
+/// Other classes report failure (0) honestly.
 /// provenance: reimplemented — evidence: KERNEL32 / api-ms-win-core-file export.
 pub extern "win64" fn get_file_information_by_handle_ex(
-    _h: usize,
-    _cls: i32,
-    _info: *mut u8,
+    h: usize,
+    cls: i32,
+    info: *mut u8,
     _size: u32,
 ) -> i32 {
-    1
+    if info.is_null() {
+        return 0;
+    }
+    let meta = with_file(h, |f| f.metadata());
+    let Some(meta) = meta.and_then(|r| r.ok()) else {
+        return 0;
+    };
+    let to_filetime = |t: std::time::SystemTime| -> i64 {
+        t.duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .map(|d| (d.as_nanos() as i64 / 100) + 116444736000000000i64)
+            .unwrap_or(0)
+    };
+    match cls {
+        0 => {
+            // FILE_BASIC_INFO
+            unsafe {
+                let p = info as *mut i64;
+                *p = to_filetime(
+                    meta.created()
+                        .unwrap_or(meta.modified().unwrap_or(std::time::UNIX_EPOCH)),
+                );
+                *p.add(1) = to_filetime(
+                    meta.accessed()
+                        .unwrap_or(meta.modified().unwrap_or(std::time::UNIX_EPOCH)),
+                );
+                *p.add(2) = to_filetime(meta.modified().unwrap_or(std::time::UNIX_EPOCH));
+                *p.add(3) = to_filetime(meta.modified().unwrap_or(std::time::UNIX_EPOCH));
+                let attrs = if meta.is_dir() {
+                    FILE_ATTRIBUTE_DIRECTORY
+                } else {
+                    FILE_ATTRIBUTE_NORMAL
+                };
+                *(info.add(32) as *mut u32) = attrs;
+            }
+            1
+        }
+        1 => {
+            // FILE_STANDARD_INFO
+            let size = meta.len() as i64;
+            unsafe {
+                let p = info as *mut i64;
+                *p = size; // AllocationSize
+                *p.add(1) = size; // EndOfFile
+                *(info.add(16) as *mut u32) = 1; // NumberOfLinks
+                *(info.add(20)) = 0u8; // DeletePending
+                *(info.add(21)) = if meta.is_dir() { 1u8 } else { 0u8 }; // Directory
+            }
+            1
+        }
+        _ => 0,
+    }
 }
 
-/// `BOOL MoveFileExW(LPCWSTR, LPCWSTR, DWORD)`
+/// `BOOL MoveFileExW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName, DWORD dwFlags)`
+///
+/// Performs a real rename. Honours MOVEFILE_REPLACE_EXISTING (0x1) by removing
+/// an existing destination first. Returns 1 on success, 0 on failure.
 /// provenance: reimplemented — evidence: KERNEL32 / api-ms-win-core-file export.
-pub extern "win64" fn move_file_ex_w(_existing: *const u16, _new: *const u16, _flags: u32) -> i32 {
-    1
+pub extern "win64" fn move_file_ex_w(existing: *const u16, new: *const u16, flags: u32) -> i32 {
+    let Some(src) = wide_to_string(existing) else {
+        return 0;
+    };
+    let Some(dst) = wide_to_string(new) else {
+        return 0;
+    };
+    const MOVEFILE_REPLACE_EXISTING: u32 = 0x1;
+    if flags & MOVEFILE_REPLACE_EXISTING != 0 {
+        let _ = std::fs::remove_file(&dst);
+    }
+    match std::fs::rename(&src, &dst) {
+        Ok(()) => 1,
+        Err(_) => 0,
+    }
 }
 
 /// `BOOL DeviceIoControl(HANDLE, DWORD, LPVOID, DWORD, LPVOID, DWORD, LPDWORD, LPOVERLAPPED)`
@@ -755,7 +961,9 @@ pub extern "win64" fn device_io_control(
     _returned: *mut u32,
     _ovl: *mut u8,
 ) -> i32 {
-    1
+    // Device I/O control is not supported on the Linux host; report failure
+    // honestly rather than pretending success.
+    0
 }
 
 /// `HANDLE CreateFileMappingA(...)`
@@ -850,5 +1058,115 @@ mod tests {
             ),
             0
         );
+    }
+}
+
+#[cfg(test)]
+mod real_file_tests {
+    use super::*;
+
+    #[test]
+    fn file_type_known_handle() {
+        let dir = std::env::temp_dir().join("netherite_filetype_test");
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("t.txt");
+        std::fs::write(&path, b"abc").unwrap();
+        let wide: Vec<u16> = path
+            .to_string_lossy()
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let h = create_file_w(wide.as_ptr(), 0x80000000, 0, std::ptr::null_mut(), 3, 0, 0);
+        assert_ne!(h, usize::MAX);
+        assert_eq!(get_file_type(h), 1);
+        assert_eq!(get_file_type(0), 0);
+        close_handle(h);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_dir(&dir);
+    }
+
+    #[test]
+    fn file_time_and_info() {
+        let dir = std::env::temp_dir().join("netherite_fileinfo_test");
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("t.txt");
+        std::fs::write(&path, b"hello").unwrap();
+        let wide: Vec<u16> = path
+            .to_string_lossy()
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let h = create_file_w(wide.as_ptr(), 0x80000000, 0, std::ptr::null_mut(), 3, 0, 0);
+        assert_ne!(h, usize::MAX);
+        let mut c = 0u64;
+        let mut a = 0u64;
+        let mut w = 0u64;
+        assert_eq!(get_file_time(h, &mut c, &mut a, &mut w), 1);
+        assert!(w > 116444736000000000u64);
+        let mut info = ByHandleFileInformation {
+            dw_file_attributes: 0,
+            ft_creation_time: 0,
+            ft_last_access_time: 0,
+            ft_last_write_time: 0,
+            dw_volume_serial_number: 0,
+            n_file_size_high: 0,
+            n_file_size_low: 0,
+            n_number_of_links: 0,
+            n_file_index_high: 0,
+            n_file_index_low: 0,
+        };
+        assert_eq!(
+            get_file_information_by_handle(h, &mut info as *mut _ as *mut u8),
+            1
+        );
+        assert_eq!(info.n_file_size_low, 5);
+        assert_eq!(
+            get_file_information_by_handle_ex(h, 0, &mut info as *mut _ as *mut u8, 40),
+            1
+        );
+        assert_eq!(
+            get_file_information_by_handle_ex(h, 99, &mut info as *mut _ as *mut u8, 40),
+            0
+        );
+        close_handle(h);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_dir(&dir);
+    }
+
+    #[test]
+    fn move_file_ex_rename() {
+        let dir = std::env::temp_dir().join("netherite_movefile_test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("a.txt");
+        let dst = dir.join("b.txt");
+        std::fs::write(&src, b"x").unwrap();
+        let wsrc: Vec<u16> = src
+            .to_string_lossy()
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let wdst: Vec<u16> = dst
+            .to_string_lossy()
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        assert_eq!(move_file_ex_w(wsrc.as_ptr(), wdst.as_ptr(), 0), 1);
+        assert!(!src.exists() && dst.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn full_path_name_basic() {
+        let input: Vec<u16> = "foo.txt\0".encode_utf16().collect();
+        let mut buf = vec![0u16; 256];
+        let mut file_part: *mut u16 = std::ptr::null_mut();
+        let r = get_full_path_name_w(
+            input.as_ptr(),
+            buf.len() as u32,
+            buf.as_mut_ptr(),
+            &mut file_part,
+        );
+        assert!(r > 0);
     }
 }

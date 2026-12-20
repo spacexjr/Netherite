@@ -702,3 +702,17 @@ diagnóstico; eprints em `guard_helper` e `hook_1409bb7e0` podem ser limpos.
   `0x4445564f4db5`); instrumentar guard_dispatch e o alocador para rastrear
   qual bloco alocado é usado como instância COM. Possível necessidade de
   vtable real para o objeto em `0x15233e1a8`.
+
+---
+
+## Atualização 2026-12-20 — Win32 file/COM/shell honesty
+
+- `win32_file`: `GetFileTime`, `GetFileType`, `GetFullPathNameW`,
+  `GetFileInformationByHandle`, `GetFileInformationByHandleEx` (classes 0 e 1)
+  e `MoveFileExW` agora leem/escrevem dados reais do handle/arquivo em vez de
+  retornar sucesso silencioso. `DeviceIoControl` passou de sucesso falso para
+  falha explícita (0).
+- `com`: `CoCreateFreeThreadedMarshaler` passou de `S_OK` falso para
+  `E_NOINTERFACE` (0x80004002) com ponteiro nulo.
+- `shell`: `ShellExecuteExW` passou de sucesso falso (1) para falha explícita (0).
+- Testes: 266 em `win32-runtime` (4 novos em `real_file_tests`), workspace verde.

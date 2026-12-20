@@ -157,7 +157,8 @@ pub extern "win64" fn co_create_free_threaded_marshaler(
             *pp_marshal = std::ptr::null_mut();
         }
     }
-    0 // S_OK
+    // Free-threaded marshaling is not implemented; report E_NOINTERFACE.
+    0x8000_4002u32 as i32
 }
 
 /// `HRESULT CoGetApartmentType(APTTYPE *pAptType, APTTYPEQUALIFIER *pAptQualifier)`

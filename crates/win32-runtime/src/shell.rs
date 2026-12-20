@@ -74,8 +74,9 @@ pub struct ShellExecuteInfoW {
 }
 
 pub extern "win64" fn shell_execute_ex_w(_info: *mut ShellExecuteInfoW) -> i32 {
-    // No-op success.
-    1
+    // Shell execution is not supported on the Linux host; report failure
+    // honestly rather than pretending success.
+    0
 }
 
 #[cfg(test)]
