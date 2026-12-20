@@ -1826,6 +1826,29 @@ fn main() {
         unsafe { mprotect(lf_page, 0x2000, 7) };
         unsafe { (lf_addr as *mut u8).write(0xc3) };
         eprintln!("[run.rs] patched 0x{:x} (large init) -> ret (no-op)", lf_addr);
+
+        // Patch 0x14e933360 (map lookup) to always return the default
+        // 0x1528766a8 (not-found): it crashes dereferencing a null/invalid
+        // param_1. Skipping the lookup may miss data but keeps boot progressing.
+        // provenance: debugging aid.
+        let ml_addr = mapped.base() as usize + 0xe933360;
+        let ml_page = (ml_addr & !0xfff) as usize;
+        unsafe { mprotect(ml_page, 0x2000, 7) };
+        unsafe {
+            let p = ml_addr as *mut u8;
+            p.write(0x48); p.add(1).write(0xb8); // mov rax, imm64
+            let v: u64 = 0x1528766a8;
+            for i in 0..8usize { p.add(2+i).write(((v >> (i*8)) & 0xff) as u8); }
+            p.add(10).write(0xc3); // ret
+        }
+        eprintln!("[run.rs] patched 0x{:x} (map lookup) -> default", ml_addr);
+
+        // Patch 0x14e9339b0 (init helper) to return immediately.
+        let ih_addr = mapped.base() as usize + 0xe9339b0;
+        let ih_page = (ih_addr & !0xfff) as usize;
+        unsafe { mprotect(ih_page, 0x2000, 7) };
+        unsafe { (ih_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (init helper) -> ret", ih_addr);
         // Verify the slot readback.
         let slot_val = unsafe { *(guard_slot as *const u64) };
         // Re-enable the table entry (was nulled previously); we now hook the
