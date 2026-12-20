@@ -1734,3 +1734,58 @@ mod tests {
         assert!(find_method(&unknown, 0x38).is_none());
     }
 }
+
+// ---------------------------------------------------------------------------
+// XStore (Microsoft Store) — placeholder surface
+//
+// XStore* is static GDK code in the EXE (no DLL export, no recovered IID), so
+// it cannot be interposed via QueryApiImpl. The functions below provide the
+// type surface and honest "not available" responses for callers that link
+// against them directly; they never pretend success. Real store behaviour
+// requires internal function hooking (tracked separately).
+// provenance: reimplemented — evidence: docs/limitations.md (XStore section).
+// ---------------------------------------------------------------------------
+
+/// Opaque XStore context handle.
+#[repr(C)]
+pub struct XStoreContextHandle {
+    pub reserved: u64,
+}
+
+/// Create an XStore context from a user handle. Returns `E_NOTIMPL` because
+/// the Microsoft Store service is not available on Linux.
+pub fn xstore_create_context(_user_handle: *mut c_void) -> (HRESULT, *mut XStoreContextHandle) {
+    eprintln!("[netherite] GDK XStoreCreateContext: store not available on Linux");
+    (E_NOTIMPL, std::ptr::null_mut())
+}
+
+/// Close an XStore context.
+pub fn xstore_close_context(_ctx: *mut XStoreContextHandle) {
+    if !_ctx.is_null() {
+        // SAFETY: caller owns the storage; we only log.
+        eprintln!("[netherite] GDK XStoreCloseContext");
+    }
+}
+
+/// Query products. Returns `E_NOTIMPL` (no store backend).
+pub fn xstore_query_products(_ctx: *mut XStoreContextHandle) -> HRESULT {
+    eprintln!("[netherite] GDK XStoreQueryProducts: store not available on Linux");
+    E_NOTIMPL
+}
+
+#[cfg(test)]
+mod xstore_tests {
+    use super::*;
+
+    #[test]
+    fn create_context_reports_not_implemented() {
+        let (hr, ptr) = xstore_create_context(std::ptr::null_mut());
+        assert_eq!(hr, E_NOTIMPL);
+        assert!(ptr.is_null());
+    }
+
+    #[test]
+    fn query_products_reports_not_implemented() {
+        assert_eq!(xstore_query_products(std::ptr::null_mut()), E_NOTIMPL);
+    }
+}
