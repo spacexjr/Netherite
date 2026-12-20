@@ -5,7 +5,7 @@ import java.util.*;
 
 public class FindNearestFunc extends GhidraScript {
   public void run() throws Exception {
-    long target = 0x140301505L;
+    long target = 0x14031c748L;
     FunctionManager fm = currentProgram.getFunctionManager();
     FunctionIterator it = fm.getFunctions(true);
     Function best = null;

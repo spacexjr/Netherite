@@ -1870,6 +1870,20 @@ fn main() {
         unsafe { mprotect(b_page, 0x2000, 7) };
         unsafe { (b_addr as *mut u8).write(0xc3) };
         eprintln!("[run.rs] patched 0x{:x} -> ret", b_addr);
+
+        // Patch 0x140301a90 to ret.
+        let c2_addr = mapped.base() as usize + 0x301a90;
+        let c2_page = (c2_addr & !0xfff) as usize;
+        unsafe { mprotect(c2_page, 0x2000, 7) };
+        unsafe { (c2_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} -> ret", c2_addr);
+
+        // Patch 0x14031acc0 to ret.
+        let d_addr = mapped.base() as usize + 0x31acc0;
+        let d_page = (d_addr & !0xfff) as usize;
+        unsafe { mprotect(d_page, 0x2000, 7) };
+        unsafe { (d_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} -> ret", d_addr);
         // Verify the slot readback.
         let slot_val = unsafe { *(guard_slot as *const u64) };
         // Re-enable the table entry (was nulled previously); we now hook the
