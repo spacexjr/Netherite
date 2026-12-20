@@ -7,6 +7,8 @@
 //! D3D resource translation is not implemented: D3D-facing operations return
 //! [`GraphicsError::NotImplemented`]. No silent success.
 
+#![allow(clippy::not_unsafe_ptr_arg_deref)]
+
 use std::ffi::{c_char, c_void};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
