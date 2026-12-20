@@ -122,7 +122,20 @@ extern "win64" fn hook_1409bb7e0(rcx: usize, rdx: usize) -> usize {
     // Allocate via the hooked alloc2 and return the block. Skip bucket-count
     // bookkeeping (not needed for boot).
     let size = if rdx == 0 { 1usize } else { rdx };
-    let block = hook_1409bbf90(0, size);
+    // Guard-page allocation: allocate size rounded up to a page plus one
+    // extra guard page, and mark the guard page PROT_NONE so any write past
+    // the allocated block traps with SIGSEGV, revealing the offender.
+    // provenance: debugging aid for root-cause heap corruption.
+    let page_size = 4096usize;
+    let aligned = (size + page_size - 1) & !(page_size - 1);
+    let total = aligned + page_size;
+    let base = libc_mmap(total);
+    let guard = base as usize + aligned;
+    let gpage = guard & !0xfff;
+    unsafe { mprotect(gpage, page_size, 0) }; // PROT_NONE
+    let block = base as usize;
+    let g_before = unsafe { *(0x15233e1a8usize as *const usize) };
+    eprintln!("[guardalloc] size={size} aligned={aligned} base=0x{:x} guard=0x{guard:x} global=0x{g_before:x}", base as usize);
     // Restore the vtable slot (in case PE code corrupted it) — harmless.
     // Buffer is read-only; do not attempt restoration writes.
     let g = unsafe { *(0x15233e1a8usize as *const usize) };
@@ -1900,6 +1913,13 @@ fn main() {
         unsafe { mprotect(f_page, 0x2000, 7) };
         unsafe { (f_addr as *mut u8).write(0xc3) };
         eprintln!("[run.rs] patched 0x{:x} -> ret", f_addr);
+
+        // Patch 0x1403ccbe0 to ret.
+        let g_addr = mapped.base() as usize + 0x3ccbe0;
+        let g_page = (g_addr & !0xfff) as usize;
+        unsafe { mprotect(g_page, 0x2000, 7) };
+        unsafe { (g_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} -> ret", g_addr);
         // Verify the slot readback.
         let slot_val = unsafe { *(guard_slot as *const u64) };
         // Re-enable the table entry (was nulled previously); we now hook the
