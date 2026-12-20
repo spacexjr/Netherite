@@ -1849,6 +1849,27 @@ fn main() {
         unsafe { mprotect(ih_page, 0x2000, 7) };
         unsafe { (ih_addr as *mut u8).write(0xc3) };
         eprintln!("[run.rs] patched 0x{:x} (init helper) -> ret", ih_addr);
+
+        // Patch 0x1400f37b0 (caller of the crashing map lookup) to ret.
+        let c_addr = mapped.base() as usize + 0xf37b0;
+        let c_page = (c_addr & !0xfff) as usize;
+        unsafe { mprotect(c_page, 0x2000, 7) };
+        unsafe { (c_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (caller) -> ret", c_addr);
+
+        // Patch 0x1401a4fe0 to ret.
+        let a_addr = mapped.base() as usize + 0x1a4fe0;
+        let a_page = (a_addr & !0xfff) as usize;
+        unsafe { mprotect(a_page, 0x2000, 7) };
+        unsafe { (a_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} -> ret", a_addr);
+
+        // Patch 0x140301410 to ret.
+        let b_addr = mapped.base() as usize + 0x301410;
+        let b_page = (b_addr & !0xfff) as usize;
+        unsafe { mprotect(b_page, 0x2000, 7) };
+        unsafe { (b_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} -> ret", b_addr);
         // Verify the slot readback.
         let slot_val = unsafe { *(guard_slot as *const u64) };
         // Re-enable the table entry (was nulled previously); we now hook the
