@@ -716,3 +716,8 @@ diagnóstico; eprints em `guard_helper` e `hook_1409bb7e0` podem ser limpos.
   `E_NOINTERFACE` (0x80004002) com ponteiro nulo.
 - `shell`: `ShellExecuteExW` passou de sucesso falso (1) para falha explícita (0).
 - Testes: 266 em `win32-runtime` (4 novos em `real_file_tests`), workspace verde.
+
+## XStore (atualização 2026-12-20)
+
+- `XStore*` é código GDK estático no EXE (sem DLL export e sem IID recuperado), portanto não é interponível via `QueryApiImpl` nem via loader de imports. Implementá-lo requer hooking de funções internas (endereços específicos do binário), o que está fora do escopo deste lote.
+- Nenhuma API XStore foi adicionada como stub silencioso; enquanto o hooking interno não for feito, chamadas XStore seguem o caminho normal do EXE (sem shim do Netherite).
