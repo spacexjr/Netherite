@@ -54,3 +54,10 @@ was recovered, so the base class vtable could not be located via RTTI.
 - `OneStore` methods remain unhooked. The XStore surface in `gdk-runtime`
   stays an honest `E_NOTIMPL` placeholder (see `crates/gdk-runtime/src/lib.rs`).
 - No stubs were added; no files in `Minecraft26.63GDK/` were modified.
+## Additional attempt (RTTI3 scan)
+
+Scanned every string containing both `OneStore` and `@@` (MSVC RTTI decorated-name
+marker). Result: only the two lambda type descriptors (`OneStore5x5Redeemer` and
+`LegacyRealmsTransactionHandler`), both with zero references. Confirms that the
+`OneStore` base class has no recoverable RTTI type descriptor in this image, so
+vtable/slot recovery via RTTI is not possible with static analysis alone.
