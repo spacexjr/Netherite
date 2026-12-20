@@ -31,7 +31,9 @@ fn plausible(ptr: usize) -> bool {
 pub extern "win64" fn memset(destination: *mut u8, value: i32, count: usize) -> *mut u8 {
     let addr = destination as usize;
     let ret_addr: usize;
-    unsafe { core::arch::asm!("mov {}, [rsp]", out(reg) ret_addr, options(nostack, preserves_flags)); }
+    unsafe {
+        core::arch::asm!("mov {}, [rsp]", out(reg) ret_addr, options(nostack, preserves_flags));
+    }
     if !plausible(addr) {
         eprintln!("[memset] implausible dest=0x{addr:x} val={value} count={count} caller_ret=0x{ret_addr:x}, skipping");
         return destination;

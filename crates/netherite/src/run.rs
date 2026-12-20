@@ -102,10 +102,12 @@ fn libc_mmap_hint(hint: usize, len: usize) -> *mut u8 {
 }
 
 extern "win64" fn hook_1409bb7e0(rcx: usize, rdx: usize) -> usize {
-    let inst_plus_10 = if rcx > 0x1000 { unsafe { *(rcx as *const usize).add(2) } } else { 0 };
-    eprintln!(
-        "[hook] 0x1409bb7e0 called rcx=0x{rcx:x} rdx=0x{rdx:x} inst+0x10=0x{inst_plus_10:x}"
-    );
+    let inst_plus_10 = if rcx > 0x1000 {
+        unsafe { *(rcx as *const usize).add(2) }
+    } else {
+        0
+    };
+    eprintln!("[hook] 0x1409bb7e0 called rcx=0x{rcx:x} rdx=0x{rdx:x} inst+0x10=0x{inst_plus_10:x}");
     // Ensure this thread has a TEB with a valid TLS pointer.
     if win32_runtime::teb::teb_address() == 0 {
         let _ = win32_runtime::teb::install_thread();
@@ -170,8 +172,15 @@ static HOOK_76960_COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::Atomi
 extern "win64" fn hook_140076960(rcx: usize, rdx: usize, _r8: usize) -> usize {
     let n = HOOK_76960_COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let g = unsafe { *(0x15233e1a8usize as *const usize) };
-    let v0 = if g > 0x1000 { unsafe { *(g as *const usize) } } else { 0 };
-    eprintln!("[hook 76960] entry #{} rcx=0x{rcx:x} rdx=0x{rdx:x} global=0x{g:x} *global=0x{v0:x}", n);
+    let v0 = if g > 0x1000 {
+        unsafe { *(g as *const usize) }
+    } else {
+        0
+    };
+    eprintln!(
+        "[hook 76960] entry #{} rcx=0x{rcx:x} rdx=0x{rdx:x} global=0x{g:x} *global=0x{v0:x}",
+        n
+    );
     // Reimplement the constructor using the correct global instance pointer
     // (0x15233de18) instead of reading the (possibly corrupted) 0x15233e1a8.
     // provenance: reconstructed — evidence: disassembly of 0x140076960.
@@ -185,8 +194,7 @@ extern "win64" fn hook_140076960(rcx: usize, rdx: usize, _r8: usize) -> usize {
     // Use the (possibly private) global instance pointer.
     let global: usize = unsafe { *(0x15233e1a8usize as *const usize) };
     // Allocate 0x38 bytes via the allocator hook (0x1409bb7e0).
-    let alloc_fn: extern "win64" fn(usize, usize) -> usize =
-        hook_1409bb7e0;
+    let alloc_fn: extern "win64" fn(usize, usize) -> usize = hook_1409bb7e0;
     let rdi = alloc_fn(global, 0x38);
     let _ = rdi;
     if rdi == 0 {
@@ -235,13 +243,37 @@ extern "win64" fn hook_140076d50(rcx: usize, rdx: usize, r8: usize) -> usize {
     // rcx = map*, rdx = ? (actually second arg is param_2 (longlong*), but entry is (map*, param_2)
     // Signature: FUN_140076d50(param_1=rcx, param_2=rdx) returns longlong*.
     let map = rcx;
-    let size = if map != 0 { unsafe { *(map as *const usize).add(4) } } else { 0 };
-    let buckets = if map != 0 { unsafe { *(map as *const usize).add(0xe) } } else { 0 };
-    let bucket_arr = if map != 0 { unsafe { *(map as *const usize).add(6) } } else { 0 };
-    let mask = if map != 0 { unsafe { *(map as *const usize).add(0xc) } } else { 0 };
-    let maxlf = if map != 0 { unsafe { *(map as *const f32) } } else { 0.0 };
+    let size = if map != 0 {
+        unsafe { *(map as *const usize).add(4) }
+    } else {
+        0
+    };
+    let buckets = if map != 0 {
+        unsafe { *(map as *const usize).add(0xe) }
+    } else {
+        0
+    };
+    let bucket_arr = if map != 0 {
+        unsafe { *(map as *const usize).add(6) }
+    } else {
+        0
+    };
+    let mask = if map != 0 {
+        unsafe { *(map as *const usize).add(0xc) }
+    } else {
+        0
+    };
+    let maxlf = if map != 0 {
+        unsafe { *(map as *const f32) }
+    } else {
+        0.0
+    };
     let ginst = unsafe { *(0x15233e1a8usize as *const usize) };
-    let inst0_before = if ginst > 0x1000 { unsafe { *(ginst as *const usize) } } else { 0 };
+    let inst0_before = if ginst > 0x1000 {
+        unsafe { *(ginst as *const usize) }
+    } else {
+        0
+    };
     eprintln!("[hook 76d50] map=0x{map:x} param2=0x{rdx:x} size={size} buckets={buckets} bucket_arr=0x{bucket_arr:x} mask=0x{mask:x} maxlf={maxlf} ginst=0x{ginst:x} inst0_before=0x{inst0_before:x}");
     // If the map is uninitialized (maxlf == 0.0, the zero-filled state) OR has
     // no buckets allocated yet (buckets == 0), do not run the original
@@ -250,21 +282,29 @@ extern "win64" fn hook_140076d50(rcx: usize, rdx: usize, r8: usize) -> usize {
     // global allocator instance. Initialize to a sane empty state and skip.
     if map != 0 && (maxlf == 0.0 || buckets == 0) {
         unsafe {
-            *(map as *mut f32) = 1.0;          // max load factor
-            *(map as *mut usize).add(4) = 0;   // size
+            *(map as *mut f32) = 1.0; // max load factor
+            *(map as *mut usize).add(4) = 0; // size
             *(map as *mut usize).add(0xe) = 0; // bucket count
             *(map as *mut usize).add(0xc) = 0; // mask
-            *(map as *mut usize).add(6) = 0;   // bucket_arr (clear garbage)
+            *(map as *mut usize).add(6) = 0; // bucket_arr (clear garbage)
         }
         eprintln!("[hook 76d50] initialized empty map at 0x{map:x}, skipping insert");
-        let inst0_after = if ginst > 0x1000 { unsafe { *(ginst as *const usize) } } else { 0 };
+        let inst0_after = if ginst > 0x1000 {
+            unsafe { *(ginst as *const usize) }
+        } else {
+            0
+        };
         eprintln!("[hook 76d50] inst0_after=0x{inst0_after:x}");
         // Return param_2 with "not inserted" (bool 0) to the caller.
-        unsafe { *(rdx as *mut usize).add(1) = 0; }
+        unsafe {
+            *(rdx as *mut usize).add(1) = 0;
+        }
         return rdx;
     }
     let tramp = TRAMPOLINE_76D50.load(AtomicOrdering::SeqCst);
-    if tramp == 0 { return 0; }
+    if tramp == 0 {
+        return 0;
+    }
     let f: extern "win64" fn(usize, usize, usize) -> usize = unsafe { std::mem::transmute(tramp) };
     f(rcx, rdx, r8)
 }
@@ -516,9 +556,13 @@ extern "win64" fn hook_140077490(rcx: usize, rdx: usize) -> usize {
     } else {
         0u32
     };
-    unsafe { *(map as *mut u32) = eax; }
+    unsafe {
+        *(map as *mut u32) = eax;
+    }
     // Zero 16 bytes at map+8.
-    unsafe { std::ptr::write_bytes((map + 8) as *mut u8, 0, 16); }
+    unsafe {
+        std::ptr::write_bytes((map + 8) as *mut u8, 0, 16);
+    }
     // Allocate 0x38 bytes via runtime heap.
     let rdi = win32_runtime::heap::malloc(0x38) as usize;
     if rdi == 0 {
@@ -527,15 +571,15 @@ extern "win64" fn hook_140077490(rcx: usize, rdx: usize) -> usize {
     }
     unsafe {
         std::ptr::write_bytes(rdi as *mut u8, 0, 0x38);
-        *(rdi as *mut usize) = rdi;           // self-ref
-        *(rdi as *mut usize).add(1) = rdi;    // self-ref
-        *(map as *mut usize).add(1) = rdi;    // map+8 = rdi
-        // map+0x18..map+0x28: zeroed 16 bytes
+        *(rdi as *mut usize) = rdi; // self-ref
+        *(rdi as *mut usize).add(1) = rdi; // self-ref
+        *(map as *mut usize).add(1) = rdi; // map+8 = rdi
+                                           // map+0x18..map+0x28: zeroed 16 bytes
         std::ptr::write_bytes((map + 0x18) as *mut u8, 0, 16);
-        *(map as *mut u64).add(5) = 0;        // map+0x28
-        *(map as *mut u64).add(6) = 7;        // map+0x30
-        *(map as *mut u64).add(7) = 8;        // map+0x38
-        *(map as *mut u32) = 0x3f800000u32;  // map+0 = 0x3f800000
+        *(map as *mut u64).add(5) = 0; // map+0x28
+        *(map as *mut u64).add(6) = 7; // map+0x30
+        *(map as *mut u64).add(7) = 8; // map+0x38
+        *(map as *mut u32) = 0x3f800000u32; // map+0 = 0x3f800000
     }
     // Allocate 0x80 bytes for the bucket array (second alloc).
     let rbx = win32_runtime::heap::malloc(0x80) as usize;
@@ -549,11 +593,11 @@ extern "win64" fn hook_140077490(rcx: usize, rdx: usize) -> usize {
         for i in 0..16usize {
             *(rbx as *mut usize).add(i) = rdi;
         }
-        *(map as *mut usize).add(3) = rbx;          // map+0x18 = rbx
+        *(map as *mut usize).add(3) = rbx; // map+0x18 = rbx
         *(map as *mut usize).add(4) = rbx.wrapping_sub(0x80); // map+0x20
         *(map as *mut usize).add(5) = rbx.wrapping_sub(0x80); // map+0x28
-        *(rbx as *mut usize) = map;                 // rbx[0] = map (back-ref)
-        *(rbx as *mut usize).add(1) = rdi;          // rbx[8] = rdi
+        *(rbx as *mut usize) = map; // rbx[0] = map (back-ref)
+        *(rbx as *mut usize).add(1) = rdi; // rbx[8] = rdi
     }
     eprintln!("[hook 77490] map=0x{map:x} rdi=0x{rdi:x} rbx=0x{rbx:x} OK");
     map
@@ -610,8 +654,10 @@ extern "win64" fn guard_helper(target: usize) -> usize {
     if target >= 0x700000000000usize {
         // Dump code bytes at 0x1400730c0 to check if they match the original
         let code_base = 0x1400730c0usize;
-        eprintln!("[guard_helper] STACK target=0x{target:x} instance=0x{instance:x} pe_ret=0x{pe_ret:x}");
-        eprintln!("[guard_helper] code at 0x1400730c0 (runtime):", );
+        eprintln!(
+            "[guard_helper] STACK target=0x{target:x} instance=0x{instance:x} pe_ret=0x{pe_ret:x}"
+        );
+        eprintln!("[guard_helper] code at 0x1400730c0 (runtime):",);
         for i in (0..0x10).step_by(16) {
             let mut bytes = String::new();
             for j in 0..16usize {
@@ -628,8 +674,16 @@ extern "win64" fn guard_helper(target: usize) -> usize {
     // Per-call diagnostic: read the vtable memory and compare with target.
     let entry_vtable_ptr = segv::LAST_GUARD_VTABLE_PTR.load(std::sync::atomic::Ordering::Relaxed);
     let vtable_ptr = unsafe { *(0x15233de18usize as *const usize) };
-    let vtable_1 = if vtable_ptr != 0 && vtable_ptr > 0x1000 { unsafe { *(vtable_ptr as *const usize).add(1) } } else { 0 };
-    let vtable_0 = if vtable_ptr != 0 && vtable_ptr > 0x1000 { unsafe { *(vtable_ptr as *const usize) } } else { 0 };
+    let vtable_1 = if vtable_ptr != 0 && vtable_ptr > 0x1000 {
+        unsafe { *(vtable_ptr as *const usize).add(1) }
+    } else {
+        0
+    };
+    let vtable_0 = if vtable_ptr != 0 && vtable_ptr > 0x1000 {
+        unsafe { *(vtable_ptr as *const usize) }
+    } else {
+        0
+    };
     let rax_entry = segv::LAST_GUARD_RAX_ENTRY.load(std::sync::atomic::Ordering::Relaxed);
     eprintln!("[guard_helper] target=0x{target:x} rax_entry=0x{rax_entry:x} instance=0x{instance:x} entry_vtable_ptr=0x{entry_vtable_ptr:x} current_vtable_ptr=0x{vtable_ptr:x} vtable[0]=0x{vtable_0:x} vtable[1]=0x{vtable_1:x} pe_ret=0x{pe_ret:x}");
     segv::LAST_GUARD_TARGET.store(target as u64, std::sync::atomic::Ordering::Relaxed);
@@ -933,8 +987,14 @@ fn main() {
     // traps with SIGSEGV, reporting the offending RIP.
     let gpage = (mapped.base() as usize + 0x1233e000) & !0xfff;
     let mr = unsafe { mprotect(gpage, 0x2000, 7) }; // writable during fix
-    eprintln!("[run.rs] mprotect(write) on page 0x{:x} returned {}", gpage, mr);
-    eprintln!("[run.rs] mprotect on page 0x{:x} (global 0x15233e1a8) returned {}", gpage, mr);
+    eprintln!(
+        "[run.rs] mprotect(write) on page 0x{:x} returned {}",
+        gpage, mr
+    );
+    eprintln!(
+        "[run.rs] mprotect on page 0x{:x} (global 0x15233e1a8) returned {}",
+        gpage, mr
+    );
     // Fix the corrupted global 0x15233e1a8: point it at the valid instance
     // 0x15233de18 (vtable[1]=allocator 0x1409bb7e0) so all direct reads of
     // the global use a valid instance instead of the corrupted 0x13f800000.
@@ -950,14 +1010,21 @@ fn main() {
     // Use mmap for the instance buffer so we can make it read-only later.
     let buf = unsafe { libc_mmap(4096) } as *mut usize;
     // Zero it.
-    unsafe { std::ptr::write_bytes(buf as *mut u8, 0, 4096); }
-    let sub = buf;                        // 0x...de08 equivalent
-    let inst = unsafe { sub.add(8) };     // 0x...de18 equivalent
+    unsafe {
+        std::ptr::write_bytes(buf as *mut u8, 0, 4096);
+    }
+    let sub = buf; // 0x...de08 equivalent
+    let inst = unsafe { sub.add(8) }; // 0x...de18 equivalent
     unsafe {
         // copy original bytes for both blocks
         std::ptr::copy_nonoverlapping(0x15233de08usize as *const usize, sub, 8);
         std::ptr::copy_nonoverlapping(0x15233de18usize as *const usize, inst, 8);
-        eprintln!("[run.rs] after copy: inst[0]=0x{:x} inst[2]=0x{:x} sub[0]=0x{:x}", unsafe { *inst }, unsafe { *inst.add(2) }, unsafe { *sub });
+        eprintln!(
+            "[run.rs] after copy: inst[0]=0x{:x} inst[2]=0x{:x} sub[0]=0x{:x}",
+            unsafe { *inst },
+            unsafe { *inst.add(2) },
+            unsafe { *sub }
+        );
         // fix cross-references (+0x10 field = index 2)
         *sub.add(2) = inst as usize;
         *inst.add(2) = sub as usize;
@@ -969,13 +1036,19 @@ fn main() {
         unsafe { mprotect(buf as usize, 4096, 7) }; // PROT_READ|WRITE|EXEC
         eprintln!("[run.rs] instance buffer writable");
     }
-    eprintln!("[run.rs] fixed global 0x15233e1a8 -> private inst 0x{:x} (sub 0x{:x})", inst as usize, sub as usize);
+    eprintln!(
+        "[run.rs] fixed global 0x15233e1a8 -> private inst 0x{:x} (sub 0x{:x})",
+        inst as usize, sub as usize
+    );
     // Keep the page writable (original behavior).
     let gpage_rw = (0x15233e1a8usize & !0xfff) as usize;
     unsafe { mprotect(gpage_rw, 0x2000, 7) }; // PROT_READ|WRITE|EXEC
-    // Revert page to writable (the readonly experiment hung).
+                                              // Revert page to writable (the readonly experiment hung).
     let mr2 = unsafe { mprotect(gpage, 0x2000, 7) };
-    eprintln!("[run.rs] mprotect(writable) on page 0x{:x} returned {}", gpage, mr2);
+    eprintln!(
+        "[run.rs] mprotect(writable) on page 0x{:x} returned {}",
+        gpage, mr2
+    );
     // Keep the original `mov rax, [rax+8]` at 0x140077523: it extracts the
     // allocator function pointer (vtable[1]) from the instance vtable. The
     // previous NOP broke the indirection (rax stayed = vtable, and the
@@ -1355,12 +1428,16 @@ fn main() {
         unsafe { mprotect(page_76d50, 0x2000, 7) };
         let saved_76d50: [u8; 12] = unsafe {
             let mut b = [0u8; 12];
-            for i in 0..12usize { b[i] = *(original_76d50 as *const u8).add(i); }
+            for i in 0..12usize {
+                b[i] = *(original_76d50 as *const u8).add(i);
+            }
             b
         };
         let tramp_76d50 = unsafe {
             let p = libc_mmap(0x1000);
-            for i in 0..12usize { p.add(i).write(saved_76d50[i]); }
+            for i in 0..12usize {
+                p.add(i).write(saved_76d50[i]);
+            }
             p.add(12).write(0x48);
             p.add(13).write(0xb8);
             (p.add(14) as *mut u64).write(original_76d50 + 12);
@@ -1378,7 +1455,10 @@ fn main() {
             ptr.add(10).write(0xff);
             ptr.add(11).write(0xe0);
         }
-        eprintln!("[run.rs] patched 0x{:x} (image+0x76d50) with hook", original_76d50);
+        eprintln!(
+            "[run.rs] patched 0x{:x} (image+0x76d50) with hook",
+            original_76d50
+        );
 
         // Patch 0x140076960 with a logging hook (trampolino preserves original).
         let original_76960 = mapped.base() + 0x76960;
@@ -1386,12 +1466,16 @@ fn main() {
         unsafe { mprotect(page_76960, 0x2000, 7) };
         let saved_76960: [u8; 12] = unsafe {
             let mut b = [0u8; 12];
-            for i in 0..12usize { b[i] = *(original_76960 as *const u8).add(i); }
+            for i in 0..12usize {
+                b[i] = *(original_76960 as *const u8).add(i);
+            }
             b
         };
         let tramp_76960 = unsafe {
             let p = libc_mmap(0x1000);
-            for i in 0..12usize { p.add(i).write(saved_76960[i]); }
+            for i in 0..12usize {
+                p.add(i).write(saved_76960[i]);
+            }
             p.add(12).write(0x48);
             p.add(13).write(0xb8);
             (p.add(14) as *mut u64).write(original_76960 + 12);
@@ -1409,7 +1493,10 @@ fn main() {
             ptr.add(10).write(0xff);
             ptr.add(11).write(0xe0);
         }
-        eprintln!("[run.rs] patched 0x{:x} (image+0x76960) with logging hook (tramp=0x{:x})", original_76960, tramp_76960 as usize);
+        eprintln!(
+            "[run.rs] patched 0x{:x} (image+0x76960) with logging hook (tramp=0x{:x})",
+            original_76960, tramp_76960 as usize
+        );
 
         // Patch 0x140077490 with hook_140077490 (reimplement to avoid inst[0] crash).
         let target_77490 = mapped.base() + 0x77490;
@@ -1424,7 +1511,10 @@ fn main() {
             ptr.add(10).write(0xff);
             ptr.add(11).write(0xe0);
         }
-        eprintln!("[run.rs] patched 0x{:x} (image+0x77490) with hook_140077490", target_77490);
+        eprintln!(
+            "[run.rs] patched 0x{:x} (image+0x77490) with hook_140077490",
+            target_77490
+        );
 
         // Patch the global read at 0x140077bc0: it reads from 0x15233e1ac (4 bytes
         // into our global instance pointer, giving garbage). Redirect to read from
@@ -1440,7 +1530,10 @@ fn main() {
             (patch_addr as *mut u8).add(2).write(0x2c);
             (patch_addr as *mut u8).add(3).write(0x12);
         }
-        eprintln!("[run.rs] patched global read at 0x{:x} (image+0x77bc3)", patch_addr);
+        eprintln!(
+            "[run.rs] patched global read at 0x{:x} (image+0x77bc3)",
+            patch_addr
+        );
 
         // Hook 0x140077b00: function that crashes at 0x140077bf4 (guard dispatch
         // with invalid target 0xbf70000). Reimplement as no-op returning rdi.
@@ -1460,7 +1553,10 @@ fn main() {
             // ret
             ptr.add(3).write(0xc3);
         }
-        eprintln!("[run.rs] patched 0x{:x} (image+0x77b00) -> return rdi", target_77b00);
+        eprintln!(
+            "[run.rs] patched 0x{:x} (image+0x77b00) -> return rdi",
+            target_77b00
+        );
 
         // Hook 0x140077660: function that crashes at 0x14007799c (null deref).
         // Reimplement as no-op returning rdi.
@@ -1469,12 +1565,15 @@ fn main() {
         unsafe { mprotect(page_77660, 0x2000, 7) };
         unsafe {
             let ptr = target_77660 as *mut u8;
-            ptr.write(0x48);       // mov rax, rdi
+            ptr.write(0x48); // mov rax, rdi
             ptr.add(1).write(0x89);
             ptr.add(2).write(0xf8);
             ptr.add(3).write(0xc3); // ret
         }
-        eprintln!("[run.rs] patched 0x{:x} (image+0x77660) -> return rdi", target_77660);
+        eprintln!(
+            "[run.rs] patched 0x{:x} (image+0x77660) -> return rdi",
+            target_77660
+        );
 
         // Map page 0 as writable to catch null pointer dereferences gracefully.
         // This prevents SIGSEGV on null derefs, allowing boot to progress further.
@@ -1484,79 +1583,96 @@ fn main() {
             if p == usize::MAX {
                 eprintln!("[run.rs] WARNING: could not map page 0 (mmap_min_addr?)");
 
-        // Hook 0x140075870: function that crashes at 0x140075929.
-        // Reimplement as no-op returning rdi.
-        let target_75870 = mapped.base() + 0x75870;
-        let page_75870 = (target_75870 & !0xfff) as usize;
-        unsafe { mprotect(page_75870, 0x2000, 7) };
-        unsafe {
-            let ptr = target_75870 as *mut u8;
-            ptr.write(0x48);
-            ptr.add(1).write(0x89);
-            ptr.add(2).write(0xf8);
-            ptr.add(3).write(0xc3);
-        }
-        eprintln!("[run.rs] patched 0x{:x} (image+0x75870) -> return rdi", target_75870);
+                // Hook 0x140075870: function that crashes at 0x140075929.
+                // Reimplement as no-op returning rdi.
+                let target_75870 = mapped.base() + 0x75870;
+                let page_75870 = (target_75870 & !0xfff) as usize;
+                unsafe { mprotect(page_75870, 0x2000, 7) };
+                unsafe {
+                    let ptr = target_75870 as *mut u8;
+                    ptr.write(0x48);
+                    ptr.add(1).write(0x89);
+                    ptr.add(2).write(0xf8);
+                    ptr.add(3).write(0xc3);
+                }
+                eprintln!(
+                    "[run.rs] patched 0x{:x} (image+0x75870) -> return rdi",
+                    target_75870
+                );
 
-        // Hook 0x14011f750: function that crashes at 0x14011f77b.
-        let target_11f750 = mapped.base() + 0x11f750;
-        let page_11f750 = (target_11f750 & !0xfff) as usize;
-        unsafe { mprotect(page_11f750, 0x2000, 7) };
-        unsafe {
-            let ptr = target_11f750 as *mut u8;
-            ptr.write(0x48);
-            ptr.add(1).write(0x89);
-            ptr.add(2).write(0xf8);
-            ptr.add(3).write(0xc3);
-        }
-        eprintln!("[run.rs] patched 0x{:x} (image+0x11f750) -> return rdi", target_11f750);
+                // Hook 0x14011f750: function that crashes at 0x14011f77b.
+                let target_11f750 = mapped.base() + 0x11f750;
+                let page_11f750 = (target_11f750 & !0xfff) as usize;
+                unsafe { mprotect(page_11f750, 0x2000, 7) };
+                unsafe {
+                    let ptr = target_11f750 as *mut u8;
+                    ptr.write(0x48);
+                    ptr.add(1).write(0x89);
+                    ptr.add(2).write(0xf8);
+                    ptr.add(3).write(0xc3);
+                }
+                eprintln!(
+                    "[run.rs] patched 0x{:x} (image+0x11f750) -> return rdi",
+                    target_11f750
+                );
 
-        // Hook 0x14011f330: function that crashes at 0x14011f369.
-        let target_11f330 = mapped.base() + 0x11f330;
-        let page_11f330 = (target_11f330 & !0xfff) as usize;
-        unsafe { mprotect(page_11f330, 0x2000, 7) };
-        unsafe {
-            let ptr = target_11f330 as *mut u8;
-            ptr.write(0x48);
-            ptr.add(1).write(0x89);
-            ptr.add(2).write(0xf8);
-            ptr.add(3).write(0xc3);
-        }
-        eprintln!("[run.rs] patched 0x{:x} (image+0x11f330) -> return rdi", target_11f330);
+                // Hook 0x14011f330: function that crashes at 0x14011f369.
+                let target_11f330 = mapped.base() + 0x11f330;
+                let page_11f330 = (target_11f330 & !0xfff) as usize;
+                unsafe { mprotect(page_11f330, 0x2000, 7) };
+                unsafe {
+                    let ptr = target_11f330 as *mut u8;
+                    ptr.write(0x48);
+                    ptr.add(1).write(0x89);
+                    ptr.add(2).write(0xf8);
+                    ptr.add(3).write(0xc3);
+                }
+                eprintln!(
+                    "[run.rs] patched 0x{:x} (image+0x11f330) -> return rdi",
+                    target_11f330
+                );
 
-        // Hook 0x1400a4c70: function that crashes at 0x1400a4c92.
-        let target_a4c70 = mapped.base() + 0xa4c70;
-        let page_a4c70 = (target_a4c70 & !0xfff) as usize;
-        unsafe { mprotect(page_a4c70, 0x2000, 7) };
-        unsafe {
-            let ptr = target_a4c70 as *mut u8;
-            ptr.write(0x48);
-            ptr.add(1).write(0x89);
-            ptr.add(2).write(0xf8);
-            ptr.add(3).write(0xc3);
-        }
-        eprintln!("[run.rs] patched 0x{:x} (image+0xa4c70) -> return rdi", target_a4c70);
+                // Hook 0x1400a4c70: function that crashes at 0x1400a4c92.
+                let target_a4c70 = mapped.base() + 0xa4c70;
+                let page_a4c70 = (target_a4c70 & !0xfff) as usize;
+                unsafe { mprotect(page_a4c70, 0x2000, 7) };
+                unsafe {
+                    let ptr = target_a4c70 as *mut u8;
+                    ptr.write(0x48);
+                    ptr.add(1).write(0x89);
+                    ptr.add(2).write(0xf8);
+                    ptr.add(3).write(0xc3);
+                }
+                eprintln!(
+                    "[run.rs] patched 0x{:x} (image+0xa4c70) -> return rdi",
+                    target_a4c70
+                );
 
-        // Make 0x1409bb890 a no-op (ret): the second instance deref at 0x8e1
-        // crashes when the instance was freed by the first virtual call.
-        // provenance: reconstructed -- evidence: crash rip=0x1409bb8e1, rcx=0.
-        let target_890nop = mapped.base() + 0x9bb890;
-        let page_890nop = (target_890nop & !0xfff) as usize;
-        unsafe { mprotect(page_890nop, 0x2000, 7) };
-        unsafe { (target_890nop as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (image+0x9bb890) -> ret (no-op)", target_890nop);
+                // Make 0x1409bb890 a no-op (ret): the second instance deref at 0x8e1
+                // crashes when the instance was freed by the first virtual call.
+                // provenance: reconstructed -- evidence: crash rip=0x1409bb8e1, rcx=0.
+                let target_890nop = mapped.base() + 0x9bb890;
+                let page_890nop = (target_890nop & !0xfff) as usize;
+                unsafe { mprotect(page_890nop, 0x2000, 7) };
+                unsafe { (target_890nop as *mut u8).write(0xc3) };
+                eprintln!(
+                    "[run.rs] patched 0x{:x} (image+0x9bb890) -> ret (no-op)",
+                    target_890nop
+                );
 
-        // Restore the bytes at 0x8dd that the previous broken patch overwrote,
-        // so the (now unreachable) original code is intact if ever reached.
-        let site_8dd2 = mapped.base() as usize + 0x9bb8dd;
-        unsafe {
-            let p = site_8dd2 as *mut u8;
-            p.write(0x48); p.add(1).write(0x8b); p.add(2).write(0x4f); p.add(3).write(0x10);
-            p.add(4).write(0x48); p.add(5).write(0x8b); p.add(6).write(0x01);
-        }
-
-
-
+                // Restore the bytes at 0x8dd that the previous broken patch overwrote,
+                // so the (now unreachable) original code is intact if ever reached.
+                let site_8dd2 = mapped.base() as usize + 0x9bb8dd;
+                unsafe {
+                    let p = site_8dd2 as *mut u8;
+                    p.write(0x48);
+                    p.add(1).write(0x8b);
+                    p.add(2).write(0x4f);
+                    p.add(3).write(0x10);
+                    p.add(4).write(0x48);
+                    p.add(5).write(0x8b);
+                    p.add(6).write(0x01);
+                }
             } else {
                 eprintln!("[run.rs] mapped page 0 at 0x{:x}", p);
                 // Zero it.
@@ -1686,7 +1802,30 @@ fn main() {
         let iw_page = (iw_addr & !0xfff) as usize;
         unsafe { mprotect(iw_page, 0x2000, 7) };
         unsafe { (iw_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (_invoke_watson) -> ret (no-op)", iw_addr);
+        eprintln!(
+            "[run.rs] patched 0x{:x} (_invoke_watson) -> ret (no-op)",
+            iw_addr
+        );
+
+        // Patch 0x140075c10 (std::vector destructor) to return immediately:
+        // it triggers _invoke_watson on a heap-corruption check (pointer too
+        // far) and then SIGTRAPs. Skipping the destructor leaks a vector but
+        // keeps boot progressing. provenance: debugging aid.
+        let vd_addr = mapped.base() as usize + 0x75c10;
+        let vd_page = (vd_addr & !0xfff) as usize;
+        unsafe { mprotect(vd_page, 0x2000, 7) };
+        unsafe { (vd_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (vector dtor) -> ret (no-op)", vd_addr);
+
+        // Patch 0x1400bab70 (large init function) to return immediately: it
+        // crashes at 0x1400bd026 on a heap/instance corruption. Skipping it
+        // may skip needed init but keeps boot progressing.
+        // provenance: debugging aid.
+        let lf_addr = mapped.base() as usize + 0xbab70;
+        let lf_page = (lf_addr & !0xfff) as usize;
+        unsafe { mprotect(lf_page, 0x2000, 7) };
+        unsafe { (lf_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (large init) -> ret (no-op)", lf_addr);
         // Verify the slot readback.
         let slot_val = unsafe { *(guard_slot as *const u64) };
         // Re-enable the table entry (was nulled previously); we now hook the

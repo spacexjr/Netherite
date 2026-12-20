@@ -232,7 +232,7 @@ pub extern "win64" fn invoke_watson(
     let _ = std::io::Write::flush(&mut std::io::stderr());
     // Return instead of aborting to allow boot to progress past invalid-
     // parameter detections in the PE. provenance: debugging aid.
-    return
+    return;
 }
 
 // ---------------------------------------------------------------------------

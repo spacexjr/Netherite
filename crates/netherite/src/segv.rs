@@ -246,16 +246,31 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
         };
         let dlret = unsafe { dladdr(bt[i], &mut dlinfo) };
         let name = if dlret != 0 && !dlinfo.dli_sname.is_null() {
-            unsafe { std::ffi::CStr::from_ptr(dlinfo.dli_sname).to_string_lossy().into_owned() }
+            unsafe {
+                std::ffi::CStr::from_ptr(dlinfo.dli_sname)
+                    .to_string_lossy()
+                    .into_owned()
+            }
         } else {
             String::from("<unknown>")
         };
         let lib = if dlret != 0 && !dlinfo.dli_fname.is_null() {
-            unsafe { std::ffi::CStr::from_ptr(dlinfo.dli_fname).to_string_lossy().into_owned() }
+            unsafe {
+                std::ffi::CStr::from_ptr(dlinfo.dli_fname)
+                    .to_string_lossy()
+                    .into_owned()
+            }
         } else {
             String::from("<none>")
         };
-        eprintln!("  #{}: 0x{:x} {}+0x{:x} ({})", i, bt[i] as usize, name, bt[i] as usize - dlinfo.dli_saddr as usize, lib);
+        eprintln!(
+            "  #{}: 0x{:x} {}+0x{:x} ({})",
+            i,
+            bt[i] as usize,
+            name,
+            bt[i] as usize - dlinfo.dli_saddr as usize,
+            lib
+        );
     }
     eprintln!("[netherite] no signal handler is faked; aborting");
     std::process::abort();

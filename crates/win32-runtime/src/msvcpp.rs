@@ -965,7 +965,9 @@ pub extern "win64" fn throw_length_error_impl(message: *const i8, caller: usize)
     let text = if message.is_null() {
         String::new()
     } else {
-        unsafe { std::ffi::CStr::from_ptr(message) }.to_string_lossy().into_owned()
+        unsafe { std::ffi::CStr::from_ptr(message) }
+            .to_string_lossy()
+            .into_owned()
     };
     eprintln!("[netherite] throw_length_error called: msg={text} caller=0x{caller:x}");
     // walk rbp chain
@@ -973,7 +975,9 @@ pub extern "win64" fn throw_length_error_impl(message: *const i8, caller: usize)
         let mut rbp: usize;
         core::arch::asm!("mov {}, rbp", out(reg) rbp, options(nostack, preserves_flags));
         for i in 0..8usize {
-            if rbp == 0 || rbp < 0x1000 { break; }
+            if rbp == 0 || rbp < 0x1000 {
+                break;
+            }
             let ret = *(rbp as *const usize).add(1);
             eprintln!("  frame[{}] rbp=0x{rbp:x} ret=0x{ret:x}", i);
             rbp = *(rbp as *const usize);

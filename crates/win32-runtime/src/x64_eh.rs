@@ -320,9 +320,8 @@ pub extern "win64" fn netherite_dispatch_raise(
 /// Stack space reserved by `RaiseException`: shadow space, `CONTEXT`, the four
 /// original arguments, and one alignment word. At entry `rsp % 16 == 8`;
 /// subtracting this value leaves `rsp % 16 == 0` for the nested call.
-const STUB_FRAME: u32 = 32
-    + (core::mem::size_of::<Context>() as u32)
-    + (core::mem::size_of::<RaiseArguments>() as u32);
+const STUB_FRAME: u32 =
+    32 + (core::mem::size_of::<Context>() as u32) + (core::mem::size_of::<RaiseArguments>() as u32);
 /// Offset of the saved argument record from the `CONTEXT` base (`rax`).
 const STUB_ARGUMENTS: u32 = core::mem::size_of::<Context>() as u32;
 

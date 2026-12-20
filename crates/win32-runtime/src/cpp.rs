@@ -250,7 +250,10 @@ pub extern "win64" fn mtx_lock(handle: usize) -> i32 {
     if handle == 0 {
         return THRD_ERROR;
     }
-    let _ = writeln!(std::io::stderr(), "[netherite] cpp: mtx_lock ENTRY handle=0x{handle:x}");
+    let _ = writeln!(
+        std::io::stderr(),
+        "[netherite] cpp: mtx_lock ENTRY handle=0x{handle:x}"
+    );
     let _ = std::io::stderr().flush();
     let state = match mutex_state(handle) {
         Some(s) => s,
