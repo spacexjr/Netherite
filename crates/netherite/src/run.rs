@@ -107,7 +107,8 @@ extern "win64" fn hook_1409bb7e0(rcx: usize, rdx: usize) -> usize {
     } else {
         0
     };
-    eprintln!("[hook] 0x1409bb7e0 called rcx=0x{rcx:x} rdx=0x{rdx:x} inst+0x10=0x{inst_plus_10:x}");
+    let g_before = unsafe { *(0x15233e1a8usize as *const usize) };
+    eprintln!("[hook] 0x1409bb7e0 called rcx=0x{rcx:x} rdx=0x{rdx:x} inst+0x10=0x{inst_plus_10:x} global_before=0x{g_before:x}");
     // Ensure this thread has a TEB with a valid TLS pointer.
     if win32_runtime::teb::teb_address() == 0 {
         let _ = win32_runtime::teb::install_thread();
@@ -129,7 +130,8 @@ extern "win64" fn hook_1409bb7e0(rcx: usize, rdx: usize) -> usize {
         let v = unsafe { *(g as *const usize) };
         eprintln!("[hook] 0x1409bb7e0: inst[0]=0x{v:x} (read-only, no restore)");
     }
-    eprintln!("[hook] 0x1409bb7e0 reimplemented -> {block}");
+    let g_after = unsafe { *(0x15233e1a8usize as *const usize) };
+    eprintln!("[hook] 0x1409bb7e0 reimplemented -> {block} global_after=0x{g_after:x}");
     block
 }
 
