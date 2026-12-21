@@ -1812,10 +1812,18 @@ fn main() {
         let map_va = 0x1528c20c8usize;
         let mpage = map_va & !0xfff;
         unsafe { mprotect(mpage, 0x2000, 7) };
-        unsafe { *(map_va as *mut usize) = fake_page as usize };
-        unsafe { *((map_va + 0x30) as *mut usize) = fake_page as usize };
-        unsafe { *((map_va + 0x38) as *mut usize) = fake_page as usize };
-        eprintln!("[run.rs] set map@0x{:x} vtable -> fake_page 0x{:x}", map_va, fake_page as usize);
+        // Dump the map's first 16 qwords before patching, for diagnosis.
+        eprintln!("[run.rs] map@0x{:x} before patch:", map_va);
+        for i in 0..16usize {
+            let v = unsafe { *((map_va + i * 8) as *const usize) };
+            eprintln!("  +0x{:x}: {:#x}", i * 8, v);
+        }
+        // Patch a wide range of slots so any virtual dispatch on this object
+        // becomes a no-op ret instead of calling a null/garbage pointer.
+        for off in (0..0x80usize).step_by(8) {
+            unsafe { *((map_va + off) as *mut usize) = fake_page as usize };
+        }
+        eprintln!("[run.rs] set map@0x{:x} slots 0..0x80 -> fake_page 0x{:x}", map_va, fake_page as usize);
 
 
         // DISABLED: logging hook for 0x140076960. Its trampoline hits an int3
