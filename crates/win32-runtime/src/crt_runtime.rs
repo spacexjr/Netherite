@@ -115,18 +115,36 @@ fn run_all_handlers() {
 }
 
 /// `void exit(int status)` — run handlers, then terminate the process.
+static EXIT_CALLER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+#[unsafe(naked)]
 pub extern "win64" fn exit(status: i32) -> ! {
+    core::arch::naked_asm!(
+        "mov    r10, [rsp]",
+        "lea    r11, [rip + {g}]",
+        "mov    [r11], r10",
+        "jmp    {implf}",
+        g = sym EXIT_CALLER,
+        implf = sym exit_impl,
+    );
+}
+
+pub extern "win64" fn exit_impl(status: i32) -> ! {
+    let caller = EXIT_CALLER.load(std::sync::atomic::Ordering::SeqCst);
+    eprintln!("[netherite] crt: exit({}) called, caller=0x{:x} (image+0x{:x})", status, caller, caller.wrapping_sub(0x140000000));
     run_all_handlers();
     std::process::exit(status)
 }
 
 /// `void _exit(int status)` — terminate immediately, no handlers.
 pub extern "win64" fn underscore_exit(status: i32) -> ! {
+    eprintln!("[netherite] crt: _exit({}) called", status);
     std::process::exit(status)
 }
 
 /// `void _cexit(void)` — run handlers, return to the caller.
 pub extern "win64" fn cexit() {
+    eprintln!("[netherite] crt: _cexit() called");
     run_all_handlers();
 }
 

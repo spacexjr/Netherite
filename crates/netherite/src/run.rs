@@ -2686,6 +2686,16 @@ fn main() {
             unsafe { *(va as *mut u8) = 0xc3 };
             eprintln!("[run.rs] patched function entry 0x{:x} -> ret", va);
         }
+        // Neutralise function 0x14eea61cc..0x14eea633d which calls exit()
+        // with a garbage status (-118698656) during boot.
+        // provenance: debugging aid — evidence: exit caller=0xeea6334.
+        {
+            let va = mapped.base() as usize + 0xeea61ccusize;
+            let page = va & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(va as *mut u8) = 0xc3 };
+            eprintln!("[run.rs] patched function entry 0x{:x} -> ret", va);
+        }
         // Neutralise region 0x5d10000..0x5d12000 (RVA) which keeps crashing
         // during boot (alloc caller=0x145d11039, rip=0x80000000004).
         // provenance: debugging aid — evidence: crash rip=0x80000000004.
