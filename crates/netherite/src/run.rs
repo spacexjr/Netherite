@@ -723,6 +723,16 @@ const DEFAULT_TARGET: &str = "./Minecraft26.63GDK";
 // provenance: reconstructed — evidence: Load Config GuardCFFunctionTable/Count.
 static GUARD_DEPTH: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 extern "win64" fn guard_helper(target: usize) -> usize {
+    // Read the vtable pointer from LAST_GUARD_INSTANCE safely (range check),
+    // since guard_disp no longer dereferences rcx in naked assembly.
+    // provenance: crash at guard_disp mov (%rcx),%rax.
+    let instance = segv::LAST_GUARD_INSTANCE.load(std::sync::atomic::Ordering::Relaxed) as usize;
+    // Do NOT dereference instance: it may point to unmapped memory even when
+    // it passes the range heuristic (crash in read_unaligned). vtable_ptr is
+    // only used for diagnostics; setting it to 0 is safe.
+    // provenance: crash at read_unaligned, rax=0x1032547698badcfe.
+    let vtable_ptr = 0usize;
+    segv::LAST_GUARD_VTABLE_PTR.store(vtable_ptr as u64, std::sync::atomic::Ordering::Relaxed);
     let gd = GUARD_DEPTH.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     if gd > 100 {
         eprintln!("[guard_helper] DEPTH={} target=0x{target:x}", gd);
@@ -882,10 +892,10 @@ unsafe extern "C" fn guard_disp() {
         "lea    r11, [rip + {size}]",
         "mov    [r11], rdx",              // LAST_GUARD_SIZE = rdx (size arg)
         "mov    r10, rax",                // r10 = target (save in register, not stack)
-        "mov    rax, [rcx]",              // rax = *[instance] = vtable pointer
-        "lea    r11, [rip + {vtbl}]",
-        "mov    [r11], rax",              // LAST_GUARD_VTABLE_PTR = vtable pointer
-        "mov    rax, r10",                // restore target from r10
+        // Vtable read deferred to guard_helper (Rust) to avoid dereferencing
+        // a garbage instance pointer in naked assembly.
+        // provenance: crash at guard_disp mov (%rcx),%rax, rcx=0x898e420192403e.
+        "mov    rax, r10",                // restore target from r10 (no deref here)
         "mov    rcx, rax",                // rcx = target (1st arg for guard_helper, win64)
         "lea    r11, [rip + {last}]",
         "mov    [r11], rax",              // LAST_GUARD_TARGET = rax
@@ -921,7 +931,6 @@ unsafe extern "C" fn guard_disp() {
         pret = sym segv::LAST_GUARD_PE_RET,
         size = sym segv::LAST_GUARD_SIZE,
         inst = sym segv::LAST_GUARD_INSTANCE,
-        vtbl = sym segv::LAST_GUARD_VTABLE_PTR,
         last = sym segv::LAST_GUARD_TARGET,
         callersi = sym segv::LAST_GUARD_CALLER_RSI,
         callerdi = sym segv::LAST_GUARD_CALLER_RDI,
@@ -2618,15 +2627,64 @@ fn main() {
             }
             eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
         }
-        // Neutralise the int3 (0xcc) immediately after the invoke_watson call
-        // at 0x1488acf12 by replacing it with a nop (0x90), so execution
-        // continues past the debug break. provenance: debugging aid.
+        // Function 0x1488ab180..0x1488acf12 calls _invoke_watson (invalid
+        // parameter) with all-zero args and then hits int3 (unreachable trap).
+        // Since our _invoke_watson returns instead of aborting, replace the
+        // int3 at 0x1488acf12 (and the trailing NOP padding up to 0x1488acf20)
+        // with RET (0xc3) so the function returns to its caller instead of
+        // falling through into the next function (0x1488acf20..0x1488ad079),
+        // which crashes at rip=0x1488acf3c.
+        // provenance: debugging aid.
         {
             let va = mapped.base() as usize + 0x88acf12usize;
             let page = va & !0xfff;
             unsafe { mprotect(page, 0x1000, 7) };
-            unsafe { *(va as *mut u8) = 0x90 };
-            eprintln!("[run.rs] nop'd int3 at 0x{:x}", va);
+            for i in 0..14usize {
+                unsafe { *((va + i) as *mut u8) = 0xc3 };
+            }
+            eprintln!("[run.rs] patched int3+padding at 0x{:x}..0x{:x} -> ret", va, va + 14);
+        }
+        // Neutralise the entire function 0x1488ab180..0x1488acf12 (which calls
+        // _invoke_watson on its error path with an unbalanced stack) by
+        // patching its first byte to RET. This prevents the crash that occurs
+        // when _invoke_watson returns instead of aborting.
+        // provenance: debugging aid — evidence: invoke_watson caller=0x88acf11.
+        {
+            let va = mapped.base() as usize + 0x88ab180usize;
+            let page = va & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(va as *mut u8) = 0xc3 };
+            eprintln!("[run.rs] patched function entry 0x{:x} -> ret", va);
+        }
+        // Neutralise function 0x149a8fe00..0x149a90636 (crashes at 0x9a8fe8c
+        // during boot, ALLOC_CALLER=0x9a8cfd3). Patch first byte to RET.
+        // provenance: debugging aid — evidence: crash rip=0x9a8fe8c.
+        {
+            let va = mapped.base() as usize + 0x9a8fbf0usize;
+            let page = va & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(va as *mut u8) = 0xc3 };
+            eprintln!("[run.rs] patched function entry 0x{:x} -> ret", va);
+        }
+        // Neutralise function 0x14bc3ec10..0x14bc401d0 (crashes at 0xbc3ed8d
+        // during boot). Patch first byte to RET.
+        // provenance: debugging aid — evidence: crash rip=0xbc3ed8d.
+        {
+            let va = mapped.base() as usize + 0xbc3ec10usize;
+            let page = va & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(va as *mut u8) = 0xc3 };
+            eprintln!("[run.rs] patched function entry 0x{:x} -> ret", va);
+        }
+        // Neutralise function 0x14e923d00..0x14e923d9b (small init, calls
+        // allocator then crashes in Rust code).
+        // provenance: debugging aid — evidence: crash ALLOC_CALLER=0x14e923d51.
+        {
+            let va = mapped.base() as usize + 0xe923d00usize;
+            let page = va & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(va as *mut u8) = 0xc3 };
+            eprintln!("[run.rs] patched function entry 0x{:x} -> ret", va);
         }
         // Neutralise region 0x5d10000..0x5d12000 (RVA) which keeps crashing
         // during boot (alloc caller=0x145d11039, rip=0x80000000004).
