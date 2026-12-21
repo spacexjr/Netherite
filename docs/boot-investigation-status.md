@@ -49,3 +49,21 @@ when the instance moved. Reverted to original global.
 - Ghidra decompilation: FUN_1404378a0, FUN_14042aa80, FUN_140486530, FUN_140491990, FUN_14011a480.
 - Assembly: objdump of 0x14009d6d0..0x14009d7a5 (std::string realloc).
 " \
+## Atualização 2026-12-21 — WinMain / XGameRuntime
+
+- Watch page (0x152876000) desabilitada: o entry point escreve em 0x1528767c8 a
+  cada chamada, causando loop infinito de traps.
+- Guard dispatch calls em 0x750eb/0x75184/0x7519e e ret em 0x751b4 restaurados
+  (estavam nopped/int3).
+- Mecanismo de breakpoint one-shot (BREAK_TARGETS) corrigido para int3 (o kernel
+  entrega RIP já após o trap; o handler agora restaura o byte original e
+  rebobina RIP para target).
+- Baseline confirmado: exit code 64, 0x152876708=0, 0x152876748=heap.
+  A função FUN_14007a7e0 (que chama XGameRuntimeInitialize) nunca é chamada
+  pelo caminho CRT main (0x140074fd0), por isso 0x152876708 permanece 0.
+- XGameRuntimeInitialize (0x14e938e54) não executa; os globals 0x152876720..0x152876758
+  estão pré-populados com as implementações Rust (gdk-runtime), mas o modo
+  0x152876708 (DAT_152876708) nunca é setado para 1.
+- Próximo passo: identificar onde FUN_14007a7e0 deveria ser invocada (chamada
+  indireta via ponteiro de função, não E8 direto) e forçar sua execução, ou
+  setar DAT_152876708=1 manualmente e observar o próximo bloqueio.
