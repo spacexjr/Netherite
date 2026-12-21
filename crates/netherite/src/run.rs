@@ -69,6 +69,7 @@ extern "C" {
     fn mmap(addr: usize, len: usize, prot: i32, flags: i32, fd: i32, offset: i64) -> usize;
 }
 
+
 // Hook for 0x1409bbf90 (alloc2): the original reads global 0x1528d7f98 (a
 // function pointer that is garbage/uninitialized in our environment) and calls
 // it, then allocates via 0x14f9a6f70 and calls another garbage global
