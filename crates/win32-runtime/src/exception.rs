@@ -421,7 +421,12 @@ pub extern "win64" fn cxx_frame_handler4(
     context: *mut Context,
     dispatcher: *mut DispatcherContext,
 ) -> i32 {
+    eprintln!(
+        "[EH4] entry record={:p} establisher={:#x} context={:p} dispatcher={:p}",
+        record, establisher, context, dispatcher
+    );
     if record.is_null() || dispatcher.is_null() {
+        eprintln!("[EH4] null record/dispatcher");
         return EXCEPTION_CONTINUE_SEARCH;
     }
     // SAFETY: caller-owned pointers.
@@ -433,8 +438,13 @@ pub extern "win64" fn cxx_frame_handler4(
         )
     };
     if handler_data.is_null() {
+        eprintln!("[EH4] null handler_data");
         return EXCEPTION_CONTINUE_SEARCH;
     }
+    eprintln!(
+        "[EH4] image_base={:#x} handler_data={:#x} control_pc={:#x}",
+        image_base, handler_data as usize, control_pc
+    );
     // SAFETY: read the first 4 bytes.
     let first = unsafe { *(handler_data as *const u32) };
     if first == EH_MAGIC_NUMBER1 || first == EH_MAGIC_NUMBER2 || first == EH_MAGIC_NUMBER3 {
@@ -494,6 +504,11 @@ pub extern "win64" fn cxx_frame_handler4(
     let throw_params = {
         // SAFETY: record non-null.
         let rec = unsafe { &*record };
+        eprintln!(
+            "[EH4] record exception_information[0..4] = {:#x} {:#x} {:#x} {:#x}",
+            rec.exception_information[0], rec.exception_information[1],
+            rec.exception_information[2], rec.exception_information[3]
+        );
         crate::x64_eh::CppExceptionParameters {
             magic_number: rec.exception_information[0] as u32,
             padding: 0,
