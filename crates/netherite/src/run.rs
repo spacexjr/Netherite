@@ -866,6 +866,15 @@ extern "win64" fn guard_helper(target: usize) -> usize {
         eprintln!("[guard_helper] REJECT string-like target 0x{target:x}");
         return 0;
     }
+    // Allow targets in our Rust code region (the netherite binary is loaded
+    // as a PIE above 0x550000000000). These are the reimplemented GDK exports
+    // stored in 0x152876730..0x152876758 and must dispatch normally.
+    // provenance: reconstructed — evidence: crash at 0x14e9367d4, guard
+    // rejected 0x55d2065a0200 (Rust fn in the PIE).
+    if target >= 0x550000000000usize {
+        eprintln!("[guard_helper] allow Rust-region target 0x{target:x}");
+        return target;
+    }
     // Other rejected targets: return 0 (skip the call) instead of redirecting
     // to the allocator, which masked corruption by executing allocator code.
     // provenance: reconstructed — evidence: memcpy crash with garbage size
@@ -902,6 +911,8 @@ unsafe extern "C" fn guard_disp() {
         "mov    [r11], rax",              // LAST_GUARD_TARGET = rax
         "lea    r11, [rip + {callersi}]",
         "mov    [r11], rsi",              // LAST_GUARD_CALLER_RSI = caller's rsi
+        "lea    r11, [rip + {callerr8}]",
+        "mov    [r11], r8",               // LAST_GUARD_R8 = caller's r8 (3rd arg, e.g. &obj)
         "lea    r11, [rip + {callerdi}]",
         "mov    [r11], rdi",              // LAST_GUARD_CALLER_RDI = caller's rdi
         "sub    rsp, 8",                  // align stack before calling Rust fn
@@ -911,6 +922,8 @@ unsafe extern "C" fn guard_disp() {
         "mov    rsi, [r11]",              // restore caller's rsi
         "lea    r11, [rip + {callerdi}]",
         "mov    rdi, [r11]",              // restore caller's rdi
+        "lea    r11, [rip + {callerr8}]",
+        "mov    r8, [r11]",               // restore caller's r8 (3rd arg)
         // Restore registers for the target call. Preserve rsi/rdi (caller-saved
         // in Windows x64 guard semantics): the PE caller keeps its pointers
         // across the guard call. rcx/rdx carry the instance/size args. Do NOT
@@ -935,6 +948,7 @@ unsafe extern "C" fn guard_disp() {
         last = sym segv::LAST_GUARD_TARGET,
         callersi = sym segv::LAST_GUARD_CALLER_RSI,
         callerdi = sym segv::LAST_GUARD_CALLER_RDI,
+        callerr8 = sym segv::LAST_GUARD_R8,
         helper = sym guard_helper,
     );
 }
@@ -1221,6 +1235,9 @@ fn main() {
                 win32_runtime::gdkruntime::x_error_report as *const () as usize;
             *(0x152876758usize as *mut usize) =
                 win32_runtime::gdkruntime::uninitialize_api_impl as *const () as usize;
+            // Diagnostic: simulate XGameRuntimeInitialize having succeeded.
+            *(0x152876708usize as *mut u8) = 1;
+            *(0x152876709usize as *mut u8) = 0;
         }
         eprintln!("[run.rs] XGameRuntime globals: 152876708={} 152876709={} 152876720=0x{:x} 152876728={} 152876730=0x{:x} 152876748=0x{:x} 152876750=0x{:x}",
             unsafe { *(0x152876708usize as *const u8) },
@@ -1893,6 +1910,8 @@ fn main() {
             // end = *(o+4); unwind = *(o+8);
             let in_range = ranges.iter().any(|&(lo, hi)| begin >= lo && begin < hi);
             if !in_range { continue; }
+            // Do not neutralise WinMain (0x140074fd0) — it must run.
+            if begin == 0x74fd0 { continue; }
             let fn_addr = mapped.base() as usize + begin;
             let page = fn_addr & !0xfff;
             unsafe { mprotect(page, 0x2000, 7) };
@@ -3975,6 +3994,51 @@ fn main() {
                 (ptr.add(2) as *mut u64).write(hook as u64);
                 ptr.add(10).write(0xff);
                 ptr.add(11).write(0xe0);
+            }
+        }
+        // Diagnostic: force FUN_14e935d44 (0x14e935d44) to return 1 (success)
+        // so the CRT startup proceeds to WinMain. provenance: diagnostic.
+        {
+            let addr = mapped.base() as usize + 0xe935d44;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x2000, 7) };
+            unsafe {
+                *(addr as *mut u8) = 0xb0; // mov al, 1
+                *(addr as *mut u8).add(1) = 0x01;
+                *(addr as *mut u8).add(2) = 0xc3; // ret
+            }
+            unsafe { mprotect(page, 0x2000, 5) };
+            eprintln!("[run.rs] patched 0x{:x} (FUN_14e935d44) -> mov al,1; ret", addr);
+        }
+        // Diagnostic: patch func_0x00014eec77a0 (0x14eec77a0) to return 0 (success).
+        {
+            let addr = mapped.base() as usize + 0xeec77a0;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x2000, 7) };
+            unsafe {
+                *(addr as *mut u8) = 0x31; // xor eax, eax
+                *(addr as *mut u8).add(1) = 0xc0;
+                *(addr as *mut u8).add(2) = 0xc3; // ret
+            }
+            unsafe { mprotect(page, 0x2000, 5) };
+            eprintln!("[run.rs] patched 0x{:x} (0x14eec77a0) -> xor eax,eax; ret", addr);
+        }
+        eprintln!("[run.rs] _DAT_1528766b8 = {} before entry", unsafe { *(0x1528766b8usize as *const u32) });
+        // Late diagnostic: one-shot int3 breakpoints (after all patches).
+        {
+            use std::sync::atomic::Ordering as AOrd;
+            let targets = [0x14007a7e0usize, 0x14e938e54usize];
+            for (i, &t) in targets.iter().enumerate() {
+                let slot = 2 + i; // use slots 2,3
+                let addr = mapped.base() as usize + (t - 0x140000000);
+                let page = addr & !0xfff;
+                unsafe { mprotect(page, 0x2000, 7) };
+                let orig = unsafe { *(addr as *const u8) };
+                segv::BREAK_ORIGINALS[slot].store(orig, AOrd::Relaxed);
+                unsafe { *(addr as *mut u8) = 0xcc };
+                unsafe { mprotect(page, 0x2000, 5) };
+                segv::BREAK_TARGETS[slot].store(addr as u64, AOrd::Relaxed);
+                eprintln!("[run.rs] late int3 bp {} at 0x{:x} (orig 0x{:02x})", slot, addr, orig);
             }
         }
         eprintln!("[run.rs] about to call entry point");

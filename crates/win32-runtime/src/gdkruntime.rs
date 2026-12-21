@@ -97,19 +97,32 @@ unsafe extern "win64" fn close_handle(_this: *mut c_void, _handle: *mut c_void) 
 unsafe extern "win64" fn add_async(
     _this: *mut c_void,
     _options: u32,
-    _async_block: *mut c_void,
+    async_block: *mut c_void,
 ) -> i32 {
-    eprintln!("[netherite] GDK XUserAddAsync called — not implemented (no Xbox auth handle yet)");
-    E_NOTIMPL
+    eprintln!("[netherite] GDK XUserAddAsync called — returning S_OK (temporary, no Xbox auth handle yet)");
+    // Temporary: signal completion by writing a valid handle pointer into the
+    // async block so the PE's success path does not dereference null.
+    // provenance: debugging aid — evidence: crash at 0x14009c59c.
+    if !async_block.is_null() {
+        // The async block's +0x10 field receives the XUserHandle on completion.
+        // Store our leaked instance there.
+        unsafe {
+            *(async_block as *mut *mut c_void).add(2) = xuser_instance_ptr();
+        }
+    }
+    S_OK
 }
 
 unsafe extern "win64" fn add_result(
     _this: *mut c_void,
     _async_block: *mut c_void,
-    _out_handle: *mut *mut c_void,
+    out_handle: *mut *mut c_void,
 ) -> i32 {
-    eprintln!("[netherite] GDK XUserAddResult called — not implemented");
-    E_NOTIMPL
+    eprintln!("[netherite] GDK XUserAddResult called — returning leaked instance handle");
+    if !out_handle.is_null() {
+        unsafe { *out_handle = xuser_instance_ptr() };
+    }
+    S_OK
 }
 
 unsafe extern "win64" fn stub2(_this: *mut c_void, _a: *mut c_void, _b: *mut c_void) -> i32 {
@@ -732,6 +745,7 @@ pub extern "win64" fn query_api_impl(
     iid2: *const Guid,
     out: *mut *mut c_void,
 ) -> i32 {
+    eprintln!("[netherite] GDK QueryApiImpl ENTERED iid={:p} iid2={:p} out={:p}", iid, iid2, out);
     if iid.is_null() || iid2.is_null() || out.is_null() {
         return E_POINTER;
     }

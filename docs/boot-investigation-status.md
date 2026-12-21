@@ -48,7 +48,9 @@ when the instance moved. Reverted to original global.
 - Crash logs: see terminal output from netherite-run --enter runs.
 - Ghidra decompilation: FUN_1404378a0, FUN_14042aa80, FUN_140486530, FUN_140491990, FUN_14011a480.
 - Assembly: objdump of 0x14009d6d0..0x14009d7a5 (std::string realloc).
-" \
+
+---
+
 ## Atualização 2026-12-21 — WinMain / XGameRuntime
 
 - Watch page (0x152876000) desabilitada: o entry point escreve em 0x1528767c8 a
@@ -67,3 +69,42 @@ when the instance moved. Reverted to original global.
 - Próximo passo: identificar onde FUN_14007a7e0 deveria ser invocada (chamada
   indireta via ponteiro de função, não E8 direto) e forçar sua execução, ou
   setar DAT_152876708=1 manualmente e observar o próximo bloqueio.
+
+## Atualização 2026-12-21 (tarde) — Guard dispatch r8 fix
+
+### Correção: preservação de r8 no guard dispatcher
+
+O guard dispatcher (`guard_disp`, naked asm) chamava `guard_helper` (Rust) sem
+preservar o registrador r8, que é caller-saved em Windows x64. O PE passa o
+terceiro argumento (ex.: `&XAsyncBlock` / `out` pointer) em r8. Ao ser
+clobberado pelo helper, `QueryApiImpl` recebia `out = NULL` e não escrevia o
+ponteiro de instância, causando null deref em 0x14e9367d4.
+
+Correção: salvar/restaurar r8 via `LAST_GUARD_R8` (novo static em segv.rs),
+análogo ao que já era feito para rsi/rdi.
+
+### Progresso atual
+
+- XGameRuntimeInitialize executa com sucesso (breakpoint confirmado).
+- QueryApiImpl chamado com `out` válido, retorna S_OK, instância populada.
+- XUserAddAsync chamado; retorna S_OK (temporário) para progredir no boot.
+- XUserAddResult (slot 0x40) e Release (slot 0x10) chamados; retornam S_OK.
+- Novo crash em 0x14009cd06: `mov rsi, [rcx]` com rcx garbage (0x5d17...),
+  rbp corrompido. Indica operação de estrutura de dados (std::string/vector)
+  sobre ponteiro não inicializado no caminho de sucesso do XUserAddAsync.
+
+### Próximo bloqueio
+
+O caminho de sucesso do PE após XUserAddAsync precisa de um XUserHandle válido
+extraído do async block. Retornar S_OK sem handle válido leva a deref de
+ponteiro garbage em 0x14009cd06. Próximo passo: mapear o layout do async block
+(0x38 bytes em 0x1528c1060) e implementar XUserAddResult para popular o
+handle de forma consistente, ou neutralizar a função chamadora 0x14009ccde.
+
+### Resposta à pergunta "vau demorar pro firsboot?"
+
+Sim, vai demorar. O projeto está na fase "whack-a-mole": cada função corrigida
+revela o próximo crash. Progresso real foi feito (XGameRuntimeInitialize executa,
+XUserAddAsync é alcançado), mas ainda há muitas camadas de inicialização do PE
+a corrigir antes de chegar ao menu principal. Estimativa realista: semanas a
+meses de depuração adicional, dependendo da complexidade de cada camada.

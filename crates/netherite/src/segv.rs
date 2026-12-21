@@ -36,6 +36,7 @@ pub static LAST_GUARD_SIZE: AtomicU64 = AtomicU64::new(0);
 pub static LAST_GUARD_RAX_ENTRY: AtomicU64 = AtomicU64::new(0);
 pub static LAST_GUARD_CALLER_RSI: AtomicU64 = AtomicU64::new(0);
 pub static LAST_GUARD_CALLER_RDI: AtomicU64 = AtomicU64::new(0);
+pub static LAST_GUARD_R8: AtomicU64 = AtomicU64::new(0);
 pub static ALLOC_CALLER: AtomicU64 = AtomicU64::new(0);
 
 // One-shot int3 breakpoints for diagnosing whether specific PE functions are
