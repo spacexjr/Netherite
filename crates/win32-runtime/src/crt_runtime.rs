@@ -184,7 +184,27 @@ pub extern "win64" fn invalid_parameter_noinfo_noreturn() -> ! {
 }
 
 /// `void _invoke_watson(const wchar_t *, const wchar_t *, const wchar_t *, unsigned int, uintptr_t)`
+static INVOKE_WATSON_CALLER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+#[unsafe(naked)]
 pub extern "win64" fn invoke_watson(
+    expression: *const u16,
+    function: *const u16,
+    file: *const u16,
+    line: u32,
+    _reserved: usize,
+) {
+    core::arch::naked_asm!(
+        "mov    r10, [rsp]",
+        "lea    r11, [rip + {g}]",
+        "mov    [r11], r10",
+        "jmp    {implf}",
+        g = sym INVOKE_WATSON_CALLER,
+        implf = sym invoke_watson_impl,
+    );
+}
+
+pub extern "win64" fn invoke_watson_impl(
     expression: *const u16,
     function: *const u16,
     file: *const u16,
@@ -229,6 +249,8 @@ pub extern "win64" fn invoke_watson(
         "[netherite] crt: invoke_watson called: expr='{}' func='{}' file='{}' line={}",
         expr, func, file_str, line
     );
+    let caller = INVOKE_WATSON_CALLER.load(std::sync::atomic::Ordering::SeqCst);
+    eprintln!("[netherite] crt: invoke_watson caller=0x{caller:x} (image+0x{:x})", caller.wrapping_sub(0x140000000));
     let _ = std::io::Write::flush(&mut std::io::stderr());
     // Return instead of aborting to allow boot to progress past invalid-
     // parameter detections in the PE. provenance: debugging aid.

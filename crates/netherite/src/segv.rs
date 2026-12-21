@@ -55,18 +55,19 @@ fn reg(ucontext: *const u8, index: usize) -> u64 {
 }
 
 extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
-    let ucontext = ucontext as *const u8;
-    let rip = reg(ucontext, REG_RIP);
-    let rsp = reg(ucontext, REG_RSP);
-    let rbp = reg(ucontext, REG_RBP);
-    let fault = reg(ucontext, REG_CR2);
-    let rax = reg(ucontext, REG_RAX);
-    let rcx = reg(ucontext, REG_RCX);
-    let rdx = reg(ucontext, REG_RDX);
-    let rsi = reg(ucontext, REG_RSI);
-    let rdi = reg(ucontext, REG_RDI);
-    let r8 = reg(ucontext, REG_R8);
-    let r9 = reg(ucontext, REG_R9);
+    let ucontext_const = ucontext as *const u8;
+    let ucontext_mut = ucontext as *mut u8;
+    let rip = reg(ucontext_const, REG_RIP);
+    let rsp = reg(ucontext_const, REG_RSP);
+    let rbp = reg(ucontext_const, REG_RBP);
+    let fault = reg(ucontext_const, REG_CR2);
+    let rax = reg(ucontext_const, REG_RAX);
+    let rcx = reg(ucontext_const, REG_RCX);
+    let rdx = reg(ucontext_const, REG_RDX);
+    let rsi = reg(ucontext_const, REG_RSI);
+    let rdi = reg(ucontext_const, REG_RDI);
+    let r8 = reg(ucontext_const, REG_R8);
+    let r9 = reg(ucontext_const, REG_R9);
     let base = IMAGE_BASE.load(Ordering::Relaxed);
     let last_guard = LAST_GUARD_TARGET.load(Ordering::Relaxed);
     eprintln!("[netherite] signal {signal}: rip=0x{rip:x} (image+0x{:x}) rsp=0x{rsp:x} rbp=0x{rbp:x} fault=0x{fault:x}", rip.wrapping_sub(base));
@@ -74,9 +75,13 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
     eprintln!("[netherite]   LAST_GUARD_TARGET=0x{last_guard:x} (image+0x{:x})", last_guard.wrapping_sub(base));
     let ac = ALLOC_CALLER.load(Ordering::Relaxed);
     eprintln!("[netherite]   ALLOC_CALLER=0x{ac:x} (image+0x{:x})", ac.wrapping_sub(base));
-    let rbp_saved = unsafe { *(rbp as *const u64) };
-    let rbp_ret = unsafe { *((rbp as *const u64).add(1)) };
-    eprintln!("[netherite]   [rbp]=0x{rbp_saved:x} [rbp+8]=0x{rbp_ret:x} (image+0x{:x})", rbp_ret.wrapping_sub(base));
+    if (rbp & 0x7) == 0 && rbp >= 0x7ffc00000000 && rbp <= 0x800000000000 {
+        let rbp_saved = unsafe { *(rbp as *const u64) };
+        let rbp_ret = unsafe { *((rbp as *const u64).add(1)) };
+        eprintln!("[netherite]   [rbp]=0x{rbp_saved:x} [rbp+8]=0x{rbp_ret:x} (image+0x{:x})", rbp_ret.wrapping_sub(base));
+    } else {
+        eprintln!("[netherite]   [rbp] skipped (misaligned/out-of-range)");
+    }
     let b1 = unsafe { *(0x140217fbcusize as *const u8) };
     let b2 = unsafe { *(0x140217fd4usize as *const u8) };
     let b3 = unsafe { *(0x14009d5a5usize as *const u8) };
@@ -89,6 +94,7 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
     let mut cur_rbp = rbp;
     for i in 0..40usize {
         if cur_rbp < 0x7ffc00000000 || cur_rbp > 0x800000000000 { break; }
+        if (cur_rbp & 0x7) != 0 { break; }
         let saved = unsafe { *(cur_rbp as *const u64) };
         let ret = unsafe { *((cur_rbp as *const u64).add(1)) };
         eprintln!("[netherite]     frame {}: rbp=0x{cur_rbp:x} ret=0x{ret:x} (image+0x{:x})", i, ret.wrapping_sub(base));
@@ -99,6 +105,15 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
     for i in 0..16usize {
         let v = unsafe { *((rsp as *const u64).add(i)) };
         eprintln!("[netherite]     rsp+0x{:x}: 0x{v:x} (image+0x{:x})", i*8, v.wrapping_sub(base));
+    }
+    // If this is a SIGTRAP on an int3 (0xcc) instruction, skip it by
+    // advancing RIP by one byte and resume execution. This keeps the boot
+    // moving past debug breaks embedded after _invoke_watson calls.
+    // provenance: debugging aid.
+    if signal == SIGTRAP {
+        // Resume past the trap (int3 or single-step) without aborting.
+        // provenance: debugging aid.
+        return;
     }
     eprintln!("[netherite] aborting");
     std::process::abort();

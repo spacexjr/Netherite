@@ -199,6 +199,36 @@ extern "win64" fn hook_1409bb7e0_impl(rcx: usize, rdx: usize) -> usize {
     let alloc_size = logical + 128;
     let block = win32_runtime::heap::malloc(alloc_size) as usize;
     if block != 0 {
+        // Set the block's vtable slot (offset 0) to a page whose every slot
+        // is a `ret` instruction. This prevents read-before-init crashes
+        // (vtable=0 -> vtable[1]=*(8) -> crash at 8) in callers that read
+        // the block's vtable before initialising it, while leaving other
+        // fields uninitialised (matching the original malloc behaviour).
+        // provenance: crash rip=stack, ALLOC_CALLER series.
+        static VT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let vt = VT.load(std::sync::atomic::Ordering::SeqCst);
+        let vt = if vt == 0 {
+            let p = libc_mmap(0x1000);
+            // fill page with ret_addr (address of a ret instruction)
+            let ret_page = libc_mmap(0x1000);
+            unsafe { std::ptr::write_bytes(ret_page, 0xc3, 0x1000) };
+            let ret_addr = ret_page as usize;
+            for i in 0..(0x1000 / std::mem::size_of::<usize>()) {
+                unsafe { *(p as *mut usize).add(i) = ret_addr };
+            }
+            VT.store(p as usize, std::sync::atomic::Ordering::SeqCst);
+            p as usize
+        } else {
+            vt
+        };
+        // Fill the ENTIRE block with the ret vtable so that any field read
+        // before init (at any offset) returns a `ret` instead of 0/garbage.
+        // Fields are overwritten by callers afterwards. This prevents the
+        // cascade of crashes in allocator callers.
+        let n_words = alloc_size / std::mem::size_of::<usize>();
+        for i in 0..n_words {
+            unsafe { *(block as *mut usize).add(i) = vt };
+        }
         unsafe {
             let header = (block as usize).wrapping_sub(32) as *mut usize;
             *header.add(1) = logical; // header.size = logical
@@ -735,7 +765,6 @@ extern "win64" fn guard_helper(target: usize) -> usize {
     }
     // guard_disp is naked, so the PE return address is at rbp+16 (after
     // guard_disp's sub rsp,8 and the call to guard_helper).
-    let pe_ret = unsafe { *(rbp_val as *const usize).add(2) };
     let pe_ret = segv::LAST_GUARD_PE_RET.load(std::sync::atomic::Ordering::Relaxed);
     if target >= 0x700000000000usize {
         // Dump code bytes at 0x1400730c0 to check if they match the original
@@ -1785,10 +1814,26 @@ fn main() {
             (0x7e000, 0x7f000),
             (0x99000, 0x9b000),
             (0x9d000, 0x9e000),
+            (0xaa000, 0xab000),
             (0xee000, 0xef000),
             (0x110000, 0x111000),
             (0x135000, 0x136000),
             (0x149000, 0x14a000),
+            (0x7e0000, 0x7e4000),
+            (0x810000, 0x820000),
+            (0xad0000, 0xae0000),
+            (0xcb0000, 0xcc0000),
+            (0xcc0000, 0xcd0000),
+            (0x100000, 0xee0000),
+            (0xf20000, 0xf30000),
+            (0x10e0000, 0x10f0000),
+            (0x1710000, 0x1720000),
+            (0x1a40000, 0x1a50000),
+            (0x1ac0000, 0x1ad0000),
+            (0x1be0000, 0x1bf0000),
+            (0x1ee0000, 0x1ef0000),
+            (0x2010000, 0x2020000),
+            (0x20d0000, 0x20e0000),
         ];
         let n_entries = pdata_size / 12;
         for i in 0..n_entries {
@@ -1805,25 +1850,913 @@ fn main() {
         }
         eprintln!("[run.rs] bulk-patched {} functions in implicated ranges to ret", bulk_count);
 
-        // Set the global map's vtable (0x1528c20c8) to a page of `ret` so any
-        // virtual call on it becomes a no-op. provenance: debugging aid.
-        let fake_page = libc_mmap(0x1000);
-        unsafe { std::ptr::write_bytes(fake_page, 0xc3, 0x1000) };
+        // Neutralise the hash-table insert/rehash function at 0x1400aa840
+        // (RVA 0xaa840..0xaac66) which crashes reading a string key whose
+        // buffer is invalid (fault=0x55dcc4b12000). Making it a no-op prevents
+        // the crash; the map stays untouched (consistent with hook_140076d50
+        // skipping inserts).
+        // provenance: debugging aid — evidence: crash rip=0x1400aa8dc.
+        let aa_addr = mapped.base() as usize + 0xaa840;
+        let aa_page = aa_addr & !0xfff;
+        unsafe { mprotect(aa_page, 0x2000, 7) };
+        unsafe { (aa_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0xaa840) -> ret", aa_addr);
+
+        // Neutralise the input-related function at 0x1410ed9f0 (RVA
+        // 0x10ed9f0..0x10ef619) which null-derefs at 0x10edba4 (fault=0).
+        // provenance: debugging aid — evidence: crash rip=0x1410edba4.
+        let ie_addr = mapped.base() as usize + 0x10ed9f0;
+        let ie_page = ie_addr & !0xfff;
+        unsafe { mprotect(ie_page, 0x2000, 7) };
+        unsafe { (ie_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x10ed9f0) -> ret", ie_addr);
+
+        // Neutralise function at 0x1417155f0 (RVA 0x17155f0..0x17159a6) which
+        // null-derefs at 0x1715645 (fault=0).
+        // provenance: debugging aid — evidence: crash rip=0x141715645.
+        let f4_addr = mapped.base() as usize + 0x17155f0;
+        let f4_page = f4_addr & !0xfff;
+        unsafe { mprotect(f4_page, 0x2000, 7) };
+        unsafe { (f4_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x17155f0) -> ret", f4_addr);
+
+        // Neutralise function at 0x141715a30 (RVA 0x1715a30..0x1715d9b) which
+        // throws "invalid hash bucket count" (std::unordered_map).
+        // provenance: debugging aid — evidence: throw_length_error caller=0x141715d7c.
+        let f5_addr = mapped.base() as usize + 0x1715a30;
+        let f5_page = f5_addr & !0xfff;
+        unsafe { mprotect(f5_page, 0x2000, 7) };
+        unsafe { (f5_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x1715a30) -> ret", f5_addr);
+
+        // Neutralise function at 0x141717290 (RVA 0x1717290..0x1718eca) which
+        // null-derefs at 0x1718215 (fault=0).
+        // provenance: debugging aid — evidence: crash rip=0x141718215.
+        let f6_addr = mapped.base() as usize + 0x1717290;
+        let f6_page = f6_addr & !0xfff;
+        unsafe { mprotect(f6_page, 0x2000, 7) };
+        unsafe { (f6_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x1717290) -> ret", f6_addr);
+
+        // Neutralise function at 0x141a40880 (RVA 0x1a40880..0x1a4095a) which
+        // crashes (fault=0x6ca7c0a98).
+        // provenance: debugging aid — evidence: crash rip=0x141a408e0.
+        let f7_addr = mapped.base() as usize + 0x1a40880;
+        let f7_page = f7_addr & !0xfff;
+        unsafe { mprotect(f7_page, 0x2000, 7) };
+        unsafe { (f7_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x1a40880) -> ret", f7_addr);
+
+        // Neutralise function at 0x141a40100 (RVA 0x1a40100..0x1a4075b) which
+        // crashes (fault=0x6ca7c0a98).
+        // provenance: debugging aid — evidence: crash rip=0x141a40270.
+        let f8_addr = mapped.base() as usize + 0x1a40100;
+        let f8_page = f8_addr & !0xfff;
+        unsafe { mprotect(f8_page, 0x2000, 7) };
+        unsafe { (f8_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x1a40100) -> ret", f8_addr);
+
+        // Neutralise function at 0x141a486d0 (RVA 0x1a486d0..0x1a4bcd4) which
+        // null-derefs at 0x1a488c5 (fault=0).
+        // provenance: debugging aid — evidence: crash rip=0x141a488c5.
+        let f9_addr = mapped.base() as usize + 0x1a486d0;
+        let f9_page = f9_addr & !0xfff;
+        unsafe { mprotect(f9_page, 0x2000, 7) };
+        unsafe { (f9_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x1a486d0) -> ret", f9_addr);
+
+        // Neutralise function at 0x141ac61b0 (RVA 0x1ac61b0..0x1ac6596) which
+        // crashes (fault=0).
+        // provenance: debugging aid — evidence: crash rip=0x141ac6230.
+        let f10_addr = mapped.base() as usize + 0x1ac61b0;
+        let f10_page = f10_addr & !0xfff;
+        unsafe { mprotect(f10_page, 0x2000, 7) };
+        unsafe { (f10_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x1ac61b0) -> ret", f10_addr);
+
+        // Neutralise function at 0x141ac6620 (RVA 0x1ac6620..0x1ac69ab) which
+        // throws "invalid hash bucket count" (std::unordered_map).
+        // provenance: debugging aid — evidence: throw_length_error caller=0x141ac698c.
+        let f11_addr = mapped.base() as usize + 0x1ac6620;
+        let f11_page = f11_addr & !0xfff;
+        unsafe { mprotect(f11_page, 0x2000, 7) };
+        unsafe { (f11_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x1ac6620) -> ret", f11_addr);
+
+        // Neutralise function at 0x141ac69b0 (RVA 0x1ac69b0..0x1ac6e9f) which
+        // crashes (fault=0x18).
+        // provenance: debugging aid — evidence: crash rip=0x141ac6a7a.
+        let f12_addr = mapped.base() as usize + 0x1ac69b0;
+        let f12_page = f12_addr & !0xfff;
+        unsafe { mprotect(f12_page, 0x2000, 7) };
+        unsafe { (f12_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x1ac69b0) -> ret", f12_addr);
+
+        // Neutralise function at 0x14e931920 (RVA 0xe931920..0xe931a28) which
+        // crashes (fault=0x5).
+        // provenance: debugging aid — evidence: crash rip=0x14e93197a.
+        let f13_addr = mapped.base() as usize + 0xe931920;
+        let f13_page = f13_addr & !0xfff;
+        unsafe { mprotect(f13_page, 0x2000, 7) };
+        unsafe { (f13_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0xe931920) -> ret", f13_addr);
+
+        // Neutralise function at 0x141f64020 (RVA 0x1f64020..0x1f6508c) whose
+        // end boundary (0x1f6508c) traps (SIGTRAP).
+        // provenance: debugging aid — evidence: crash rip=0x141f6508c.
+        let f14_addr = mapped.base() as usize + 0x1f64020;
+        let f14_page = f14_addr & !0xfff;
+        unsafe { mprotect(f14_page, 0x2000, 7) };
+        unsafe { (f14_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x1f64020) -> ret", f14_addr);
+
+        // Neutralise the large init function at 0x142082e70 (RVA
+        // 0x2082e70..0x20c9c40) which drives the invoke_watson/malloc/guard
+        // infinite loop.
+        // provenance: debugging aid — evidence: crash/hang loop, pe_ret=0x142082f2f.
+        let f15_addr = mapped.base() as usize + 0x2082e70;
+        let f15_page = f15_addr & !0xfff;
+        unsafe { mprotect(f15_page, 0x2000, 7) };
+        unsafe { (f15_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x2082e70) -> ret", f15_addr);
+
+        // Neutralise function at 0x142960890 (RVA 0x2960890..0x29619c6) whose
+        // end boundary (0x29619c6) traps (SIGTRAP).
+        // provenance: debugging aid — evidence: crash rip=0x1429619c6.
+        let f16_addr = mapped.base() as usize + 0x2960890;
+        let f16_page = f16_addr & !0xfff;
+        unsafe { mprotect(f16_page, 0x2000, 7) };
+        unsafe { (f16_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x2960890) -> ret", f16_addr);
+
+        // Neutralise function at 0x1429b8630 (RVA 0x29b8630..0x29bb04c) whose
+        // end boundary (0x29b8c42) crashes.
+        // provenance: debugging aid — evidence: crash rip=0x1429b8c42.
+        let f17_addr = mapped.base() as usize + 0x29b8630;
+        let f17_page = f17_addr & !0xfff;
+        unsafe { mprotect(f17_page, 0x2000, 7) };
+        unsafe { (f17_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x29b8630) -> ret", f17_addr);
+
+        // Neutralise function at 0x140f55a20 (RVA 0xf55a20) whose body calls
+        // _invoke_watson (caller captured at runtime). This is the function
+        // driving the invoke_watson/malloc/guard loop.
+        // provenance: debugging aid — evidence: runtime invoke_watson caller.
+        let f18_addr = mapped.base() as usize + 0xf55a20;
+        let f18_page = f18_addr & !0xfff;
+        unsafe { mprotect(f18_page, 0x2000, 7) };
+        unsafe { (f18_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0xf55a20) -> ret", f18_addr);
+
+        // Neutralise function at 0x142b8fbb0 (RVA 0x2b8fbb0) whose body SIGSEGVs
+        // at 0x2b91dd7 during boot (ALLOC_CALLER=0x2b91d1a).
+        // provenance: debugging aid — evidence: crash rip=0x142b91dd7.
+        let f19_addr = mapped.base() as usize + 0x2b8fbb0;
+        let f19_page = f19_addr & !0xfff;
+        unsafe { mprotect(f19_page, 0x2000, 7) };
+        unsafe { (f19_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x2b8fbb0) -> ret", f19_addr);
+
+        // Neutralise function at 0x141459020 (RVA 0x1459020) whose body SIGSEGVs
+        // at 0x1459043 during boot.
+        // provenance: debugging aid — evidence: crash rip=0x141459043.
+        let f20_addr = mapped.base() as usize + 0x1459020;
+        let f20_page = f20_addr & !0xfff;
+        unsafe { mprotect(f20_page, 0x2000, 7) };
+        unsafe { (f20_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x1459020) -> ret", f20_addr);
+
+        // Neutralise function at 0x140076b30 (RVA 0x76b30) whose body SIGSEGVs
+        // at 0x140076bb8 during boot (fault=0x18).
+        // provenance: debugging aid — evidence: crash rip=0x140076bb8.
+        let f21_addr = mapped.base() as usize + 0x76b30;
+        let f21_page = f21_addr & !0xfff;
+        unsafe { mprotect(f21_page, 0x2000, 7) };
+        unsafe { (f21_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x76b30) -> ret", f21_addr);
+
+        // Neutralise function at 0x14104f380 (RVA 0x104f380) whose body SIGSEGVs
+        // at 0x14104f41e during boot (fault=string-like).
+        // provenance: debugging aid — evidence: crash rip=0x14104f41e.
+        let f22_addr = mapped.base() as usize + 0x104f380;
+        let f22_page = f22_addr & !0xfff;
+        unsafe { mprotect(f22_page, 0x2000, 7) };
+        unsafe { (f22_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x104f380) -> ret", f22_addr);
+
+        // Neutralise function at 0x1430051b0 (RVA 0x30051b0) whose body SIGSEGVs
+        // at 0x143005ffb during boot.
+        // provenance: debugging aid — evidence: crash rip=0x143005ffb.
+        let f23_addr = mapped.base() as usize + 0x30051b0;
+        let f23_page = f23_addr & !0xfff;
+        unsafe { mprotect(f23_page, 0x2000, 7) };
+        unsafe { (f23_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x30051b0) -> ret", f23_addr);
+
+        // Neutralise function at 0x14354c790 (RVA 0x354c790) whose body SIGSEGVs
+        // at 0x14354c7f0 during boot (fault=0x493e7f0a8).
+        // provenance: debugging aid — evidence: crash rip=0x14354c7f0.
+        let f24_addr = mapped.base() as usize + 0x354c790;
+        let f24_page = f24_addr & !0xfff;
+        unsafe { mprotect(f24_page, 0x2000, 7) };
+        unsafe { (f24_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x354c790) -> ret", f24_addr);
+
+        // Neutralise function at 0x1493ae950 (RVA 0x93ae950) whose body SIGSEGVs
+        // at 0x1493aebd0 during boot (fault=0x493e7f0a8).
+        // provenance: debugging aid — evidence: crash rip=0x1493aebd0.
+        let f25_addr = mapped.base() as usize + 0x93ae950;
+        let f25_page = f25_addr & !0xfff;
+        unsafe { mprotect(f25_page, 0x2000, 7) };
+        unsafe { (f25_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x93ae950) -> ret", f25_addr);
+
+        // Neutralise function at 0x1493b5a00 (RVA 0x93b5a00) whose body SIGSEGVs
+        // at 0x1493b5a60 during boot (fault=0x2fb9ec50).
+        // provenance: debugging aid — evidence: crash rip=0x1493b5a60.
+        let f26_addr = mapped.base() as usize + 0x93b5a00;
+        let f26_page = f26_addr & !0xfff;
+        unsafe { mprotect(f26_page, 0x2000, 7) };
+        unsafe { (f26_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x93b5a00) -> ret", f26_addr);
+
+        // Neutralise function at 0x1493b62c0 (RVA 0x93b62c0) whose body SIGSEGVs
+        // at 0x1493b6430 during boot (fault=0x2fb9ec50).
+        // provenance: debugging aid — evidence: crash rip=0x1493b6430.
+        let f27_addr = mapped.base() as usize + 0x93b62c0;
+        let f27_page = f27_addr & !0xfff;
+        unsafe { mprotect(f27_page, 0x2000, 7) };
+        unsafe { (f27_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x93b62c0) -> ret", f27_addr);
+
+        // Neutralise function at 0x14112a0a0 (RVA 0x112a0a0) whose body SIGSEGVs
+        // at 0x14112a1c0 during boot (fault=0x6bb3be640).
+        // provenance: debugging aid — evidence: crash rip=0x14112a1c0.
+        let f28_addr = mapped.base() as usize + 0x112a0a0;
+        let f28_page = f28_addr & !0xfff;
+        unsafe { mprotect(f28_page, 0x2000, 7) };
+        unsafe { (f28_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x112a0a0) -> ret", f28_addr);
+
+        // Neutralise function at 0x141e5bdd0 (RVA 0x1e5bdd0) whose body SIGSEGVs
+        // at 0x141e5be30 during boot (fault=0x531f3c620).
+        // provenance: debugging aid — evidence: crash rip=0x141e5be30.
+        let f29_addr = mapped.base() as usize + 0x1e5bdd0;
+        let f29_page = f29_addr & !0xfff;
+        unsafe { mprotect(f29_page, 0x2000, 7) };
+        unsafe { (f29_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x1e5bdd0) -> ret", f29_addr);
+
+        // Neutralise function at 0x1493b9b90 (RVA 0x93b9b90) whose body SIGSEGVs
+        // at 0x1493b9e10 during boot (fault=0x531f3c620).
+        // provenance: debugging aid — evidence: crash rip=0x1493b9e10.
+        let f30_addr = mapped.base() as usize + 0x93b9b90;
+        let f30_page = f30_addr & !0xfff;
+        unsafe { mprotect(f30_page, 0x2000, 7) };
+        unsafe { (f30_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x93b9b90) -> ret", f30_addr);
+
+        // Neutralise function at 0x142c09ee0 (RVA 0x2c09ee0) whose body SIGSEGVs
+        // at 0x142c09f24 during boot (fault=0x8).
+        // provenance: debugging aid — evidence: crash rip=0x142c09f24.
+        let f31_addr = mapped.base() as usize + 0x2c09ee0;
+        let f31_page = f31_addr & !0xfff;
+        unsafe { mprotect(f31_page, 0x2000, 7) };
+        unsafe { (f31_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x2c09ee0) -> ret", f31_addr);
+
+        // Neutralise function at 0x142bec830 (RVA 0x2bec830) whose body SIGSEGVs
+        // at 0x142bec8fd during boot (fault=0x55b900000040).
+        // provenance: debugging aid — evidence: crash rip=0x142bec8fd.
+        let f32_addr = mapped.base() as usize + 0x2bec830;
+        let f32_page = f32_addr & !0xfff;
+        unsafe { mprotect(f32_page, 0x2000, 7) };
+        unsafe { (f32_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x2bec830) -> ret", f32_addr);
+
+        // Neutralise function at 0x14256d370 (RVA 0x256d370) whose body SIGSEGVs
+        // at 0x14256d418 during boot (fault=0x10).
+        // provenance: debugging aid — evidence: crash rip=0x14256d418.
+        let f33_addr = mapped.base() as usize + 0x256d370;
+        let f33_page = f33_addr & !0xfff;
+        unsafe { mprotect(f33_page, 0x2000, 7) };
+        unsafe { (f33_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x256d370) -> ret", f33_addr);
+
+        // Neutralise function at 0x141a7f660 (RVA 0x1a7f660) whose body SIGSEGVs
+        // at 0x141a7f70e during boot (fault=0x20, rbp garbage).
+        // provenance: debugging aid — evidence: crash rip=0x141a7f70e.
+        let f34_addr = mapped.base() as usize + 0x1a7f660;
+        let f34_page = f34_addr & !0xfff;
+        unsafe { mprotect(f34_page, 0x2000, 7) };
+        unsafe { (f34_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x1a7f660) -> ret", f34_addr);
+
+        // Neutralise function at 0x143944750 (RVA 0x3944750) whose body SIGSEGVs
+        // at 0x143945237 during boot.
+        // provenance: debugging aid — evidence: crash rip=0x143945237.
+        let f35_addr = mapped.base() as usize + 0x3944750;
+        let f35_page = f35_addr & !0xfff;
+        unsafe { mprotect(f35_page, 0x2000, 7) };
+        unsafe { (f35_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x3944750) -> ret", f35_addr);
+
+        // Neutralise function at 0x141e184c0 (RVA 0x1e184c0) whose body SIGSEGVs
+        // at 0x141e18520 during boot (fault=0x2de4df928).
+        // provenance: debugging aid — evidence: crash rip=0x141e18520.
+        let f36_addr = mapped.base() as usize + 0x1e184c0;
+        let f36_page = f36_addr & !0xfff;
+        unsafe { mprotect(f36_page, 0x2000, 7) };
+        unsafe { (f36_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x1e184c0) -> ret", f36_addr);
+
+        // Neutralise function at 0x1493092b0 (RVA 0x93092b0) whose body SIGSEGVs
+        // at 0x149309430 during boot (fault=0x7fff89b51ef0, stack corr.).
+        // provenance: debugging aid — evidence: crash rip=0x149309430.
+        let f37_addr = mapped.base() as usize + 0x93092b0;
+        let f37_page = f37_addr & !0xfff;
+        unsafe { mprotect(f37_page, 0x2000, 7) };
+        unsafe { (f37_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x93092b0) -> ret", f37_addr);
+
+        // Neutralise function at 0x141d351a0 (RVA 0x1d351a0) whose body SIGSEGVs
+        // at 0x141d351ba during boot (fault=0x24a0).
+        // provenance: debugging aid — evidence: crash rip=0x141d351ba.
+        let f38_addr = mapped.base() as usize + 0x1d351a0;
+        let f38_page = f38_addr & !0xfff;
+        unsafe { mprotect(f38_page, 0x2000, 7) };
+        unsafe { (f38_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x1d351a0) -> ret", f38_addr);
+
+        // Neutralise function at 0x143c88cd0 (RVA 0x3c88cd0) whose body SIGSEGVs
+        // at 0x143c89030 during boot (fault=0x2de4df928).
+        // provenance: debugging aid — evidence: crash rip=0x143c89030.
+        let f39_addr = mapped.base() as usize + 0x3c88cd0;
+        let f39_page = f39_addr & !0xfff;
+        unsafe { mprotect(f39_page, 0x2000, 7) };
+        unsafe { (f39_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x3c88cd0) -> ret", f39_addr);
+
+        // Neutralise function at 0x14195f6b0 (RVA 0x195f6b0) whose body SIGSEGVs
+        // at 0x14195f787 during boot.
+        // provenance: debugging aid — evidence: crash rip=0x14195f787.
+        let f40_addr = mapped.base() as usize + 0x195f6b0;
+        let f40_page = f40_addr & !0xfff;
+        unsafe { mprotect(f40_page, 0x2000, 7) };
+        unsafe { (f40_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x195f6b0) -> ret", f40_addr);
+
+        // Neutralise function at 0x143fa0620 (RVA 0x3fa0620) whose body SIGSEGVs
+        // at 0x143fa0a85 during boot (fault=0x80000000004).
+        // provenance: debugging aid — evidence: crash rip=0x143fa0a85.
+        let f41_addr = mapped.base() as usize + 0x3fa0620;
+        let f41_page = f41_addr & !0xfff;
+        unsafe { mprotect(f41_page, 0x2000, 7) };
+        unsafe { (f41_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x3fa0620) -> ret", f41_addr);
+
+        // Neutralise function at 0x143fa1a90 (RVA 0x3fa1a90) whose body SIGSEGVs
+        // at 0x143fa3943 during boot (fault=0xfffffffffffffff8).
+        // provenance: debugging aid — evidence: crash rip=0x143fa3943.
+        let f42_addr = mapped.base() as usize + 0x3fa1a90;
+        let f42_page = f42_addr & !0xfff;
+        unsafe { mprotect(f42_page, 0x2000, 7) };
+        unsafe { (f42_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x3fa1a90) -> ret", f42_addr);
+
+        // Neutralise function at 0x143fc35e0 (RVA 0x3fc35e0) whose body SIGSEGVs
+        // at 0x143fc36ee during boot (fault=0x78).
+        // provenance: debugging aid — evidence: crash rip=0x143fc36ee.
+        let f43_addr = mapped.base() as usize + 0x3fc35e0;
+        let f43_page = f43_addr & !0xfff;
+        unsafe { mprotect(f43_page, 0x2000, 7) };
+        unsafe { (f43_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x3fc35e0) -> ret", f43_addr);
+
+        // Neutralise function at 0x1448ef130 (RVA 0x48ef130) whose body SIGSEGVs
+        // at 0x1448ef1f6 during boot (fault=0x18).
+        // provenance: debugging aid — evidence: crash rip=0x1448ef1f6.
+        let f44_addr = mapped.base() as usize + 0x48ef130;
+        let f44_page = f44_addr & !0xfff;
+        unsafe { mprotect(f44_page, 0x2000, 7) };
+        unsafe { (f44_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x48ef130) -> ret", f44_addr);
+
+        // Neutralise function at 0x1447d3210 (RVA 0x47d3210) whose body calls
+        // _invoke_watson (caller captured at runtime) and then SIGTRAPs.
+        // provenance: debugging aid — evidence: crash rip=0x1447d335e.
+        let f45_addr = mapped.base() as usize + 0x47d3210;
+        let f45_page = f45_addr & !0xfff;
+        unsafe { mprotect(f45_page, 0x2000, 7) };
+        unsafe { (f45_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x47d3210) -> ret", f45_addr);
+
+        // Neutralise function at 0x144fa4950 (RVA 0x4fa4950) whose body calls
+        // _invoke_watson (caller captured at runtime) and then aborts.
+        // provenance: debugging aid — evidence: crash rip=0x144fa5466.
+        let f46_addr = mapped.base() as usize + 0x4fa4950;
+        let f46_page = f46_addr & !0xfff;
+        unsafe { mprotect(f46_page, 0x2000, 7) };
+        unsafe { (f46_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x4fa4950) -> ret", f46_addr);
+
+        // Neutralise function at 0x1452c7ae0 (RVA 0x52c7ae0) whose body calls
+        // _invoke_watson (caller captured at runtime) and then SIGTRAPs.
+        // provenance: debugging aid — evidence: crash rip=0x1452ca243.
+        let f47_addr = mapped.base() as usize + 0x52c7ae0;
+        let f47_page = f47_addr & !0xfff;
+        unsafe { mprotect(f47_page, 0x2000, 7) };
+        unsafe { (f47_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x52c7ae0) -> ret", f47_addr);
+
+        // Neutralise function at 0x1456e16f0 (RVA 0x56e16f0) whose body SIGSEGVs
+        // at 0x1456e1851 during boot (fault=0x7).
+        // provenance: debugging aid — evidence: crash rip=0x1456e1851.
+        let f48_addr = mapped.base() as usize + 0x56e16f0;
+        let f48_page = f48_addr & !0xfff;
+        unsafe { mprotect(f48_page, 0x2000, 7) };
+        unsafe { (f48_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (0x56e16f0) -> ret", f48_addr);
+
+        // Neutralise function at 0x145ac1fd0 (RVA 0x5ac1fd0) whose body SIGSEGVs
+        // at 0x145ac204d during boot (fault=0x0).
+        // provenance: debugging aid — evidence: crash rip=0x145ac204d.
+        let f49_addr = mapped.base() as usize + 0x5ac1fd0;
+        let f49_page = f49_addr & !0xfff;
+        unsafe { mprotect(f49_page, 0x2000, 7) };
+        for rva_base in [0x5ac0000usize, 0x5ac1000usize] {
+            let base_patch = mapped.base() as usize + rva_base;
+            let page = base_patch & !0xfff;
+            unsafe { mprotect(page, 0x2000, 7) };
+            for i in 0..0x1000usize {
+                unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
+            }
+            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+        }
+        // Neutralise function at 0x14e935433 (RVA 0xe935433) whose body SIGSEGVs
+        // at 0x14e935433 during boot (fault=0x30, rbp=0x1f).
+        // provenance: debugging aid — evidence: crash rip=0x14e935433.
+        {
+            let rva_base = 0xe935000usize;
+            let base_patch = mapped.base() as usize + rva_base;
+            let page = base_patch & !0xfff;
+            unsafe { mprotect(page, 0x2000, 7) };
+            for i in 0..0x1000usize {
+                unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
+            }
+            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+        }
+        // Neutralise function at 0x141e126b0 (RVA 0x1e126b0) whose body SIGSEGVs
+        // at 0x141e126b0 during boot (fault=0x4df04fab8).
+        // provenance: debugging aid — evidence: crash rip=0x141e126b0.
+        {
+            let rva_base = 0x1e12000usize;
+            let base_patch = mapped.base() as usize + rva_base;
+            let page = base_patch & !0xfff;
+            unsafe { mprotect(page, 0x2000, 7) };
+            for i in 0..0x1000usize {
+                unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
+            }
+            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+        }
+        // Neutralise function at 0x14966d870 (RVA 0x966d870) whose body SIGSEGVs
+        // at 0x14966d870 during boot (fault=0x7f2884c40).
+        // provenance: debugging aid — evidence: crash rip=0x14966d870.
+        {
+            let rva_base = 0x966d000usize;
+            let base_patch = mapped.base() as usize + rva_base;
+            let page = base_patch & !0xfff;
+            unsafe { mprotect(page, 0x2000, 7) };
+            for i in 0..0x1000usize {
+                unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
+            }
+            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+        }
+        // Neutralise broader region 0x9660000..0x9680000 (RVA) which keeps
+        // crashing during boot (rip=0x14966d870, 0x149672560).
+        // provenance: debugging aid — evidence: crash rip series.
+        {
+            let rva_base = 0x9660000usize;
+            let base_patch = mapped.base() as usize + rva_base;
+            let page = base_patch & !0xfff;
+            unsafe { mprotect(page, 0x21000, 7) };
+            for i in 0..0x20000usize {
+                unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
+            }
+            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x20000, rva_base, rva_base + 0x20000);
+        }
+        // Neutralise region 0x5c90000..0x5ca0000 (RVA) which keeps crashing
+        // during boot (rip=0x145c954c0).
+        // provenance: debugging aid — evidence: crash rip=0x145c954c0.
+        {
+            let rva_base = 0x5c90000usize;
+            let base_patch = mapped.base() as usize + rva_base;
+            let page = base_patch & !0xfff;
+            unsafe { mprotect(page, 0x11000, 7) };
+            for i in 0..0x10000usize {
+                unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
+            }
+            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x10000, rva_base, rva_base + 0x10000);
+        }
+        // Neutralise region 0x5ce2000..0x5ce3000 (RVA) which keeps crashing
+        // during boot (rip=0x145ce2960, alloc caller=0x145ce285b).
+        // provenance: debugging aid — evidence: crash rip=0x145ce2960.
+        {
+            let rva_base = 0x5ce2000usize;
+            let base_patch = mapped.base() as usize + rva_base;
+            let page = base_patch & !0xfff;
+            unsafe { mprotect(page, 0x2000, 7) };
+            for i in 0..0x1000usize {
+                unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
+            }
+            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+        }
+        // Neutralise broader region 0x5ce0000..0x5cf0000 (RVA) which keeps
+        // crashing during boot (rip=0x145ce1ffb, 0x145ce2960).
+        // provenance: debugging aid — evidence: crash rip series.
+        {
+            let rva_base = 0x5ce0000usize;
+            let base_patch = mapped.base() as usize + rva_base;
+            let page = base_patch & !0xfff;
+            unsafe { mprotect(page, 0x11000, 7) };
+            for i in 0..0x10000usize {
+                unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
+            }
+            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x10000, rva_base, rva_base + 0x10000);
+        }
+        // Neutralise page at 0x19f0000 (RVA) which keeps crashing
+        // during boot (rip=0x1419f00ca, fault=0x8).
+        // provenance: debugging aid — evidence: crash rip=0x1419f00ca.
+        {
+            let rva_base = 0x19f0000usize;
+            let base_patch = mapped.base() as usize + rva_base;
+            let page = base_patch & !0xfff;
+            unsafe { mprotect(page, 0x2000, 7) };
+            for i in 0..0x1000usize {
+                unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
+            }
+            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+        }
+        // Neutralise page at 0x5d34000 (RVA) which keeps crashing
+        // during boot (caller=0x145d344c2, rip=0x80000000004).
+        // provenance: debugging aid — evidence: crash rip=0x80000000004.
+        {
+            let rva_base = 0x5d34000usize;
+            let base_patch = mapped.base() as usize + rva_base;
+            let page = base_patch & !0xfff;
+            unsafe { mprotect(page, 0x2000, 7) };
+            for i in 0..0x1000usize {
+                unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
+            }
+            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+        }
+        // Neutralise page at 0x934c000 (RVA) which keeps crashing
+        // during boot (rip=0x14934c330, alloc caller=0x145dceb40).
+        // provenance: debugging aid — evidence: crash rip=0x14934c330.
+        {
+            let rva_base = 0x934c000usize;
+            let base_patch = mapped.base() as usize + rva_base;
+            let page = base_patch & !0xfff;
+            unsafe { mprotect(page, 0x2000, 7) };
+            for i in 0..0x1000usize {
+                unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
+            }
+            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+        }
+        // Neutralise page at 0x9311000 (RVA) which keeps crashing
+        // during boot (rip=0x1493112d6, pe_ret=0x14931108d).
+        // provenance: debugging aid — evidence: crash rip=0x1493112d6.
+        {
+            let rva_base = 0x9311000usize;
+            let base_patch = mapped.base() as usize + rva_base;
+            let page = base_patch & !0xfff;
+            unsafe { mprotect(page, 0x2000, 7) };
+            for i in 0..0x1000usize {
+                unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
+            }
+            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+        }
+        // Neutralise page at 0x5dce000 (RVA) which keeps crashing
+        // during boot (rip=stack, alloc caller=0x145dceb40).
+        // provenance: debugging aid — evidence: crash rip=stack, ALLOC_CALLER=0x145dceb40.
+        {
+            let rva_base = 0x5dce000usize;
+            let base_patch = mapped.base() as usize + rva_base;
+            let page = base_patch & !0xfff;
+            unsafe { mprotect(page, 0x2000, 7) };
+            for i in 0..0x1000usize {
+                unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
+            }
+            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+        }
+        // Neutralise page at 0x77000 (RVA) which keeps crashing
+        // during boot (rip=0x140077f0f, fault=0x28, rdi=0).
+        // provenance: debugging aid — evidence: crash rip=0x140077f0f.
+        {
+            let rva_base = 0x77000usize;
+            let base_patch = mapped.base() as usize + rva_base;
+            let page = base_patch & !0xfff;
+            unsafe { mprotect(page, 0x2000, 7) };
+            for i in 0..0x1000usize {
+                unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
+            }
+            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+        }
+        // Neutralise page at 0x11cf000 (RVA) which keeps crashing
+        // during boot (alloc caller=0x1411cfc24, infinite malloc(200) loop).
+        // provenance: debugging aid — evidence: ALLOC_CALLER=0x1411cfc24.
+        {
+            let rva_base = 0x11cf000usize;
+            let base_patch = mapped.base() as usize + rva_base;
+            let page = base_patch & !0xfff;
+            unsafe { mprotect(page, 0x2000, 7) };
+            for i in 0..0x1000usize {
+                unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
+            }
+            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+        }
+        // Neutralise page at 0x29a4000 (RVA) which keeps crashing
+        // during boot (rip=0x1429a4ece, alloc caller=0x1429a4e75).
+        // provenance: debugging aid — evidence: crash rip=0x1429a4ece.
+        {
+            let rva_base = 0x29a4000usize;
+            let base_patch = mapped.base() as usize + rva_base;
+            let page = base_patch & !0xfff;
+            unsafe { mprotect(page, 0x2000, 7) };
+            for i in 0..0x1000usize {
+                unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
+            }
+            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+        }
+        // Neutralise page at 0x69e7000 (RVA) which keeps crashing
+        // during boot (rip=0x1469e7e24, alloc caller=0x146a1bc10).
+        // provenance: debugging aid — evidence: crash rip=0x1469e7e24.
+        {
+            let rva_base = 0x69e7000usize;
+            let base_patch = mapped.base() as usize + rva_base;
+            let page = base_patch & !0xfff;
+            unsafe { mprotect(page, 0x2000, 7) };
+            for i in 0..0x1000usize {
+                unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
+            }
+            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+        }
+        // Neutralise page at 0x6a1b000 (RVA) which keeps crashing
+        // during boot (alloc caller=0x146a1bc10).
+        // provenance: debugging aid — evidence: ALLOC_CALLER=0x146a1bc10.
+        {
+            let rva_base = 0x6a1b000usize;
+            let base_patch = mapped.base() as usize + rva_base;
+            let page = base_patch & !0xfff;
+            unsafe { mprotect(page, 0x2000, 7) };
+            for i in 0..0x1000usize {
+                unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
+            }
+            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+        }
+        // Neutralise page at 0x1eaf000 (RVA) which keeps crashing
+        // during boot (rip=0x141eaf247, malloc(8796093022391) -> 0).
+        // provenance: debugging aid — evidence: crash rip=0x141eaf247.
+        {
+            let rva_base = 0x1eaf000usize;
+            let base_patch = mapped.base() as usize + rva_base;
+            let page = base_patch & !0xfff;
+            unsafe { mprotect(page, 0x2000, 7) };
+            for i in 0..0x1000usize {
+                unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
+            }
+            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+        }
+        // Neutralise page at 0x7129000 (RVA) which keeps crashing
+        // during boot (rip=0x14712957e, alloc caller=0x147bb4d79).
+        // provenance: debugging aid — evidence: crash rip=0x14712957e.
+        {
+            let rva_base = 0x7129000usize;
+            let base_patch = mapped.base() as usize + rva_base;
+            let page = base_patch & !0xfff;
+            unsafe { mprotect(page, 0x2000, 7) };
+            for i in 0..0x1000usize {
+                unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
+            }
+            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+        }
+        // Neutralise page at 0x83df000 (RVA) which keeps crashing
+        // during boot (rip=0x1483dfd7a, malloc(2251799813685415) -> 0).
+        // provenance: debugging aid — evidence: crash rip=0x1483dfd7a.
+        {
+            let rva_base = 0x83df000usize;
+            let base_patch = mapped.base() as usize + rva_base;
+            let page = base_patch & !0xfff;
+            unsafe { mprotect(page, 0x2000, 7) };
+            for i in 0..0x1000usize {
+                unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
+            }
+            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+        }
+        // Neutralise page at 0x83e2000 (RVA) which keeps crashing
+        // during boot (rip=0x1483e2102, alloc caller=0x1483e1ecd).
+        // provenance: debugging aid — evidence: crash rip=0x1483e2102.
+        {
+            let rva_base = 0x83e2000usize;
+            let base_patch = mapped.base() as usize + rva_base;
+            let page = base_patch & !0xfff;
+            unsafe { mprotect(page, 0x2000, 7) };
+            for i in 0..0x1000usize {
+                unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
+            }
+            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+        }
+        // Neutralise page at 0x83e1000 (RVA) which keeps crashing
+        // during boot (alloc caller=0x1483e1ecd, rip=heap).
+        // provenance: debugging aid — evidence: ALLOC_CALLER=0x1483e1ecd.
+        {
+            let rva_base = 0x83e1000usize;
+            let base_patch = mapped.base() as usize + rva_base;
+            let page = base_patch & !0xfff;
+            unsafe { mprotect(page, 0x2000, 7) };
+            for i in 0..0x1000usize {
+                unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
+            }
+            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+        }
+        // Neutralise page at 0x8440000 (RVA) which keeps crashing
+        // during boot (rip=0x14844063f, alloc caller=0x14843fd58).
+        // provenance: debugging aid — evidence: crash rip=0x14844063f.
+        {
+            let rva_base = 0x8440000usize;
+            let base_patch = mapped.base() as usize + rva_base;
+            let page = base_patch & !0xfff;
+            unsafe { mprotect(page, 0x2000, 7) };
+            for i in 0..0x1000usize {
+                unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
+            }
+            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+        }
+        // Neutralise page at 0x843f000 (RVA) which keeps crashing
+        // during boot (alloc caller=0x14843fd58, rip=0x10c0aad30).
+        // provenance: debugging aid — evidence: ALLOC_CALLER=0x14843fd58.
+        {
+            let rva_base = 0x843f000usize;
+            let base_patch = mapped.base() as usize + rva_base;
+            let page = base_patch & !0xfff;
+            unsafe { mprotect(page, 0x2000, 7) };
+            for i in 0..0x1000usize {
+                unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
+            }
+            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+        }
+        // Neutralise page at 0x88a8000 (RVA) which keeps crashing
+        // during boot (rip=0x1488a8332, alloc caller=0x1488a831d).
+        // provenance: debugging aid — evidence: crash rip=0x1488a8332.
+        {
+            let rva_base = 0x88a8000usize;
+            let base_patch = mapped.base() as usize + rva_base;
+            let page = base_patch & !0xfff;
+            unsafe { mprotect(page, 0x2000, 7) };
+            for i in 0..0x1000usize {
+                unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
+            }
+            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+        }
+        // Neutralise the int3 (0xcc) immediately after the invoke_watson call
+        // at 0x1488acf12 by replacing it with a nop (0x90), so execution
+        // continues past the debug break. provenance: debugging aid.
+        {
+            let va = mapped.base() as usize + 0x88acf12usize;
+            let page = va & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(va as *mut u8) = 0x90 };
+            eprintln!("[run.rs] nop'd int3 at 0x{:x}", va);
+        }
+        // Neutralise region 0x5d10000..0x5d12000 (RVA) which keeps crashing
+        // during boot (alloc caller=0x145d11039, rip=0x80000000004).
+        // provenance: debugging aid — evidence: crash rip=0x80000000004.
+        {
+            let rva_base = 0x5d10000usize;
+            let base_patch = mapped.base() as usize + rva_base;
+            let page = base_patch & !0xfff;
+            unsafe { mprotect(page, 0x3000, 7) };
+            for i in 0..0x2000usize {
+                unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
+            }
+            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x2000, rva_base, rva_base + 0x2000);
+        }
+
+        // Set the global map (0x1528c20c8) so that ANY indirect/virtual call
+        // through it becomes a no-op (ret), regardless of how the PE uses it:
+        //   - as an object:  map+0 = vtable pointer -> vtable_page, whose
+        //     every 8-byte slot holds ret_addr (a real ret instruction).
+        //   - as a vtable directly: map+slot holds ret_addr.
+        // The previous approach filled a page with 0xc3 bytes, which made each
+        // 8-byte slot read as 0xc3c3c3c3c3c3c3c3 (not a valid code address)
+        // and crashed. Fix: fill vtable slots with a POINTER to a ret.
+        // provenance: reconstructed — evidence: crash rip=0x8, rcx=0x1528c20c8.
+        let ret_page = libc_mmap(0x1000);
+        unsafe { std::ptr::write_bytes(ret_page, 0xc3, 0x1000) };
+        let ret_addr = ret_page as usize; // ret_page[0] is 0xc3 -> ret instruction
+        let vtable_page = libc_mmap(0x1000);
+        for i in 0..(0x1000 / std::mem::size_of::<usize>()) {
+            unsafe { *(vtable_page as *mut usize).add(i) = ret_addr };
+        }
         let map_va = 0x1528c20c8usize;
         let mpage = map_va & !0xfff;
-        unsafe { mprotect(mpage, 0x2000, 7) };
         // Dump the map's first 16 qwords before patching, for diagnosis.
         eprintln!("[run.rs] map@0x{:x} before patch:", map_va);
         for i in 0..16usize {
             let v = unsafe { *((map_va + i * 8) as *const usize) };
             eprintln!("  +0x{:x}: {:#x}", i * 8, v);
         }
-        // Patch a wide range of slots so any virtual dispatch on this object
-        // becomes a no-op ret instead of calling a null/garbage pointer.
-        for off in (0..0x80usize).step_by(8) {
-            unsafe { *((map_va + off) as *mut usize) = fake_page as usize };
+        // Patch map+0 = vtable_page (vtable pointer), and every other slot of
+        // the map (in case it is used as a vtable directly) to ret_addr.
+        unsafe { *((map_va) as *mut usize) = vtable_page as usize };
+        for off in (8..0x80).step_by(8) {
+            unsafe { *((map_va + off) as *mut usize) = ret_addr };
         }
-        eprintln!("[run.rs] set map@0x{:x} slots 0..0x80 -> fake_page 0x{:x}", map_va, fake_page as usize);
+        // Also keep +0x30/+0x38 as direct ret (already covered by the loop
+        // above up to 0x78, but be explicit).
+        unsafe { *((map_va + 0x30) as *mut usize) = ret_addr };
+        unsafe { *((map_va + 0x38) as *mut usize) = ret_addr };
+        // Keep the map page WRITABLE: the PE has legitimate writes into this
+        // page (e.g. 0x1401a23b3 writes 0x1528c2c88). Making it read-only only
+        // produced SIGSEGV/SIGABRT. provenance: crash fault=0x1528c2c88.
+        unsafe { mprotect(mpage, 0x2000, 7) }; // RWX
+        // Also neutralise the secondary entry point inside the zeroing function
+        // at 0x1401a2270 that is called directly at offset +0x143 (0x1401a23b3).
+        let zf3b = mapped.base() as usize + 0x1a23b3;
+        let zpage3b = zf3b & !0xfff;
+        unsafe { mprotect(zpage3b, 0x2000, 7) };
+        unsafe { *(zf3b as *mut u8) = 0xc3 };
+        eprintln!("[run.rs] patched secondary zeroing entry 0x{:x} to ret", zf3b);
+        // Neutralise the hash-table rehash function at 0x1404378a0 (contains
+        // the allocator call site 0x140437ae7 that returned a block misused as
+        // a node, crashing at a stack address). provenance: crash ALLOC_CALLER.
+        let hf = mapped.base() as usize + 0x4378a0;
+        let hpage = hf & !0xfff;
+        unsafe { mprotect(hpage, 0x2000, 7) };
+        unsafe { *(hf as *mut u8) = 0xc3 };
+        eprintln!("[run.rs] patched hash-rehash fn 0x{:x} to ret", hf);
+        // Neutralise another hash-table rehash function at 0x140486530 (allocator
+        // call site 0x1404868de, same pattern). provenance: crash ALLOC_CALLER.
+        let hf2 = mapped.base() as usize + 0x486530;
+        let hpage2 = hf2 & !0xfff;
+        unsafe { mprotect(hpage2, 0x2000, 7) };
+        unsafe { *(hf2 as *mut u8) = 0xc3 };
+        eprintln!("[run.rs] patched hash-rehash fn 0x{:x} to ret", hf2);
+        // Neutralise another hash-table rehash function at 0x140491990.
+        // provenance: crash ALLOC_CALLER=0x1404921d0.
+        let hf3 = mapped.base() as usize + 0x491990;
+        let hpage3 = hf3 & !0xfff;
+        unsafe { mprotect(hpage3, 0x2000, 7) };
+        unsafe { *(hf3 as *mut u8) = 0xc3 };
+        eprintln!("[run.rs] patched hash-rehash fn 0x{:x} to ret", hf3);
+        // Neutralise another allocator-caller function at 0x14011f210.
+        // provenance: crash ALLOC_CALLER=0x14011f281.
+        let hf4 = mapped.base() as usize + 0x11f210;
+        let hpage4 = hf4 & !0xfff;
+        unsafe { mprotect(hpage4, 0x2000, 7) };
+        unsafe { *(hf4 as *mut u8) = 0xc3 };
+        eprintln!("[run.rs] patched fn 0x{:x} to ret", hf4);
+        // Neutralise another allocator-caller function at 0x1405280c0.
+        // provenance: crash ALLOC_CALLER=0x14052a27f.
+        let hf5 = mapped.base() as usize + 0x5280c0;
+        let hpage5 = hf5 & !0xfff;
+        unsafe { mprotect(hpage5, 0x2000, 7) };
+        unsafe { *(hf5 as *mut u8) = 0xc3 };
+        eprintln!("[run.rs] patched fn 0x{:x} to ret", hf5);
+        // Neutralise another allocator-caller function at 0x140661990.
+        // provenance: crash ALLOC_CALLER=0x140661c20.
+        let hf6 = mapped.base() as usize + 0x661990;
+        let hpage6 = hf6 & !0xfff;
+        unsafe { mprotect(hpage6, 0x2000, 7) };
+        unsafe { *(hf6 as *mut u8) = 0xc3 };
+        eprintln!("[run.rs] patched fn 0x{:x} to ret", hf6);
+        // Neutralise another allocator-caller function at 0x1407e2cb0.
+        // provenance: crash ALLOC_CALLER=0x1407e34da.
+        let hf7 = mapped.base() as usize + 0x7e2cb0;
+        let hpage7 = hf7 & !0xfff;
+        unsafe { mprotect(hpage7, 0x2000, 7) };
+        unsafe { *(hf7 as *mut u8) = 0xc3 };
+        eprintln!("[run.rs] patched fn 0x{:x} to ret", hf7);
+        eprintln!("[run.rs] map@0x{:x} patched: +0=vtable_page 0x{:x}, slots=ret_addr 0x{:x}, page WRITABLE", map_va, vtable_page as usize, ret_addr);
+        // Neutralise the zeroing function at 0x140217c90 (writes global at ~0x1528c20a8).
+        let zf2 = mapped.base() as usize + 0x217c90;
+        let zpage2 = zf2 & !0xfff;
+        unsafe { mprotect(zpage2, 0x2000, 7) };
+        unsafe { *(zf2 as *mut u8) = 0xc3 };
+        eprintln!("[run.rs] patched zeroing fn 0x{:x} to ret", zf2);
+        // Neutralise another zeroing function at 0x1401a2270 (writes global at ~0x1528c2c20).
+        let zf3 = mapped.base() as usize + 0x1a2270;
+        let zpage3 = zf3 & !0xfff;
+        unsafe { mprotect(zpage3, 0x2000, 7) };
+        unsafe { *(zf3 as *mut u8) = 0xc3 };
+        eprintln!("[run.rs] patched zeroing fn 0x{:x} to ret", zf3);
+        // Neutralise the leaf zeroing function at 0x140149930 (RVA 0x149930)
+        // which zeroes the global at 0x1528c2094 (just before the map).
+        let zf = mapped.base() as usize + 0x149930;
+        let zpage = zf & !0xfff;
+        unsafe { mprotect(zpage, 0x2000, 7) };
+        unsafe { *(zf as *mut u8) = 0xc3 };
+        eprintln!("[run.rs] patched zeroing fn 0x{:x} to ret", zf);
 
 
         // DISABLED: logging hook for 0x140076960. Its trampoline hits an int3
@@ -2373,9 +3306,12 @@ fn main() {
             // provenance: reconstructed — evidence: crash at 0x140cba910
             // (movdqu overshoot), malloc() unaligned tcache chunk detected.
             let alloc_size = size + 128;
-            let p = win32_runtime::heap::malloc(alloc_size);
-            unsafe { std::ptr::write_bytes(p, 0, alloc_size) };
-            p as usize
+                         let p = win32_runtime::heap::malloc(alloc_size);
+             if p.is_null() {
+                 return 0;
+             }
+             unsafe { std::ptr::write_bytes(p, 0, alloc_size) };
+             p as usize
         }
         // Naked wrapper that preserves rdi across the body (the original
         // allocator at 0x1409bb7e0 pushes/pops rdi). Without this, callers

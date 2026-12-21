@@ -978,9 +978,17 @@ pub extern "win64" fn throw_length_error_impl(message: *const i8, caller: usize)
             if rbp == 0 || rbp < 0x1000 {
                 break;
             }
-            let ret = *(rbp as *const usize).add(1);
+            let ret_addr = rbp.wrapping_add(std::mem::size_of::<usize>());
+            if ret_addr < rbp {
+                break;
+            }
+            let ret = *(ret_addr as *const usize);
             eprintln!("  frame[{}] rbp=0x{rbp:x} ret=0x{ret:x}", i);
-            rbp = *(rbp as *const usize);
+            let next = *(rbp as *const usize);
+            if next >= rbp {
+                break;
+            }
+            rbp = next;
         }
     }
     throw_std("length_error", Some(message))
