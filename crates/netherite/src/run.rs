@@ -732,22 +732,26 @@ unsafe extern "C" fn guard_disp() {
         "mov    [r11], rax",              // LAST_GUARD_TARGET = rax
         "lea    r11, [rip + {callersi}]",
         "mov    [r11], rsi",              // LAST_GUARD_CALLER_RSI = caller's rsi
+        "lea    r11, [rip + {callerdi}]",
+        "mov    [r11], rdi",              // LAST_GUARD_CALLER_RDI = caller's rdi
         "sub    rsp, 8",                  // align stack before calling Rust fn
         "call   {helper}",                // guard_helper(target) -> rax
         "add    rsp, 8",                  // restore stack
         "lea    r11, [rip + {callersi}]",
         "mov    rsi, [r11]",              // restore caller's rsi
-        // Restore registers for the target call. Preserve rsi (caller-saved
-        // in Windows x64 guard semantics): the PE caller (0x140076960) keeps
-        // its map pointer in rsi across the guard call. rcx/rdx carry the
-        // instance/size args; rdi is set for allocators that read it.
-        // provenance: reconstructed — evidence: crash at 0x1400769f3 when rsi
-        // was overwritten with the instance pointer.
+        "lea    r11, [rip + {callerdi}]",
+        "mov    rdi, [r11]",              // restore caller's rdi
+        // Restore registers for the target call. Preserve rsi/rdi (caller-saved
+        // in Windows x64 guard semantics): the PE caller keeps its pointers
+        // across the guard call. rcx/rdx carry the instance/size args. Do NOT
+        // overwrite rdi with size: the target (allocator) sets rdi=rdx itself,
+        // and clobbering rdi here destroyed the caller's rdi (crash at
+        // 0x140486550, rdx=rdi=0x80).
+        // provenance: reconstructed — evidence: crash at 0x140486550.
         "lea    r11, [rip + {inst}]",
         "mov    rcx, [r11]",              // rcx = instance
         "lea    r11, [rip + {size}]",
         "mov    rdx, [r11]",              // rdx = size
-        "mov    rdi, rdx",                // rdi = size
         "test   rax, rax",
         "jz     1f",                      // invalid -> return 0
         "jmp    rax",                     // valid -> dispatch (rsi/rdi/rcx/rdx set)
@@ -761,6 +765,7 @@ unsafe extern "C" fn guard_disp() {
         vtbl = sym segv::LAST_GUARD_VTABLE_PTR,
         last = sym segv::LAST_GUARD_TARGET,
         callersi = sym segv::LAST_GUARD_CALLER_RSI,
+        callerdi = sym segv::LAST_GUARD_CALLER_RDI,
         helper = sym guard_helper,
     );
 }
@@ -1972,7 +1977,7 @@ fn main() {
         // Hook 0x1409bb7e0 entry -> Rust allocator (pure malloc, no TLS cache).
         // provenance: reconstructed — evidence: disassembly 0x1400730c0 needs
         // vtable[1](instance, size) to return a zeroed buffer.
-        extern "win64" fn alloc_hook_bb7e0(_rcx: usize, rdx: usize) -> usize {
+        extern "win64" fn alloc_hook_bb7e0_body(_rcx: usize, rdx: usize) -> usize {
             let size = if rdx == 0 { 0x20 } else { rdx };
             let p = win32_runtime::heap::malloc(size + 0x10);
             unsafe { std::ptr::write_bytes(p, 0, size + 0x10) };
@@ -1983,6 +1988,22 @@ fn main() {
             // provenance: reconstructed — evidence: 0x1400730c0 stores a string
             // into the allocated block, clobbering any vtable we set.
             p as usize
+        }
+        // Naked wrapper that preserves rdi across the body (the original
+        // allocator at 0x1409bb7e0 pushes/pops rdi). Without this, callers
+        // that rely on rdi surviving the allocation (e.g. 0x140491990) read
+        // garbage (crash at 0x140486550).
+        // provenance: reconstructed — evidence: disassembly of 0x1409bb7e0
+        // (push rdi at +1, pop rdi before ret).
+        #[unsafe(naked)]
+        unsafe extern "C" fn alloc_hook_bb7e0(_rcx: usize, _rdx: usize) -> usize {
+            core::arch::naked_asm!(
+                "push rdi",
+                "call {body}",
+                "pop  rdi",
+                "ret",
+                body = sym alloc_hook_bb7e0_body,
+            );
         }
         let target_bb7e0 = mapped.base() + 0x9bb7e0;
         let page_bb7e0 = (target_bb7e0 & !0xfff) as usize;

@@ -68,6 +68,11 @@ pub static LAST_GUARD_RAX_ENTRY: AtomicU64 = AtomicU64::new(0);
 /// (e.g. the map pointer in 0x140076960) survives the guard call.
 pub static LAST_GUARD_CALLER_RSI: AtomicU64 = AtomicU64::new(0);
 
+/// Caller's rdi saved across the guard_helper call (guard_helper is a Rust fn
+/// that may clobber rdi). Restored before dispatch so the PE caller's rdi
+/// survives the guard call (e.g. the stack key pointer in 0x140491990).
+pub static LAST_GUARD_CALLER_RDI: AtomicU64 = AtomicU64::new(0);
+
 /// glibc `struct sigaction` (handler, 128-byte mask, flags, restorer).
 #[repr(C)]
 struct SigAction {
