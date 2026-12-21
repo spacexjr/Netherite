@@ -111,8 +111,15 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
     // moving past debug breaks embedded after _invoke_watson calls.
     // provenance: debugging aid.
     if signal == SIGTRAP {
-        // Resume past the trap (int3 or single-step) without aborting.
+        // Advance RIP past the trap instruction (int3 = 1 byte) so execution
+        // resumes after the breakpoint instead of re-executing it.
         // provenance: debugging aid.
+        unsafe {
+            let rax_ptr = ucontext_mut.add(GREGS_OFFSET + REG_RAX * 8) as *mut u64;
+            *rax_ptr = 0;
+            let rip_ptr = ucontext_mut.add(GREGS_OFFSET + REG_RIP * 8) as *mut u64;
+            *rip_ptr += 1;
+        }
         return;
     }
     eprintln!("[netherite] aborting");

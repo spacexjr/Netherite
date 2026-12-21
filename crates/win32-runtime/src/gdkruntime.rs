@@ -830,6 +830,7 @@ pub extern "win64" fn initialize_api_impl_ex2(
     _flags: u32,
     _options: *mut c_void,
 ) -> i32 {
+    eprintln!("[netherite] GDK initialize_api_impl_ex2 called");
     let mut slot = TASK_QUEUE.lock().unwrap_or_else(|e| e.into_inner());
     if slot.is_none() {
         let (handle, status) = task_queue_crate::set_global();

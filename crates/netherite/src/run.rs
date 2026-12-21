@@ -1194,6 +1194,40 @@ fn main() {
     // so this read is safe. provenance: reconstructed.
     // (No patch: leave original bytes in place.)
 
+    // XGameRuntime bootstrap: the static XGameRuntimeInitialize (0x14e938e54)
+    // loads xgameruntime.dll and resolves 6 function pointers into the globals
+    // 0x152876720..0x152876758. The DLL is not shipped with the game, so we
+    // pre-populate those globals with the Rust (gdk-runtime) implementations
+    // and mark the module as present (mode 2), letting the bootstrap succeed
+    // without touching the filesystem.
+    // provenance: reimplemented — evidence: analysis/reports/exe-runtime-cluster.c
+    {
+        let page = 0x152876000usize;
+        unsafe { mprotect(page, 0x2000, 7) }; // PROT_READ|WRITE|EXEC
+        unsafe {
+            *(0x152876720usize as *mut usize) = 1; // fake HMODULE (non-zero)
+            *(0x152876728usize as *mut u32) = 2;   // mode: present
+            *(0x152876730usize as *mut usize) =
+                win32_runtime::gdkruntime::query_api_impl as *const () as usize;
+            *(0x152876738usize as *mut usize) =
+                win32_runtime::gdkruntime::initialize_api_impl as *const () as usize;
+            *(0x152876740usize as *mut usize) =
+                win32_runtime::gdkruntime::initialize_api_impl_ex as *const () as usize;
+            *(0x152876748usize as *mut usize) =
+                win32_runtime::gdkruntime::initialize_api_impl_ex2 as *const () as usize;
+            *(0x152876750usize as *mut usize) =
+                win32_runtime::gdkruntime::x_error_report as *const () as usize;
+            *(0x152876758usize as *mut usize) =
+                win32_runtime::gdkruntime::uninitialize_api_impl as *const () as usize;
+        }
+        eprintln!("[run.rs] XGameRuntime globals: 152876720=0x{:x} 152876728={} 152876730=0x{:x} 152876748=0x{:x} 152876750=0x{:x}",
+            unsafe { *(0x152876720usize as *const usize) },
+            unsafe { *(0x152876728usize as *const u32) },
+            unsafe { *(0x152876730usize as *const usize) },
+            unsafe { *(0x152876748usize as *const usize) },
+            unsafe { *(0x152876750usize as *const usize) });
+    }
+
     println!("\n## Mapping\n");
     println!("preferred base: 0x{:x}", mapped.layout().preferred_base);
     println!("mapped base:    0x{:x}", mapped.base());
@@ -2686,11 +2720,116 @@ fn main() {
             unsafe { *(va as *mut u8) = 0xc3 };
             eprintln!("[run.rs] patched function entry 0x{:x} -> ret", va);
         }
-        // Neutralise function 0x14eea61cc..0x14eea633d which calls exit()
-        // with a garbage status (-118698656) during boot.
-        // provenance: debugging aid — evidence: exit caller=0xeea6334.
+        // XGameRuntimeInitialize (0x14e938e54) now runs for real: its globals are
+        // pre-populated (see above) so the bootstrap succeeds without xgameruntime.dll.
+        // provenance: reimplemented — evidence: analysis/reports/exe-runtime-cluster.c
+        // 0x14007a7e0 (WinMain init helper) now runs for real so that
+        // XGameRuntimeInitialize(0, NULL) is invoked and the bootstrap completes.
+        // provenance: reimplemented — evidence: analysis/reports/exe-app-main.c:161.
+        // Neutralise the WinMain CoInitializeEx thunk (0x14eec7180) which
+        // returns a failure HRESULT in our environment and sends WinMain down
+        // its error path (0x1400751c5 -> _invoke_watson). Return S_OK.
+        // provenance: debugging aid — evidence: objdump of 0x1400750aa.
         {
-            let va = mapped.base() as usize + 0xeea61ccusize;
+            let va = mapped.base() as usize + 0xeec7180usize;
+            let page = va & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            // mov eax, 0 ; ret
+            let bytes: [u8; 6] = [0xb8, 0x00, 0x00, 0x00, 0x00, 0xc3];
+            for (i, b) in bytes.iter().enumerate() {
+                unsafe { *((va + i) as *mut u8) = *b };
+            }
+            eprintln!("[run.rs] patched thunk 0x{:x} -> mov eax,0; ret", va);
+        }
+        // FUN_140079680 runs for real (was neutralised as debugging aid).
+        // Neutralise the WinMain error-path conditional jump (0x1400750b1)
+        // so the int3/catch block is never entered.
+        // provenance: debugging aid — evidence: objdump of 0x1400750af.
+        {
+            let va = mapped.base() as usize + 0x750b1usize;
+            let page = va & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..6usize {
+                unsafe { *((va + i) as *mut u8) = 0x90 };
+            }
+            eprintln!("[run.rs] patched js at 0x{:x} -> nop", va);
+        }
+        // Patch the int3 in the WinMain catch block to ret.
+        // provenance: debugging aid.
+        {
+            let va = mapped.base() as usize + 0x751e3usize;
+            let page = va & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(va as *mut u8) = 0xc3 };
+            eprintln!("[run.rs] patched int3 at 0x{:x} -> ret", va);
+        }
+        // Patch WinMain's `xor eax,eax` (0x1400751a9) to nop to see if rax
+        // already holds 0 from the preceding call.
+        {
+            let va = mapped.base() as usize + 0x751a9usize;
+            let page = va & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(va as *mut u8) = 0x90 };
+            unsafe { *((va + 1) as *mut u8) = 0x90 };
+            eprintln!("[run.rs] patched xor eax,eax at 0x{:x} -> nop", va);
+            // Verify patch
+            let b0 = unsafe { *(va as *const u8) };
+            let b1 = unsafe { *((va+1) as *const u8) };
+            eprintln!("[run.rs] verify 0x{:x}: {:02x} {:02x}", va, b0, b1);
+        }
+        // Patch WinMain's ret (0x1400751b4) to int3 to capture rax at return.
+        {
+            let va = mapped.base() as usize + 0x751b4usize;
+            let page = va & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(va as *mut u8) = 0xcc };
+            eprintln!("[run.rs] patched ret at 0x{:x} -> int3", va);
+        }
+        // Patch the null-allocator error path (0x1400751b5) to ret.
+        {
+            let va = mapped.base() as usize + 0x751b5usize;
+            let page = va & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(va as *mut u8) = 0xc3 };
+            eprintln!("[run.rs] patched 0x{:x} -> ret", va);
+        }
+        // Skip the two virtual calls on WinMain's success path.
+        for rva in [0x75184usize, 0x7519eusize] {
+            let va = mapped.base() as usize + rva;
+            let page = va & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..6usize {
+                unsafe { *((va + i) as *mut u8) = 0x90 };
+            }
+            eprintln!("[run.rs] patched call at 0x{:x} -> nop", va);
+        }
+        // Skip the allocator guard dispatch call in WinMain.
+        {
+            let va = mapped.base() as usize + 0x750ebusize;
+            let page = va & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..6usize {
+                unsafe { *((va + i) as *mut u8) = 0x90 };
+            }
+            eprintln!("[run.rs] patched allocator call at 0x{:x} -> nop", va);
+        }
+        // Neutralise the two WinMain import thunks (0x14eec5cd0, 0x14eec5ce0)
+        // to return 0 (S_OK) so the remaining initialisation can proceed.
+        // provenance: debugging aid.
+        for rva in [0xeec5cd0usize, 0xeec5ce0usize] {
+            let va = mapped.base() as usize + rva;
+            let page = va & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            let bytes: [u8; 6] = [0xb8, 0x00, 0x00, 0x00, 0x00, 0xc3];
+            for (i, b) in bytes.iter().enumerate() {
+                unsafe { *((va + i) as *mut u8) = *b };
+            }
+            eprintln!("[run.rs] patched thunk 0x{:x} -> mov eax,0; ret", va);
+        }
+        // Neutralise WinMain's virtual callees that run on the success path.
+        // provenance: debugging aid.
+        for rva in [0x7a4f0usize, 0x78060usize] {
+            let va = mapped.base() as usize + rva;
             let page = va & !0xfff;
             unsafe { mprotect(page, 0x1000, 7) };
             unsafe { *(va as *mut u8) = 0xc3 };

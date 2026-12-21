@@ -65,7 +65,9 @@ pub extern "win64" fn load_library_w(name: *const u16) -> usize {
 /// Routes through the same registry as `LoadLibraryA`/`W`. App DLLs are not
 /// loadable yet; the requested name is logged so the next blocker is visible.
 pub extern "win64" fn load_library_ex_w(name: *const u16, _file: usize, _flags: u32) -> usize {
-    match read_wide(name) {
+    let s = read_wide(name);
+    eprintln!("[win32] LoadLibraryExW({:?})", s);
+    match s {
         Some(s) => load_library_a_by_name(&s),
         None => 0,
     }

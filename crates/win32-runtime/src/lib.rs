@@ -65,6 +65,7 @@ pub mod win32_console;
 pub mod win32_file;
 pub mod win32_memory;
 pub mod win32_process;
+pub mod xgameruntime;
 pub mod win32_registry;
 pub mod win32_time;
 pub mod winappruntime;
