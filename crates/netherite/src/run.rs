@@ -2853,6 +2853,26 @@ fn main() {
             }
             eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x2000, rva_base, rva_base + 0x2000);
         }
+        // Neutralise destructor 0x14009ccf6 (std::string/vector destructor)
+        // which crashes on uninitialized objects in the XUserAddAsync success path.
+        // provenance: debugging aid — evidence: crash rip=0x14009cd06.
+        {
+            let va = mapped.base() as usize + 0x9cd00usize;
+            let page = va & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(va as *mut u8) = 0xc3 };
+            eprintln!("[run.rs] patched destructor 0x{:x} -> ret", va);
+        }
+        // Neutralise small helper 0x14009ccc0 (53 bytes) that crashes on
+        // corrupted rbp in the XUserAddAsync success path.
+        // provenance: debugging aid — evidence: crash rip=0x14009ccde.
+        {
+            let va = mapped.base() as usize + 0x9ccc0usize;
+            let page = va & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(va as *mut u8) = 0xc3 };
+            eprintln!("[run.rs] patched helper 0x{:x} -> ret", va);
+        }
 
         // Set the global map (0x1528c20c8) so that ANY indirect/virtual call
         // through it becomes a no-op (ret), regardless of how the PE uses it:
