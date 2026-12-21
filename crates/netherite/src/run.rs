@@ -1195,8 +1195,9 @@ fn main() {
     // so this read is safe. provenance: reconstructed.
     // (No patch: leave original bytes in place.)
 
-    // XGameRuntime bootstrap: the static XGameRuntimeInitialize (0x14e938e54)
-    // loads xgameruntime.dll and resolves 6 function pointers into the globals
+        // XGameRuntime bootstrap: the static XGameRuntimeInitialize (0x14e938e54)
+        // loads xgameruntime.dll and resolves 6 function pointers into the globals
+
     // 0x152876720..0x152876758. The DLL is not shipped with the game, so we
     // pre-populate those globals with the Rust (gdk-runtime) implementations
     // and mark the module as present (mode 2), letting the bootstrap succeed
@@ -1229,11 +1230,10 @@ fn main() {
             unsafe { *(0x152876730usize as *const usize) },
             unsafe { *(0x152876748usize as *const usize) },
             unsafe { *(0x152876750usize as *const usize) });
-        // Arm the watch page read-only so any write (including to 0x152876748)
-        // traps and reports the offending RIP. provenance: diagnostic.
-        unsafe { mprotect(page, 0x1000, 1) }; // PROT_READ
-        segv::WATCH_PAGE.store(page as u64, std::sync::atomic::Ordering::Relaxed);
-        eprintln!("[run.rs] watch armed on page 0x{page:x}");
+        // Watch page disabled: too noisy (entry point writes 0x1528767c8 on
+        // every call, causing an infinite trap loop). provenance: diagnostic.
+        // segv::WATCH_PAGE stays 0 so the handler skips watch logic.
+        eprintln!("[run.rs] watch page DISABLED (diagnostic)");
     }
 
     println!("\n## Mapping\n");
@@ -2785,14 +2785,8 @@ fn main() {
             let b1 = unsafe { *((va+1) as *const u8) };
             eprintln!("[run.rs] verify 0x{:x}: {:02x} {:02x}", va, b0, b1);
         }
-        // Patch WinMain's ret (0x1400751b4) to int3 to capture rax at return.
-        {
-            let va = mapped.base() as usize + 0x751b4usize;
-            let page = va & !0xfff;
-            unsafe { mprotect(page, 0x1000, 7) };
-            unsafe { *(va as *mut u8) = 0xcc };
-            eprintln!("[run.rs] patched ret at 0x{:x} -> int3", va);
-        }
+        // Ret em 0x751b4 restaurado: funcao retorna normalmente.
+        // provenance: reconstructed -- evidence: boot investigation.
         // Patch the null-allocator error path (0x1400751b5) to ret.
         {
             let va = mapped.base() as usize + 0x751b5usize;
@@ -2801,26 +2795,10 @@ fn main() {
             unsafe { *(va as *mut u8) = 0xc3 };
             eprintln!("[run.rs] patched 0x{:x} -> ret", va);
         }
-        // Skip the two virtual calls on WinMain's success path.
-        for rva in [0x75184usize, 0x7519eusize] {
-            let va = mapped.base() as usize + rva;
-            let page = va & !0xfff;
-            unsafe { mprotect(page, 0x1000, 7) };
-            for i in 0..6usize {
-                unsafe { *((va + i) as *mut u8) = 0x90 };
-            }
-            eprintln!("[run.rs] patched call at 0x{:x} -> nop", va);
-        }
-        // Skip the allocator guard dispatch call in WinMain.
-        {
-            let va = mapped.base() as usize + 0x750ebusize;
-            let page = va & !0xfff;
-            unsafe { mprotect(page, 0x1000, 7) };
-            for i in 0..6usize {
-                unsafe { *((va + i) as *mut u8) = 0x90 };
-            }
-            eprintln!("[run.rs] patched allocator call at 0x{:x} -> nop", va);
-        }
+        // Guard dispatch calls em 0x75184 e 0x7519e restauradas.
+        // provenance: reconstructed -- evidence: boot investigation.
+        // Guard dispatch call em 0x750eb restaurada: aloca o bloco (rsi).
+        // provenance: reconstructed -- evidence: boot investigation.
         // Neutralise the two WinMain import thunks (0x14eec5cd0, 0x14eec5ce0)
         // to return 0 (S_OK) so the remaining initialisation can proceed.
         // provenance: debugging aid.
@@ -3981,6 +3959,25 @@ fn main() {
         let vs = unsafe { (mapped.base() + 0xf09f008) as *const u64 };
         eprintln!("[run.rs] vtable[1] at runtime = 0x{:x}", unsafe { *vs });
 
+        // Patch CoInitializeEx thunk to S_OK (port aid).
+        {
+            extern "win64" fn hook_coinit(_a: usize, _b: i32) -> i32 {
+                0
+            }
+            let target = mapped.base() + 0xeec7180;
+            let page = (target & !0xfff) as usize;
+            unsafe { mprotect(page, 0x2000, 7) };
+            let hook = hook_coinit as *const () as usize;
+            unsafe {
+                let ptr = target as *mut u8;
+                ptr.write(0x48);
+                ptr.add(1).write(0xb8);
+                (ptr.add(2) as *mut u64).write(hook as u64);
+                ptr.add(10).write(0xff);
+                ptr.add(11).write(0xe0);
+            }
+        }
+        eprintln!("[run.rs] about to call entry point");
         let code = unsafe { mapped.call_entry() };
         println!("entry point returned {code} (0x{code:x})");
     }

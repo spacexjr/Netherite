@@ -3,7 +3,7 @@
 //! provenance: reimplemented — evidence: Linux sigaction(2).
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 
 const SIGSEGV: i32 = 11;
 const SIGTRAP: i32 = 5;
@@ -37,6 +37,14 @@ pub static LAST_GUARD_RAX_ENTRY: AtomicU64 = AtomicU64::new(0);
 pub static LAST_GUARD_CALLER_RSI: AtomicU64 = AtomicU64::new(0);
 pub static LAST_GUARD_CALLER_RDI: AtomicU64 = AtomicU64::new(0);
 pub static ALLOC_CALLER: AtomicU64 = AtomicU64::new(0);
+
+// One-shot int3 breakpoints for diagnosing whether specific PE functions are
+// reached. The original byte is restored on the first trap so execution then
+// continues with the unmodified function. provenance: diagnostic.
+pub static BREAK_TARGETS: [AtomicU64; 4] =
+    [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
+pub static BREAK_ORIGINALS: [AtomicU8; 4] =
+    [AtomicU8::new(0), AtomicU8::new(0), AtomicU8::new(0), AtomicU8::new(0)];
 
 // Watch-page diagnostics: when set, the page is kept read-only and every write
 // traps here, is logged (RIP + fault addr) and then allowed to proceed via a
@@ -82,6 +90,27 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
     let r8 = reg(ucontext_const, REG_R8);
     let r9 = reg(ucontext_const, REG_R9);
     let base = IMAGE_BASE.load(Ordering::Relaxed);
+    // One-shot int3 breakpoints: restore the original byte and re-execute.
+    for i in 0..4usize {
+        let target = BREAK_TARGETS[i].load(Ordering::Relaxed);
+        // For int3, the kernel delivers SIGTRAP with RIP already past the
+        // trap (target+1). Restore the original byte and rewind RIP so the
+        // original instruction executes. provenance: diagnostic.
+        if target != 0 && (rip == target || rip == target + 1) {
+            eprintln!("[break] hit 0x{target:x} (image+0x{:x}) rip=0x{rip:x}", target.wrapping_sub(base));
+            let page = (target as usize) & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(target as *mut u8) = BREAK_ORIGINALS[i].load(Ordering::Relaxed) };
+            unsafe { mprotect(page, 0x1000, 5) };
+            BREAK_TARGETS[i].store(0, Ordering::Relaxed);
+            // rewind RIP to target so original instruction runs
+            unsafe {
+                let rip_ptr = ucontext_mut.add(GREGS_OFFSET + REG_RIP * 8) as *mut u64;
+                *rip_ptr = target;
+            }
+            return;
+        }
+    }
     let last_guard = LAST_GUARD_TARGET.load(Ordering::Relaxed);
     eprintln!("[netherite] signal {signal}: rip=0x{rip:x} (image+0x{:x}) rsp=0x{rsp:x} rbp=0x{rbp:x} fault=0x{fault:x}", rip.wrapping_sub(base));
     eprintln!("[netherite]   rax=0x{rax:x} rcx=0x{rcx:x} rdx=0x{rdx:x} rsi=0x{rsi:x} rdi=0x{rdi:x} r8=0x{r8:x} r9=0x{r9:x}");
