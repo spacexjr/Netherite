@@ -63,6 +63,11 @@ pub static LAST_GUARD_SIZE: AtomicU64 = AtomicU64::new(0);
 /// the paradox where PE reads vtable[1] but guard receives a different target.
 pub static LAST_GUARD_RAX_ENTRY: AtomicU64 = AtomicU64::new(0);
 
+/// Caller's rsi saved across the guard_helper call (guard_helper is a Rust fn
+/// that may clobber rsi). Restored before dispatch so the PE caller's rsi
+/// (e.g. the map pointer in 0x140076960) survives the guard call.
+pub static LAST_GUARD_CALLER_RSI: AtomicU64 = AtomicU64::new(0);
+
 /// glibc `struct sigaction` (handler, 128-byte mask, flags, restorer).
 #[repr(C)]
 struct SigAction {
@@ -158,6 +163,24 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
         "[netherite]   LAST_GUARD_TARGET=0x{last_guard:x} (image+0x{:x})",
         last_guard.wrapping_sub(base)
     );
+    // Check the global instance pointer and the page protection.
+    let gptr = unsafe { *(0x15233e1a8usize as *const usize) };
+    eprintln!("[netherite]   global@0x15233e1a8 = 0x{gptr:x}");
+    // Also check the instance vtable.
+    if gptr > 0x1000 {
+        let inst_vtable = unsafe { *(gptr as *const usize) };
+        eprintln!("[netherite]   instance@0x{gptr:x} vtable = 0x{inst_vtable:x}");
+    }
+    let inst = unsafe { *(0x15233de18usize as *const usize) };
+    eprintln!("[netherite]   instance@0x15233de18 vtable = 0x{inst:x}");
+    // Check if the page is still read-only.
+    if let Ok(maps) = std::fs::read_to_string("/proc/self/maps") {
+        for line in maps.lines() {
+            if line.contains("15233e000") {
+                eprintln!("[netherite]   maps: {}", line);
+            }
+        }
+    }
     // The crash is inside 0x1403b1130 whose rbp is an interior pointer.
     // Walk one frame to the caller (0x140ae2270) and print its locals.
     // 0x1403b1130: push rbp; push r14; push rsi; push rdi; push rbx;
