@@ -3,7 +3,7 @@
 //! provenance: reimplemented — evidence: Linux sigaction(2).
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 const SIGSEGV: i32 = 11;
 const SIGTRAP: i32 = 5;
@@ -24,6 +24,7 @@ const REG_RSI: usize = 9;
 const REG_RDI: usize = 8;
 const REG_R8: usize = 0;
 const REG_R9: usize = 1;
+const REG_EFL: usize = 17;
 
 static IMAGE_BASE: AtomicU64 = AtomicU64::new(0);
 
@@ -36,6 +37,18 @@ pub static LAST_GUARD_RAX_ENTRY: AtomicU64 = AtomicU64::new(0);
 pub static LAST_GUARD_CALLER_RSI: AtomicU64 = AtomicU64::new(0);
 pub static LAST_GUARD_CALLER_RDI: AtomicU64 = AtomicU64::new(0);
 pub static ALLOC_CALLER: AtomicU64 = AtomicU64::new(0);
+
+// Watch-page diagnostics: when set, the page is kept read-only and every write
+// traps here, is logged (RIP + fault addr) and then allowed to proceed via a
+// single-step re-arm. Used to identify who overwrites 0x152876748.
+// provenance: diagnostic — evidence: corruption trace.
+pub static WATCH_PAGE: AtomicU64 = AtomicU64::new(0);
+pub static WATCH_REARM: AtomicBool = AtomicBool::new(false);
+const WATCH_SIZE: usize = 0x1000;
+
+extern "C" {
+    fn mprotect(addr: usize, len: usize, prot: i32) -> i32;
+}
 
 #[repr(C)]
 struct SigAction {
@@ -105,6 +118,44 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
     for i in 0..16usize {
         let v = unsafe { *((rsp as *const u64).add(i)) };
         eprintln!("[netherite]     rsp+0x{:x}: 0x{v:x} (image+0x{:x})", i*8, v.wrapping_sub(base));
+    }
+    // Watch-page single-step re-arm: after a watch fault we made the page
+    // writable and set TF. This SIGTRAP fires once the (retried) write
+    // instruction completes; re-protect the page read-only and clear TF.
+    // provenance: diagnostic — evidence: corruption trace.
+    if signal == SIGTRAP && WATCH_REARM.load(Ordering::Relaxed) {
+        unsafe {
+            let efl_ptr = ucontext_mut.add(GREGS_OFFSET + REG_EFL * 8) as *mut u64;
+            *efl_ptr &= !0x100u64;
+        }
+        let page = WATCH_PAGE.load(Ordering::Relaxed) as usize;
+        if page != 0 {
+            unsafe { mprotect(page, WATCH_SIZE, 1) }; // PROT_READ
+        }
+        WATCH_REARM.store(false, Ordering::Relaxed);
+        return;
+    }
+    // Watch-page write fault: log the offender, make the page writable for one
+    // instruction, set TF so the next SIGTRAP re-arms protection.
+    // provenance: diagnostic — evidence: corruption trace.
+    if signal == SIGSEGV {
+        let page = WATCH_PAGE.load(Ordering::Relaxed) as usize;
+        if page != 0 && fault >= page as u64 && fault < (page + WATCH_SIZE) as u64 {
+            eprintln!(
+                "[watch] WRITE to 0x{fault:x} by RIP 0x{rip:x} (image+0x{:x}) rax=0x{rax:x} rcx=0x{rcx:x} rdx=0x{rdx:x}",
+                rip.wrapping_sub(base)
+            );
+            if fault == 0x152876748 {
+                eprintln!("[watch] *** TARGET 0x152876748 WRITTEN ***");
+            }
+            unsafe { mprotect(page, WATCH_SIZE, 7) }; // PROT_READ|WRITE|EXEC
+            unsafe {
+                let efl_ptr = ucontext_mut.add(GREGS_OFFSET + REG_EFL * 8) as *mut u64;
+                *efl_ptr |= 0x100u64;
+            }
+            WATCH_REARM.store(true, Ordering::Relaxed);
+            return;
+        }
     }
     // If this is a SIGTRAP on an int3 (0xcc) instruction, skip it by
     // advancing RIP by one byte and resume execution. This keeps the boot

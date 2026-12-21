@@ -1203,7 +1203,7 @@ fn main() {
     // provenance: reimplemented — evidence: analysis/reports/exe-runtime-cluster.c
     {
         let page = 0x152876000usize;
-        unsafe { mprotect(page, 0x2000, 7) }; // PROT_READ|WRITE|EXEC
+        unsafe { mprotect(page, 0x1000, 7) }; // PROT_READ|WRITE|EXEC
         unsafe {
             *(0x152876720usize as *mut usize) = 1; // fake HMODULE (non-zero)
             *(0x152876728usize as *mut u32) = 2;   // mode: present
@@ -1228,6 +1228,11 @@ fn main() {
             unsafe { *(0x152876730usize as *const usize) },
             unsafe { *(0x152876748usize as *const usize) },
             unsafe { *(0x152876750usize as *const usize) });
+        // Arm the watch page read-only so any write (including to 0x152876748)
+        // traps and reports the offending RIP. provenance: diagnostic.
+        unsafe { mprotect(page, 0x1000, 1) }; // PROT_READ
+        segv::WATCH_PAGE.store(page as u64, std::sync::atomic::Ordering::Relaxed);
+        eprintln!("[run.rs] watch armed on page 0x{page:x}");
     }
 
     println!("\n## Mapping\n");
