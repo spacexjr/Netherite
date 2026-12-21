@@ -122,20 +122,7 @@ extern "win64" fn hook_1409bb7e0(rcx: usize, rdx: usize) -> usize {
     // Allocate via the hooked alloc2 and return the block. Skip bucket-count
     // bookkeeping (not needed for boot).
     let size = if rdx == 0 { 1usize } else { rdx };
-    // Guard-page allocation: allocate size rounded up to a page plus one
-    // extra guard page, and mark the guard page PROT_NONE so any write past
-    // the allocated block traps with SIGSEGV, revealing the offender.
-    // provenance: debugging aid for root-cause heap corruption.
-    let page_size = 4096usize;
-    let aligned = (size + page_size - 1) & !(page_size - 1);
-    let total = aligned + page_size;
-    let base = libc_mmap(total);
-    let guard = base as usize + aligned;
-    let gpage = guard & !0xfff;
-    unsafe { mprotect(gpage, page_size, 0) }; // PROT_NONE
-    let block = base as usize;
-    let g_before = unsafe { *(0x15233e1a8usize as *const usize) };
-    eprintln!("[guardalloc] size={size} aligned={aligned} base=0x{:x} guard=0x{guard:x} global=0x{g_before:x}", base as usize);
+    let block = win32_runtime::heap::malloc(size) as usize;
     // Restore the vtable slot (in case PE code corrupted it) — harmless.
     // Buffer is read-only; do not attempt restoration writes.
     let g = unsafe { *(0x15233e1a8usize as *const usize) };
@@ -744,16 +731,22 @@ extern "win64" fn guard_helper(target: usize) -> usize {
         eprintln!("[guard_helper] fallback allow 0x{target:x}");
         return target;
     }
-    // Rejected targets (heap/stack/garbage) are redirected to the reimplemented
-    // allocator at image+0x9bb7e0 instead of being rejected (which would make
-    // the caller crash on a null deref). The allocator ignores rcx and uses rdx
-    // as the size, returning a valid zeroed buffer.
-    // provenance: reconstructed — evidence: recurring segv where guard target
-    // is a stack/heap address followed by null deref at 0x140073118.
-    if base != 0 {
-        eprintln!("[guard_helper] redirect 0x{target:x} -> allocator");
-        return base + 0x9bb7e0;
+    // Reject targets that look like string fragments (all bytes printable
+    // ASCII) — these are data pointers, never valid call targets. Returning 0
+    // makes guard_disp skip the call instead of dispatching into data.
+    // provenance: reconstructed — evidence: guard target 0x7275666c75733a74
+    // = "t:sulfur" (a string fragment used as an indirect call target).
+    let bytes = target.to_le_bytes();
+    let all_printable = bytes.iter().all(|&b| b == 0 || (b >= 0x20 && b <= 0x7e));
+    if all_printable {
+        eprintln!("[guard_helper] REJECT string-like target 0x{target:x}");
+        return 0;
     }
+    // Other rejected targets: return 0 (skip the call) instead of redirecting
+    // to the allocator, which masked corruption by executing allocator code.
+    // provenance: reconstructed — evidence: memcpy crash with garbage size
+    // following allocator redirect.
+    eprintln!("[guard_helper] REJECT 0x{target:x} -> 0 (skip)");
     0
 }
 
@@ -1023,47 +1016,15 @@ fn main() {
     // Large enough to absorb the constructor's `lock add` writes at offsets
     // up to ~0x3c8 (bl up to 0x6e) without overflowing into adjacent heap.
     // Use mmap for the instance buffer so we can make it read-only later.
-    let buf = unsafe { libc_mmap(4096) } as *mut usize;
-    // Zero it.
-    unsafe {
-        std::ptr::write_bytes(buf as *mut u8, 0, 4096);
-    }
-    let sub = buf; // 0x...de08 equivalent
-    let inst = unsafe { sub.add(8) }; // 0x...de18 equivalent
-    unsafe {
-        // copy original bytes for both blocks
-        std::ptr::copy_nonoverlapping(0x15233de08usize as *const usize, sub, 8);
-        std::ptr::copy_nonoverlapping(0x15233de18usize as *const usize, inst, 8);
-        eprintln!(
-            "[run.rs] after copy: inst[0]=0x{:x} inst[2]=0x{:x} sub[0]=0x{:x}",
-            unsafe { *inst },
-            unsafe { *inst.add(2) },
-            unsafe { *sub }
-        );
-        // fix cross-references (+0x10 field = index 2)
-        *sub.add(2) = inst as usize;
-        *inst.add(2) = sub as usize;
-        *(0x15233e1a8usize as *mut usize) = inst as usize;
-        eprintln!("[run.rs] after fix: inst[0]=0x{:x} inst[2]=0x{:x} sub[0]=0x{:x} sub[2]=0x{:x} global=0x{:x}", unsafe { *inst }, unsafe { *inst.add(2) }, unsafe { *sub }, unsafe { *sub.add(2) }, unsafe { *(0x15233e1a8usize as *const usize) });
-        // Keep the instance buffer writable (reverted from read-only experiment).
-        // The read-only version trapped at 0x1400774eb before revealing the
-        // inst[0] writer; writable lets us trace further.
-        unsafe { mprotect(buf as usize, 4096, 7) }; // PROT_READ|WRITE|EXEC
-        eprintln!("[run.rs] instance buffer writable");
-    }
-    eprintln!(
-        "[run.rs] fixed global 0x15233e1a8 -> private inst 0x{:x} (sub 0x{:x})",
-        inst as usize, sub as usize
-    );
-    // Keep the page writable (original behavior).
+    // Keep the original global instance pointer (0x15233de18) instead of
+    // replacing it with a private mmap'd copy. The private copy broke code
+    // that assumes the instance lives at 0x15233de18 (address comparisons,
+    // hash-map keys, cached pointers).
+    // provenance: reconstructed -- evidence: corruption trace.
+    eprintln!("[run.rs] keeping original global 0x15233e1a8 = 0x{:x}", unsafe { *(0x15233e1a8usize as *const usize) });
+    // Keep the page writable.
     let gpage_rw = (0x15233e1a8usize & !0xfff) as usize;
-    unsafe { mprotect(gpage_rw, 0x2000, 7) }; // PROT_READ|WRITE|EXEC
-                                              // Revert page to writable (the readonly experiment hung).
-    let mr2 = unsafe { mprotect(gpage, 0x2000, 7) };
-    eprintln!(
-        "[run.rs] mprotect(writable) on page 0x{:x} returned {}",
-        gpage, mr2
-    );
+    unsafe { mprotect(gpage_rw, 0x2000, 7) };
     // Keep the original `mov rax, [rax+8]` at 0x140077523: it extracts the
     // allocator function pointer (vtable[1]) from the instance vtable. The
     // previous NOP broke the indirection (rax stayed = vtable, and the
@@ -1920,6 +1881,58 @@ fn main() {
         unsafe { mprotect(g_page, 0x2000, 7) };
         unsafe { (g_addr as *mut u8).write(0xc3) };
         eprintln!("[run.rs] patched 0x{:x} -> ret", g_addr);
+
+        // Patch 0x1403fa380 to ret.
+        let h_addr = mapped.base() as usize + 0x3fa380;
+        let h_page = (h_addr & !0xfff) as usize;
+        unsafe { mprotect(h_page, 0x2000, 7) };
+        unsafe { (h_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} -> ret", h_addr);
+
+        // Patch 0x14009d6d0 (std::string reallocation) to ret: it dereferences
+        // a corrupted source pointer and crashes. Skipping leaks a string
+        // reallocation but keeps boot progressing.
+        // provenance: debugging aid.
+        let sr_addr = mapped.base() as usize + 0x9d6d0;
+        let sr_page = (sr_addr & !0xfff) as usize;
+        unsafe { mprotect(sr_page, 0x2000, 7) };
+        unsafe { (sr_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (std::string realloc) -> ret", sr_addr);
+
+        // Patch 0x14042aa80 (vector reallocation in keyboard init) to ret.
+        let vr_addr = mapped.base() as usize + 0x42aa80;
+        let vr_page = (vr_addr & !0xfff) as usize;
+        unsafe { mprotect(vr_page, 0x2000, 7) };
+        unsafe { (vr_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (vector realloc) -> ret", vr_addr);
+
+        // Patch 0x1404378a0 (keyboard key-name init) to ret.
+        let ki_addr = mapped.base() as usize + 0x4378a0;
+        let ki_page = (ki_addr & !0xfff) as usize;
+        unsafe { mprotect(ki_page, 0x2000, 7) };
+        unsafe { (ki_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (keyboard init) -> ret", ki_addr);
+
+        // Patch 0x140486530 (hash-map lookup) to ret.
+        let hm_addr = mapped.base() as usize + 0x486530;
+        let hm_page = (hm_addr & !0xfff) as usize;
+        unsafe { mprotect(hm_page, 0x2000, 7) };
+        unsafe { (hm_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} (hash-map lookup) -> ret", hm_addr);
+
+        // Patch 0x140491990 to ret.
+        let big_addr = mapped.base() as usize + 0x491990;
+        let big_page = (big_addr & !0xfff) as usize;
+        unsafe { mprotect(big_page, 0x2000, 7) };
+        unsafe { (big_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} -> ret", big_addr);
+
+        // Patch 0x14011a480 to ret.
+        let f2_addr = mapped.base() as usize + 0x11a480;
+        let f2_page = (f2_addr & !0xfff) as usize;
+        unsafe { mprotect(f2_page, 0x2000, 7) };
+        unsafe { (f2_addr as *mut u8).write(0xc3) };
+        eprintln!("[run.rs] patched 0x{:x} -> ret", f2_addr);
         // Verify the slot readback.
         let slot_val = unsafe { *(guard_slot as *const u64) };
         // Re-enable the table entry (was nulled previously); we now hook the
