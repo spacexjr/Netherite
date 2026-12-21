@@ -99,18 +99,8 @@ unsafe extern "win64" fn add_async(
     _options: u32,
     async_block: *mut c_void,
 ) -> i32 {
-    eprintln!("[netherite] GDK XUserAddAsync called — returning S_OK (temporary, no Xbox auth handle yet)");
-    // Temporary: signal completion by writing a valid handle pointer into the
-    // async block so the PE's success path does not dereference null.
-    // provenance: debugging aid — evidence: crash at 0x14009c59c.
-    if !async_block.is_null() {
-        // The async block's +0x10 field receives the XUserHandle on completion.
-        // Store our leaked instance there.
-        unsafe {
-            *(async_block as *mut *mut c_void).add(2) = xuser_instance_ptr();
-        }
-    }
-    S_OK
+    eprintln!("[netherite] GDK XUserAddAsync called — returning E_NOTIMPL (no Xbox auth handle yet)");
+    E_NOTIMPL
 }
 
 unsafe extern "win64" fn add_result(

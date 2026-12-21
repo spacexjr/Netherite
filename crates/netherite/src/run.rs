@@ -2873,6 +2873,26 @@ fn main() {
             unsafe { *(va as *mut u8) = 0xc3 };
             eprintln!("[run.rs] patched helper 0x{:x} -> ret", va);
         }
+        // NOP the call to 0x14009cb60 at 0x14007bf54 (returns garbage, crashes).
+        // provenance: debugging aid — evidence: crash rip=0x14009ccc0.
+        {
+            let va = mapped.base() as usize + 0x7bf54usize;
+            let page = va & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..5usize {
+                unsafe { *((va + i) as *mut u8) = 0x90 };
+            }
+            eprintln!("[run.rs] nopped call at 0x{:x}", va);
+        }
+        // Neutralise function 0x14009c590 (180 bytes) that crashes in error path.
+        // provenance: debugging aid — evidence: crash rip=0x14009c59c.
+        {
+            let va = mapped.base() as usize + 0x9c590usize;
+            let page = va & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(va as *mut u8) = 0xc3 };
+            eprintln!("[run.rs] patched 0x{:x} -> ret", va);
+        }
 
         // Set the global map (0x1528c20c8) so that ANY indirect/virtual call
         // through it becomes a no-op (ret), regardless of how the PE uses it:
