@@ -2893,6 +2893,25 @@ fn main() {
             unsafe { *(va as *mut u8) = 0xc3 };
             eprintln!("[run.rs] patched 0x{:x} -> ret", va);
         }
+        // Patch int3 at 0x14009d0d1 to jump to the function epilogue at
+        // 0x14009d093, so the error path returns cleanly instead of falling
+        // through into padding and corrupting the stack.
+        // provenance: debugging aid — evidence: SIGTRAP at 0x14009d0d1.
+        {
+            let va = mapped.base() as usize + 0x9d0d1usize;
+            let page = va & !0xfff;
+            let mr = unsafe { mprotect(page, 0x1000, 7) };
+            eprintln!("[run.rs] mprotect(page=0x{:x}) = {}", page, mr);
+            // jmp rel32 to 0x14009d093
+            unsafe { *(va as *mut u8) = 0xe9 };
+            let target = mapped.base() as usize + 0x9d093usize;
+            let offset = (target as isize) - (va as isize) - 5;
+            let off_bytes = (offset as i32).to_le_bytes();
+            for i in 0..4usize {
+                unsafe { *((va + 1 + i) as *mut u8) = off_bytes[i] };
+            }
+            eprintln!("[run.rs] patched int3 at 0x{:x} -> jmp to 0x{:x}", va, target);
+        }
 
         // Set the global map (0x1528c20c8) so that ANY indirect/virtual call
         // through it becomes a no-op (ret), regardless of how the PE uses it:

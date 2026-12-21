@@ -99,8 +99,15 @@ unsafe extern "win64" fn add_async(
     _options: u32,
     async_block: *mut c_void,
 ) -> i32 {
-    eprintln!("[netherite] GDK XUserAddAsync called — returning E_NOTIMPL (no Xbox auth handle yet)");
-    E_NOTIMPL
+    eprintln!("[netherite] GDK XUserAddAsync called — returning S_OK (success path)");
+    // Set the state byte to completed (2) so FUN_140079a70 takes the
+    // completed path instead of the pending path.
+    // The global state byte is at 0x1528c1098.
+    unsafe {
+        let state_ptr = 0x1528c1098usize as *mut u8;
+        *state_ptr = 2;
+    }
+    S_OK
 }
 
 unsafe extern "win64" fn add_result(
@@ -233,10 +240,16 @@ unsafe extern "win64" fn slot_073b_0x18(_this: *mut c_void, out: *mut *mut c_voi
     ptr as *mut c_void
 }
 
-// slot-specific logging stubs for tracked slots
-unsafe extern "win64" fn slot_0x18(_this: *mut c_void, _a: *mut c_void, _b: *mut c_void) -> i32 {
-    eprintln!("[netherite] GDK XUser vtable 0x18 called — not implemented");
-    E_NOTIMPL
+// slot 0x18: XUserGetHandle (or duplicate). Returns S_OK with a leaked
+// instance handle so the PE can progress past the async result extraction.
+// provenance: reconstructed — evidence: FUN_140079a70 disassembly (slot 0x18
+// called at 0x140079b0e to duplicate the XUserHandle).
+unsafe extern "win64" fn slot_0x18(_this: *mut c_void, _a: *mut c_void, out: *mut *mut c_void) -> i32 {
+    eprintln!("[netherite] GDK XUser vtable 0x18 called — returning leaked handle");
+    if !out.is_null() {
+        unsafe { *out = xuser_instance_ptr() };
+    }
+    S_OK
 }
 // provenance: reconstructed — evidence: analysis/reports/exe-xuser-unknown-slots.c (slot 0x28: 2 user args, HRESULT)
 unsafe extern "win64" fn slot_0x28(_this: *mut c_void, a: *mut c_void, b: *mut c_void) -> i32 {
@@ -399,9 +412,9 @@ fn build_e349_vtable() -> *const c_void {
     Box::leak(v).as_ptr() as *const c_void
 }
 
-unsafe extern "win64" fn slot_073b_3(_this: *mut c_void) -> *mut c_void {
-    eprintln!("[netherite] GDK 073B vtable slot 3 called — not implemented");
-    Box::leak(Box::new([0u8; 64])).as_mut_ptr() as *mut c_void
+unsafe extern "win64" fn slot_073b_3(_this: *mut c_void, _async: *mut c_void, _wait: u8) -> i32 {
+    eprintln!("[netherite] GDK 073B vtable slot 3 (0x18) called — XAsyncGetStatus, returning S_OK");
+    0 // S_OK
 }
 
 unsafe extern "win64" fn slot_073b_4(_this: *mut c_void) -> *mut c_void {
