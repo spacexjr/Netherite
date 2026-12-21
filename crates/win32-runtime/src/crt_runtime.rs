@@ -132,6 +132,10 @@ pub extern "win64" fn exit(status: i32) -> ! {
 pub extern "win64" fn exit_impl(status: i32) -> ! {
     let caller = EXIT_CALLER.load(std::sync::atomic::Ordering::SeqCst);
     eprintln!("[netherite] crt: exit({}) called, caller=0x{:x} (image+0x{:x})", status, caller, caller.wrapping_sub(0x140000000));
+    eprintln!("[netherite] crt: exit: 152876708={} 152876720=0x{:x} 152876748=0x{:x}",
+        unsafe { *(0x152876708usize as *const u8) },
+        unsafe { *(0x152876720usize as *const usize) },
+        unsafe { *(0x152876748usize as *const usize) });
     run_all_handlers();
     std::process::exit(status)
 }

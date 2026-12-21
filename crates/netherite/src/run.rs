@@ -1220,7 +1220,9 @@ fn main() {
             *(0x152876758usize as *mut usize) =
                 win32_runtime::gdkruntime::uninitialize_api_impl as *const () as usize;
         }
-        eprintln!("[run.rs] XGameRuntime globals: 152876720=0x{:x} 152876728={} 152876730=0x{:x} 152876748=0x{:x} 152876750=0x{:x}",
+        eprintln!("[run.rs] XGameRuntime globals: 152876708={} 152876709={} 152876720=0x{:x} 152876728={} 152876730=0x{:x} 152876748=0x{:x} 152876750=0x{:x}",
+            unsafe { *(0x152876708usize as *const u8) },
+            unsafe { *(0x152876709usize as *const u8) },
             unsafe { *(0x152876720usize as *const usize) },
             unsafe { *(0x152876728usize as *const u32) },
             unsafe { *(0x152876730usize as *const usize) },
