@@ -70,3 +70,14 @@ Observations:
 ## Honest status
 
 The Win32 Runtime covers every win-family symbol the EXE imports (real code or explicit-failure stub). The remaining gate to the main menu is **not** a missing Win32 export; it is a null-vtable / C++-EH crash in the PE's own code that still needs to be traced. This task is therefore not complete; the blocker and the next probe are documented above.
+
+## Update: write-watch on global map (0x1528c20c8)
+
+Made the page containing the global map read-only. The first write trapped:
+- Writing RIP: `0x140149933` (RVA `0x149933`), a leaf function (no pdata entry).
+- Instruction: `pxor xmm0,xmm0` + `movups xmmword ptr [rip+0x12778756], xmm0` (zeroing a 16-byte global at `0x1528c2094`, just before the map).
+- Fault address: `0x1528c2090`.
+
+The map's first 16 qwords were all zero before this write and the map is zero in the image, so the null-vtable dispatch is not caused by this writer. The crash at `rip=0x8` is a virtual call on an already-zero vtable pointer. The page-level trap only catches writes to the whole page, so it cannot isolate the (non-existent) map write; byte-level watchpoints (ptrace) are not available in this environment.
+
+Remaining blocker unchanged: find the virtual-call site that dereferences the zero vtable of the map object (rcx=0x1528c20c8). Candidate next probe: instrument the bulk-patched ranges' neighbours or use REA/Ghidra to find callers of the map's slot accessors.
