@@ -72,6 +72,12 @@ const IID_STORE: Guid = Guid {
     data3: 0x448C,
     data4: [0xB9, 0x2B, 0x39, 0x60, 0xFB, 0x5B, 0xD3, 0x0C],
 };
+const IID_XPACKAGE: Guid = Guid {
+    data1: 0xAF40_6016,
+    data2: 0xE850,
+    data3: 0x4AA8,
+    data4: [0xA8, 0x8D, 0x2F, 0x3D, 0xCB, 0x9D, 0xAC, 0x7E],
+};
 
 fn guid_eq(a: &Guid, b: &Guid) -> bool {
     a.data1 == b.data1 && a.data2 == b.data2 && a.data3 == b.data3 && a.data4 == b.data4
@@ -779,6 +785,11 @@ struct StoreInstance {
     vtable: *const c_void,
 }
 
+#[repr(C)]
+struct XPackageInstance {
+    vtable: *const c_void,
+}
+
 static XUSER_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 static HIDDEN_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 static E349_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
@@ -786,6 +797,8 @@ static I073B_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new
 static B884_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 static STORE_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 static STORE_VTABLE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+static XPACKAGE_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+static XPACKAGE_VTABLE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 
 fn load_xuid() -> u64 {
     let dir = std::env::var("NETHERITE_GAME_DIR")
@@ -860,6 +873,42 @@ fn store_instance_ptr() -> *mut c_void {
     }) as *mut c_void
 }
 
+fn xpackage_vtable_ptr() -> *const c_void {
+    *XPACKAGE_VTABLE_PTR.get_or_init(|| build_xpackage_vtable() as usize) as *const c_void
+}
+
+fn xpackage_instance_ptr() -> *mut c_void {
+    *XPACKAGE_INSTANCE_PTR.get_or_init(|| {
+        let b = Box::new(XPackageInstance {
+            vtable: xpackage_vtable_ptr(),
+        });
+        Box::leak(b) as *mut XPackageInstance as *mut c_void as usize
+    }) as *mut c_void
+}
+
+unsafe extern "win64" fn xpackage_qi(_this: *mut c_void, _riid: *const Guid, ppv: *mut *mut c_void) -> i32 {
+    if !ppv.is_null() {
+        unsafe { *ppv = std::ptr::null_mut() };
+    }
+    E_NOINTERFACE
+}
+
+unsafe extern "win64" fn xpackage_add_ref(_this: *mut c_void) -> u32 { 1 }
+unsafe extern "win64" fn xpackage_release(_this: *mut c_void) -> u32 { 0 }
+
+unsafe extern "win64" fn xpackage_slot_default(_this: *mut c_void, _a: *mut c_void, _b: *mut c_void) -> i32 {
+    E_NOTIMPL
+}
+
+fn build_xpackage_vtable() -> *const c_void {
+    let size = 32;
+    let mut v: Vec<usize> = vec![xpackage_slot_default as *const () as usize; size];
+    v[0] = xpackage_qi as *const () as usize;
+    v[1] = xpackage_add_ref as *const () as usize;
+    v[2] = xpackage_release as *const () as usize;
+    Box::leak(v.into_boxed_slice()).as_ptr() as *const c_void
+}
+
 unsafe extern "win64" fn store_qi(_this: *mut c_void, _riid: *const Guid, ppv: *mut *mut c_void) -> i32 {
     if !ppv.is_null() {
         unsafe { *ppv = std::ptr::null_mut() };
@@ -922,6 +971,7 @@ pub extern "win64" fn query_api_impl(
         || guid_eq(&b, &IID_073B7DCB)
         || guid_eq(&b, &IID_B884675D)
         || guid_eq(&b, &IID_STORE)
+        || guid_eq(&b, &IID_XPACKAGE)
     {
         if guid_eq(&b, &IID_XUSER) {
             Some(xuser_instance_ptr())
@@ -933,6 +983,8 @@ pub extern "win64" fn query_api_impl(
             Some(b884_instance_ptr())
         } else if guid_eq(&b, &IID_STORE) {
             Some(store_instance_ptr())
+        } else if guid_eq(&b, &IID_XPACKAGE) {
+            Some(xpackage_instance_ptr())
         } else {
             Some(i073b_instance_ptr())
         }
@@ -948,6 +1000,8 @@ pub extern "win64" fn query_api_impl(
         Some(b884_instance_ptr())
     } else if guid_eq(&a, &IID_STORE) {
         Some(store_instance_ptr())
+    } else if guid_eq(&a, &IID_XPACKAGE) {
+        Some(xpackage_instance_ptr())
     } else {
         None
     };
