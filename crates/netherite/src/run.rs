@@ -1744,26 +1744,12 @@ fn main() {
             bulk_count
         );
 
-        // Neutralise the hash-table insert/rehash function at 0x1400aa840
-        // (RVA 0xaa840..0xaac66) which crashes reading a string key whose
-        // buffer is invalid (fault=0x55dcc4b12000). Making it a no-op prevents
-        // the crash; the map stays untouched (consistent with hook_140076d50
-        // skipping inserts).
-        // provenance: debugging aid — evidence: crash rip=0x1400aa8dc.
-        let aa_addr = mapped.base() as usize + 0xaa840;
-        let aa_page = aa_addr & !0xfff;
-        unsafe { mprotect(aa_page, 0x2000, 7) };
-        unsafe { (aa_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0xaa840) -> ret", aa_addr);
+        // REMOVED (2026-12-22): neutralisation of 0xaa840 — testing whether the
+        // real function can run now that hook_140076d50 skips inserts.
+        // provenance: debugging aid removal — evidence: pending test.
 
-        // Neutralise the input-related function at 0x1410ed9f0 (RVA
-        // 0x10ed9f0..0x10ef619) which null-derefs at 0x10edba4 (fault=0).
-        // provenance: debugging aid — evidence: crash rip=0x1410edba4.
-        let ie_addr = mapped.base() as usize + 0x10ed9f0;
-        let ie_page = ie_addr & !0xfff;
-        unsafe { mprotect(ie_page, 0x2000, 7) };
-        unsafe { (ie_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x10ed9f0) -> ret", ie_addr);
+        // REMOVED (2026-12-22): neutralisation of 0x10ed9f0 — testing.
+        // provenance: debugging aid removal — evidence: pending test.
 
         // Neutralise function at 0x14e931920 (RVA 0xe931920..0xe931a28) which
         // crashes (fault=0x5).
@@ -1821,14 +1807,7 @@ fn main() {
         unsafe { (f18_addr as *mut u8).write(0xc3) };
         eprintln!("[run.rs] patched 0x{:x} (0xf55a20) -> ret", f18_addr);
 
-        // Neutralise function at 0x142b8fbb0 (RVA 0x2b8fbb0) whose body SIGSEGVs
-        // at 0x2b91dd7 during boot (ALLOC_CALLER=0x2b91d1a).
-        // provenance: debugging aid — evidence: crash rip=0x142b91dd7.
-        let f19_addr = mapped.base() as usize + 0x2b8fbb0;
-        let f19_page = f19_addr & !0xfff;
-        unsafe { mprotect(f19_page, 0x2000, 7) };
-        unsafe { (f19_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x2b8fbb0) -> ret", f19_addr);
+        // REMOVED (2026-12-22): neutralisation of 0x2b8fbb0 — testing.
 
         // Neutralise function at 0x141459020 (RVA 0x1459020) whose body SIGSEGVs
         // at 0x1459043 during boot.
@@ -1839,14 +1818,7 @@ fn main() {
         unsafe { (f20_addr as *mut u8).write(0xc3) };
         eprintln!("[run.rs] patched 0x{:x} (0x1459020) -> ret", f20_addr);
 
-        // Neutralise function at 0x140076b30 (RVA 0x76b30) whose body SIGSEGVs
-        // at 0x140076bb8 during boot (fault=0x18).
-        // provenance: debugging aid — evidence: crash rip=0x140076bb8.
-        let f21_addr = mapped.base() as usize + 0x76b30;
-        let f21_page = f21_addr & !0xfff;
-        unsafe { mprotect(f21_page, 0x2000, 7) };
-        unsafe { (f21_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x76b30) -> ret", f21_addr);
+        // REMOVED (2026-12-22): neutralisation of 0x76b30 — testing.
 
         // Neutralise function at 0x14104f380 (RVA 0x104f380) whose body SIGSEGVs
         // at 0x14104f41e during boot (fault=string-like).
@@ -3307,18 +3279,7 @@ fn main() {
             vd_addr
         );
 
-        // Patch 0x1400bab70 (large init function) to return immediately: it
-        // crashes at 0x1400bd026 on a heap/instance corruption. Skipping it
-        // may skip needed init but keeps boot progressing.
-        // provenance: debugging aid.
-        let lf_addr = mapped.base() as usize + 0xbab70;
-        let lf_page = (lf_addr & !0xfff) as usize;
-        unsafe { mprotect(lf_page, 0x2000, 7) };
-        unsafe { (lf_addr as *mut u8).write(0xc3) };
-        eprintln!(
-            "[run.rs] patched 0x{:x} (large init) -> ret (no-op)",
-            lf_addr
-        );
+        // REMOVED (2026-12-22): neutralisation of 0xbab70 — testing.
 
         // Patch 0x14e933360 (map lookup) to always return the default
         // 0x1528766a8 (not-found): it crashes dereferencing a null/invalid
@@ -3408,15 +3369,7 @@ fn main() {
         unsafe { mprotect(h_page, 0x2000, 7) };
         unsafe { (h_addr as *mut u8).write(0xc3) };
         eprintln!("[run.rs] patched 0x{:x} -> ret", h_addr);
-        // NOP the null-terminator write in std::string realloc (0x14009d7a5)
-        // that crashes when r14=0. Patch: 5 bytes -> 0x90 0x90 0x90 0x90 0x90
-        let nt_addr = mapped.base() as usize + 0x9d7a5;
-        let nt_page = (nt_addr & !0xfff) as usize;
-        unsafe { mprotect(nt_page, 0x2000, 7) };
-        for i in 0..5usize {
-            unsafe { (nt_addr as *mut u8).add(i).write(0x90) }
-        }
-        eprintln!("[run.rs] NOPed null-terminator write at 0x{:x}", nt_addr);
+        // REMOVED (2026-12-22): NOP patch at 0x9d7a5 — testing.
         // Verify the slot readback.
         let slot_val = unsafe { *(guard_slot as *const u64) };
         // Re-enable the table entry (was nulled previously); we now hook the
