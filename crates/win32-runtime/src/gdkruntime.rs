@@ -79,6 +79,12 @@ const IID_XPACKAGE: Guid = Guid {
     data3: 0x4AA8,
     data4: [0xA8, 0x8D, 0x2F, 0x3D, 0xCB, 0x9D, 0xAC, 0x7E],
 };
+const IID_XBL: Guid = Guid {
+    data1: 0xB09D_803C,
+    data2: 0x2414,
+    data3: 0x4A05,
+    data4: [0x82, 0xC6, 0x66, 0xDF, 0xDC, 0x9E, 0x9A, 0x44],
+};
 
 fn guid_eq(a: &Guid, b: &Guid) -> bool {
     a.data1 == b.data1 && a.data2 == b.data2 && a.data3 == b.data3 && a.data4 == b.data4
@@ -890,6 +896,16 @@ struct XPackageInstance {
     vtable: *const c_void,
 }
 
+#[repr(C)]
+pub struct XblContextHandle {
+    pub xuid: u64,
+}
+
+#[repr(C)]
+struct XblInstance {
+    vtable: *const c_void,
+}
+
 static XUSER_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 static HIDDEN_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 static E349_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
@@ -899,6 +915,8 @@ static STORE_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new
 static STORE_VTABLE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 static XPACKAGE_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 static XPACKAGE_VTABLE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+static XBL_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+static XBL_VTABLE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 
 fn load_account() -> (u64, [u8; 64], [u8; 256]) {
     let mut gt = [0u8; 64];
@@ -996,6 +1014,72 @@ fn xpackage_instance_ptr() -> *mut c_void {
             vtable: xpackage_vtable_ptr(),
         });
         Box::leak(b) as *mut XPackageInstance as *mut c_void as usize
+    }) as *mut c_void
+}
+
+// Xbl interface (B09D803C) vtable + instance.
+unsafe extern "win64" fn xbl_qi(_this: *mut c_void, _riid: *const Guid, ppv: *mut *mut c_void) -> i32 {
+    if !ppv.is_null() { unsafe { *ppv = std::ptr::null_mut() }; }
+    E_NOINTERFACE
+}
+unsafe extern "win64" fn xbl_add_ref(_this: *mut c_void) -> u32 { 1 }
+unsafe extern "win64" fn xbl_release(_this: *mut c_void) -> u32 { 0 }
+
+unsafe extern "win64" fn xbl_slot_0x18(_this: *mut c_void, in_ctx: *mut XblContextHandle, out_ctx: *mut *mut XblContextHandle) -> i32 {
+    if out_ctx.is_null() { return E_POINTER; }
+    if in_ctx.is_null() { return E_INVALIDARG; }
+    let dup = Box::new(XblContextHandle { xuid: unsafe { (*in_ctx).xuid } });
+    unsafe { *out_ctx = Box::leak(dup) };
+    S_OK
+}
+
+unsafe extern "win64" fn xbl_slot_0x20(_this: *mut c_void, ctx: *mut XblContextHandle) {
+    if !ctx.is_null() {
+        let _ = unsafe { Box::from_raw(ctx) };
+    }
+}
+
+unsafe extern "win64" fn xbl_slot_0x40(_this: *mut c_void, user_handle: *mut c_void, out_ctx: *mut *mut XblContextHandle) -> i32 {
+    if out_ctx.is_null() { return E_POINTER; }
+    let xuid = if !user_handle.is_null() {
+        unsafe { (user_handle as *const XUserInstance).read_unaligned().xuid }
+    } else {
+        let gi = xuser_instance_ptr();
+        unsafe { (gi as *const XUserInstance).read_unaligned().xuid }
+    };
+    if xuid == 0 {
+        eprintln!("[netherite] GDK XblContextCreateHandle: no active account");
+        return E_NOTIMPL;
+    }
+    let ctx = Box::new(XblContextHandle { xuid });
+    unsafe { *out_ctx = Box::leak(ctx) };
+    S_OK
+}
+
+unsafe extern "win64" fn xbl_slot_default(_this: *mut c_void, _a: *mut c_void, _b: *mut c_void) -> i32 {
+    E_NOTIMPL
+}
+
+fn build_xbl_vtable() -> *const c_void {
+    let size = 0x220 / 8; // 68 entries
+    let mut v: Vec<usize> = vec![xbl_slot_default as *const () as usize; size];
+    v[0] = xbl_qi as *const () as usize;
+    v[1] = xbl_add_ref as *const () as usize;
+    v[2] = xbl_release as *const () as usize;
+    if 3 < v.len() { v[3] = xbl_slot_0x18 as *const () as usize; } // 0x18
+    if 4 < v.len() { v[4] = xbl_slot_0x20 as *const () as usize; } // 0x20
+    if 8 < v.len() { v[8] = xbl_slot_0x40 as *const () as usize; } // 0x40
+    Box::leak(v.into_boxed_slice()).as_ptr() as *const c_void
+}
+
+fn xbl_vtable_ptr() -> *const c_void {
+    *XBL_VTABLE_PTR.get_or_init(|| build_xbl_vtable() as usize) as *const c_void
+}
+
+fn xbl_instance_ptr() -> *mut c_void {
+    *XBL_INSTANCE_PTR.get_or_init(|| {
+        let b = Box::new(XblInstance { vtable: xbl_vtable_ptr() });
+        Box::leak(b) as *mut XblInstance as *mut c_void as usize
     }) as *mut c_void
 }
 
@@ -1211,6 +1295,7 @@ pub extern "win64" fn query_api_impl(
         || guid_eq(&b, &IID_B884675D)
         || guid_eq(&b, &IID_STORE)
         || guid_eq(&b, &IID_XPACKAGE)
+        || guid_eq(&b, &IID_XBL)
     {
         if guid_eq(&b, &IID_XUSER) {
             Some(xuser_instance_ptr())
@@ -1224,6 +1309,8 @@ pub extern "win64" fn query_api_impl(
             Some(store_instance_ptr())
         } else if guid_eq(&b, &IID_XPACKAGE) {
             Some(xpackage_instance_ptr())
+        } else if guid_eq(&b, &IID_XBL) {
+            Some(xbl_instance_ptr())
         } else {
             Some(i073b_instance_ptr())
         }
@@ -1241,6 +1328,8 @@ pub extern "win64" fn query_api_impl(
         Some(store_instance_ptr())
     } else if guid_eq(&a, &IID_XPACKAGE) {
         Some(xpackage_instance_ptr())
+    } else if guid_eq(&a, &IID_XBL) {
+        Some(xbl_instance_ptr())
     } else {
         None
     };
