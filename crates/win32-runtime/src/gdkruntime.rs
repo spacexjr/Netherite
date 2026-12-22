@@ -479,13 +479,23 @@ unsafe extern "win64" fn slot_0xb8(
     }
     S_OK
 }
-// provenance: reconstructed — evidence: analysis/reports/exe-xuser-unknown-slots.c (slot 0xc0: 2 user args, HRESULT)
-unsafe extern "win64" fn slot_0xc0(_this: *mut c_void, a: *mut c_void, b: *mut c_void) -> i32 {
-    eprintln!(
-        "[netherite] GDK XUser vtable 0xc0 called (a=0x{:x}, b=0x{:x}) — not implemented",
-        a as usize, b as usize
-    );
-    E_NOTIMPL
+// slot 0xc0 — XUserGetTokenAndSignatureResultSize: (async, out_size).
+unsafe extern "win64" fn slot_0xc0(_this: *mut c_void, async_block: *mut c_void, out_size: *mut usize) -> i32 {
+    if out_size.is_null() {
+        return E_POINTER;
+    }
+    let gi = xuser_instance_ptr();
+    let token_ptr = unsafe { (gi as *const XUserInstance).cast::<u8>().add(80) };
+    let token_len = unsafe {
+        let mut len = 0;
+        while len < 255 && *token_ptr.add(len) != 0 {
+            len += 1;
+        }
+        len
+    };
+    let data_size = 4 * 8usize;
+    unsafe { *out_size = data_size + token_len + 1 };
+    S_OK
 }
 // slot 0xc8 — XUserGetGamertag: HRESULT(handle, component, size, buf, used).
 unsafe extern "win64" fn slot_0xc8(
@@ -1032,6 +1042,21 @@ struct StoreContextHandle {
     _dummy: u64,
 }
 
+// XStoreGameLicense layout (from xgameruntime/xstore.idl).
+#[repr(C)]
+struct XStoreGameLicense {
+    sku_store_id: [u8; 18],
+    is_active: u8,
+    is_trial_owned_by_this_user: u8,
+    is_disc_license: u8,
+    is_trial: u8,
+    _pad0: [u8; 2],
+    trial_time_remaining_in_seconds: u32,
+    trial_unique_id: [u8; 64],
+    _pad1: [u8; 4],
+    expiration_date: i64,
+}
+
 unsafe extern "win64" fn store_slot_0x18(
     _this: *mut c_void,
     _user: *mut c_void,
@@ -1077,6 +1102,58 @@ unsafe extern "win64" fn store_slot_async(
     S_OK
 }
 
+unsafe extern "win64" fn store_slot_0xe0(
+    _this: *mut c_void,
+    _ctx: *mut c_void,
+    async_block: *mut c_void,
+) -> i32 {
+    // XStoreQueryGameLicenseAsync: schedule callback, return S_OK.
+    if !async_block.is_null() {
+        let cb: Option<unsafe extern "system" fn(*mut c_void)> = unsafe {
+            let slot = async_block.add(0x18) as *const usize;
+            let raw = *slot;
+            if raw == 0 { None } else {
+                Some(std::mem::transmute::<usize, unsafe extern "system" fn(*mut c_void)>(raw))
+            }
+        };
+        if let Some(callback) = cb {
+            let port = task_queue::create_dispatch_port();
+            let ab = async_block as usize;
+            let _ = task_queue::submit_to_port(&port, move || {
+                unsafe { callback(ab as *mut c_void) };
+            });
+            let _ = task_queue::dispatch_port(&port, std::time::Duration::from_millis(10), 1);
+        }
+    }
+    S_OK
+}
+
+unsafe extern "win64" fn store_slot_0xe8(
+    _this: *mut c_void,
+    async_block: *mut c_void,
+    license: *mut XStoreGameLicense,
+) -> i32 {
+    // XStoreQueryGameLicenseResult: fill license with active status.
+    if license.is_null() {
+        return E_POINTER;
+    }
+    let (xuid, _, _) = load_account();
+    let owned = xuid != 0;
+    unsafe {
+        let l = &mut *license;
+        // skuStoreId: leave empty (zeros)
+        for b in l.sku_store_id.iter_mut() { *b = 0; }
+        l.is_active = if owned { 1 } else { 0 };
+        l.is_trial_owned_by_this_user = 0;
+        l.is_disc_license = 0;
+        l.is_trial = 0;
+        l.trial_time_remaining_in_seconds = 0;
+        for b in l.trial_unique_id.iter_mut() { *b = 0; }
+        l.expiration_date = 0;
+    }
+    S_OK
+}
+
 fn build_store_vtable() -> *const c_void {
     let size = 64;
     let mut v: Vec<usize> = vec![store_slot_default as *const () as usize; size];
@@ -1090,6 +1167,8 @@ fn build_store_vtable() -> *const c_void {
     v[6] = store_slot_async as *const () as usize;     // 0x30 async
     v[8] = store_slot_async as *const () as usize;     // 0x40 async
     v[9] = store_slot_async as *const () as usize;     // 0x48 async
+    v[28] = store_slot_0xe0 as *const () as usize;    // 0xe0 QueryGameLicenseAsync
+    v[29] = store_slot_0xe8 as *const () as usize;    // 0xe8 QueryGameLicenseResult
     Box::leak(v.into_boxed_slice()).as_ptr() as *const c_void
 }
 
