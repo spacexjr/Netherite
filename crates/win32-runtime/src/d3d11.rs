@@ -151,15 +151,32 @@ unsafe extern "system" fn dev_create_texture3d(
 }
 unsafe extern "system" fn dev_create_srv(
     _this: *mut c_void,
-    _a: *const c_void,
-    _b: *const c_void,
+    resource: *const c_void,
+    _desc: *const c_void,
     pp_srv: *mut *mut c_void,
 ) -> HRESULT {
     eprintln!("[netherite] D3D11 CreateShaderResourceView");
+    // If the resource has a Vulkan image handle, create an image view for it.
+    let mut vk_handle: u64 = 0;
+    if !resource.is_null() {
+        unsafe {
+            if let Some(&img) = D3D_RESOURCE_VK.get(&(resource as usize)) {
+                if !GLOBAL_GRAPHICS.is_null() {
+                    let g = &*GLOBAL_GRAPHICS;
+                    if let Ok(v) = g.create_image_view(img, 37, 1) {
+                        vk_handle = v;
+                    }
+                }
+            }
+        }
+    }
     let obj = Box::new(ComInstance {
         vtable: std::ptr::null(),
     });
     let ptr = Box::leak(obj) as *mut ComInstance as *mut c_void;
+    if vk_handle != 0 {
+        unsafe { D3D_RESOURCE_VK.insert(ptr as usize, vk_handle); }
+    }
     if !pp_srv.is_null() {
         unsafe { *pp_srv = ptr };
     }
@@ -175,15 +192,27 @@ unsafe extern "system" fn dev_create_uav(
 }
 unsafe extern "system" fn dev_create_rtv(
     _this: *mut c_void,
-    _resource: *mut c_void,
+    resource: *mut c_void,
     _desc: *const c_void,
     pp_rtv: *mut *mut c_void,
 ) -> HRESULT {
     eprintln!("[netherite] D3D11 CreateRenderTargetView");
+    // Reuse the resource's Vulkan handle (image) for the RTV.
+    let mut vk_handle: u64 = 0;
+    if !resource.is_null() {
+        unsafe {
+            if let Some(&h) = D3D_RESOURCE_VK.get(&(resource as usize)) {
+                vk_handle = h;
+            }
+        }
+    }
     let obj = Box::new(ComInstance {
         vtable: std::ptr::null(),
     });
     let ptr = Box::leak(obj) as *mut ComInstance as *mut c_void;
+    if vk_handle != 0 {
+        unsafe { D3D_RESOURCE_VK.insert(ptr as usize, vk_handle); }
+    }
     if !pp_rtv.is_null() {
         unsafe { *pp_rtv = ptr };
     }
