@@ -131,11 +131,18 @@ pub extern "win64" fn exit(status: i32) -> ! {
 
 pub extern "win64" fn exit_impl(status: i32) -> ! {
     let caller = EXIT_CALLER.load(std::sync::atomic::Ordering::SeqCst);
-    eprintln!("[netherite] crt: exit({}) called, caller=0x{:x} (image+0x{:x})", status, caller, caller.wrapping_sub(0x140000000));
-    eprintln!("[netherite] crt: exit: 152876708={} 152876720=0x{:x} 152876748=0x{:x}",
+    eprintln!(
+        "[netherite] crt: exit({}) called, caller=0x{:x} (image+0x{:x})",
+        status,
+        caller,
+        caller.wrapping_sub(0x140000000)
+    );
+    eprintln!(
+        "[netherite] crt: exit: 152876708={} 152876720=0x{:x} 152876748=0x{:x}",
         unsafe { *(0x152876708usize as *const u8) },
         unsafe { *(0x152876720usize as *const usize) },
-        unsafe { *(0x152876748usize as *const usize) });
+        unsafe { *(0x152876748usize as *const usize) }
+    );
     run_all_handlers();
     std::process::exit(status)
 }
@@ -206,7 +213,8 @@ pub extern "win64" fn invalid_parameter_noinfo_noreturn() -> ! {
 }
 
 /// `void _invoke_watson(const wchar_t *, const wchar_t *, const wchar_t *, unsigned int, uintptr_t)`
-static INVOKE_WATSON_CALLER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static INVOKE_WATSON_CALLER: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
 
 #[unsafe(naked)]
 pub extern "win64" fn invoke_watson(
@@ -272,7 +280,10 @@ pub extern "win64" fn invoke_watson_impl(
         expr, func, file_str, line
     );
     let caller = INVOKE_WATSON_CALLER.load(std::sync::atomic::Ordering::SeqCst);
-    eprintln!("[netherite] crt: invoke_watson caller=0x{caller:x} (image+0x{:x})", caller.wrapping_sub(0x140000000));
+    eprintln!(
+        "[netherite] crt: invoke_watson caller=0x{caller:x} (image+0x{:x})",
+        caller.wrapping_sub(0x140000000)
+    );
     let _ = std::io::Write::flush(&mut std::io::stderr());
     // Return instead of aborting to allow boot to progress past invalid-
     // parameter detections in the PE. provenance: debugging aid.

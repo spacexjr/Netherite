@@ -244,7 +244,11 @@ unsafe extern "win64" fn slot_073b_0x18(_this: *mut c_void, out: *mut *mut c_voi
 // instance handle so the PE can progress past the async result extraction.
 // provenance: reconstructed — evidence: FUN_140079a70 disassembly (slot 0x18
 // called at 0x140079b0e to duplicate the XUserHandle).
-unsafe extern "win64" fn slot_0x18(_this: *mut c_void, _a: *mut c_void, out: *mut *mut c_void) -> i32 {
+unsafe extern "win64" fn slot_0x18(
+    _this: *mut c_void,
+    _a: *mut c_void,
+    out: *mut *mut c_void,
+) -> i32 {
     eprintln!("[netherite] GDK XUser vtable 0x18 called — returning leaked handle");
     if !out.is_null() {
         unsafe { *out = xuser_instance_ptr() };
@@ -748,7 +752,10 @@ pub extern "win64" fn query_api_impl(
     iid2: *const Guid,
     out: *mut *mut c_void,
 ) -> i32 {
-    eprintln!("[netherite] GDK QueryApiImpl ENTERED iid={:p} iid2={:p} out={:p}", iid, iid2, out);
+    eprintln!(
+        "[netherite] GDK QueryApiImpl ENTERED iid={:p} iid2={:p} out={:p}",
+        iid, iid2, out
+    );
     if iid.is_null() || iid2.is_null() || out.is_null() {
         return E_POINTER;
     }

@@ -506,8 +506,10 @@ pub extern "win64" fn cxx_frame_handler4(
         let rec = unsafe { &*record };
         eprintln!(
             "[EH4] record exception_information[0..4] = {:#x} {:#x} {:#x} {:#x}",
-            rec.exception_information[0], rec.exception_information[1],
-            rec.exception_information[2], rec.exception_information[3]
+            rec.exception_information[0],
+            rec.exception_information[1],
+            rec.exception_information[2],
+            rec.exception_information[3]
         );
         crate::x64_eh::CppExceptionParameters {
             magic_number: rec.exception_information[0] as u32,

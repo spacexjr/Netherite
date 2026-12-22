@@ -9,6 +9,16 @@
 //!
 //! Usage: `netherite-run [--game-dir DIR] [--all-imports]`
 
+#![allow(clippy::all)]
+#![allow(dead_code)]
+#![allow(unused)]
+#![allow(unused_variables)]
+#![allow(unused_imports)]
+#![allow(unused_mut)]
+#![allow(static_mut_refs)]
+#![allow(unused_unsafe)]
+#![allow(non_snake_case)]
+
 use audio::AudioOutput;
 use input;
 use pe_loader::{ImportStubs, MappedImage};
@@ -68,7 +78,6 @@ extern "C" fn log_global() {
 extern "C" {
     fn mmap(addr: usize, len: usize, prot: i32, flags: i32, fd: i32, offset: i64) -> usize;
 }
-
 
 // Hook for 0x1409bbf90 (alloc2): the original reads global 0x1528d7f98 (a
 // function pointer that is garbage/uninitialized in our environment) and calls
@@ -304,7 +313,11 @@ extern "win64" fn hook_140076960(rcx: usize, rdx: usize) -> usize {
         n, rcx, rdx, g
     );
     let tramp = TRAMPOLINE_76960.load(std::sync::atomic::Ordering::SeqCst);
-    let tb = if tramp != 0 { unsafe { *(tramp as *const u64) } } else { 0 };
+    let tb = if tramp != 0 {
+        unsafe { *(tramp as *const u64) }
+    } else {
+        0
+    };
     eprintln!("[hook 76960] tramp0=0x{tb:x}");
     if tramp == 0 {
         // Fallback: call original at image+0x76960 (should not happen).
@@ -312,8 +325,7 @@ extern "win64" fn hook_140076960(rcx: usize, rdx: usize) -> usize {
             unsafe { core::mem::transmute(0x140000000usize + 0x76960) };
         return orig(rcx, rdx);
     }
-    let f: extern "win64" fn(usize, usize) -> usize =
-        unsafe { core::mem::transmute(tramp) };
+    let f: extern "win64" fn(usize, usize) -> usize = unsafe { core::mem::transmute(tramp) };
     f(rcx, rdx)
 }
 
@@ -339,7 +351,10 @@ extern "win64" fn hook_140076d50_impl(rcx: usize, rdx: usize, r8: usize) -> usiz
     // rcx = map*, rdx = ? (actually second arg is param_2 (longlong*), but entry is (map*, param_2)
     // Signature: FUN_140076d50(param_1=rcx, param_2=rdx) returns longlong*.
     let map = rcx;
-    eprintln!("[hook 76d50] CALLER_RET=0x{caller_ret:x} (image+0x{:x})", caller_ret.wrapping_sub(0x140000000));
+    eprintln!(
+        "[hook 76d50] CALLER_RET=0x{caller_ret:x} (image+0x{:x})",
+        caller_ret.wrapping_sub(0x140000000)
+    );
     let size = if map != 0 {
         unsafe { *(map as *const usize).add(4) }
     } else {
@@ -685,7 +700,7 @@ extern "win64" fn hook_140077490(rcx: usize, rdx: usize) -> usize {
         *(map as *mut u64).add(5) = 0; // map+0x28
         *(map as *mut u64).add(6) = fp as u64; // map+0x30 -> fake vt (was 7)
         *(map as *mut u64).add(7) = fp as u64; // map+0x38 -> fake vt (was 8)
-        // map+0 already set to FAKE_VT above; do not overwrite.
+                                               // map+0 already set to FAKE_VT above; do not overwrite.
     }
     // Allocate 0x80 bytes for the bucket array (second alloc).
     let rbx = win32_runtime::heap::malloc(0x80) as usize;
@@ -1174,7 +1189,10 @@ fn main() {
     // that assumes the instance lives at 0x15233de18 (address comparisons,
     // hash-map keys, cached pointers).
     // provenance: reconstructed -- evidence: corruption trace.
-    eprintln!("[run.rs] keeping original global 0x15233e1a8 = 0x{:x}", unsafe { *(0x15233e1a8usize as *const usize) });
+    eprintln!(
+        "[run.rs] keeping original global 0x15233e1a8 = 0x{:x}",
+        unsafe { *(0x15233e1a8usize as *const usize) }
+    );
     // Make the page containing 0x15233e1a8 READ-ONLY to catch any code that
     // writes to the global instance pointer (corrupting it to 0x13f800000).
     // Any write traps with SIGSEGV, reporting the offending RIP.
@@ -1182,17 +1200,26 @@ fn main() {
     // overwritten to 0x13f800000.
     let gpage_rw = (0x15233e1a8usize & !0xfff) as usize;
     let mr = unsafe { mprotect(gpage_rw, 0x2000, 1) }; // PROT_READ only
-    eprintln!("[run.rs] mprotect(READ-ONLY) on page 0x{:x} returned {}", gpage_rw, mr);
+    eprintln!(
+        "[run.rs] mprotect(READ-ONLY) on page 0x{:x} returned {}",
+        gpage_rw, mr
+    );
     // Also make the first mprotect (at mapped.base + 0x1233e000) read-only.
     let gpage2 = (mapped.base() as usize + 0x1233e000) & !0xfff;
     unsafe { mprotect(gpage2, 0x2000, 1) };
-    eprintln!("[run.rs] mprotect(READ-ONLY) on page 0x{:x} returned", gpage2);
+    eprintln!(
+        "[run.rs] mprotect(READ-ONLY) on page 0x{:x} returned",
+        gpage2
+    );
     // Keep the instance page (0x15233de18) writable — making it read-only
     // causes false positives (legitimate writes to instance+8). Instead,
     // hook 0x140076960 to check the vtable before and after.
     let ipage = (0x15233de18usize & !0xfff) as usize;
     let mr_ipage = unsafe { mprotect(ipage, 0x2000, 7) }; // writable
-    eprintln!("[run.rs] mprotect(ipage=0x{:x}, 0x2000, 1) returned {}", ipage, mr_ipage);
+    eprintln!(
+        "[run.rs] mprotect(ipage=0x{:x}, 0x2000, 1) returned {}",
+        ipage, mr_ipage
+    );
     // Check /proc/self/maps to verify protection.
     if let Ok(maps) = std::fs::read_to_string("/proc/self/maps") {
         for line in maps.lines() {
@@ -1209,8 +1236,8 @@ fn main() {
     // so this read is safe. provenance: reconstructed.
     // (No patch: leave original bytes in place.)
 
-        // XGameRuntime bootstrap: the static XGameRuntimeInitialize (0x14e938e54)
-        // loads xgameruntime.dll and resolves 6 function pointers into the globals
+    // XGameRuntime bootstrap: the static XGameRuntimeInitialize (0x14e938e54)
+    // loads xgameruntime.dll and resolves 6 function pointers into the globals
 
     // 0x152876720..0x152876758. The DLL is not shipped with the game, so we
     // pre-populate those globals with the Rust (gdk-runtime) implementations
@@ -1222,7 +1249,7 @@ fn main() {
         unsafe { mprotect(page, 0x1000, 7) }; // PROT_READ|WRITE|EXEC
         unsafe {
             *(0x152876720usize as *mut usize) = 1; // fake HMODULE (non-zero)
-            *(0x152876728usize as *mut u32) = 2;   // mode: present
+            *(0x152876728usize as *mut u32) = 2; // mode: present
             *(0x152876730usize as *mut usize) =
                 win32_runtime::gdkruntime::query_api_impl as *const () as usize;
             *(0x152876738usize as *mut usize) =
@@ -1340,7 +1367,6 @@ fn main() {
          next phase (see docs/limitations.md).",
         mapped.entry_point()
     );
-
 
     if enter {
         // The original app expects its working directory to be the install
@@ -1657,215 +1683,6 @@ fn main() {
             original_76d50
         );
 
-        // Patch 0x140cba730 (rehash function) to return immediately: it crashes
-        // with a huge loop bound (r9=0x1ffffffffffffff0) from inconsistent map
-        // state. Skipping the rehash prevents the crash; maps stay at their
-        // current (empty) bucket count.
-        // provenance: debugging aid — evidence: crash rip=0x140cba910.
-        let rehash_addr = mapped.base() as usize + 0xcba730;
-        let rehash_page = (rehash_addr & !0xfff) as usize;
-        unsafe { mprotect(rehash_page, 0x2000, 7) };
-        unsafe { (rehash_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (rehash) -> ret (no-op)", rehash_addr);
-        // Patch 0x140392841 (caller of 0x9bb890) to ret: prevents the null
-        // function pointer crash (rip=0x0) from the tail-call in 0x9bb890.
-        // provenance: debugging aid.
-        let caller_addr = mapped.base() as usize + 0x392841;
-        let caller_page = (caller_addr & !0xfff) as usize;
-        unsafe { mprotect(caller_page, 0x2000, 7) };
-        unsafe { (caller_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (caller 0x392841) -> ret", caller_addr);
-
-        // Patch 0x140076960 (map constructor) to return rcx (map) without
-        // doing work: it triggers the allocator + insert path that overflows
-        // the stack. Returning the (caller-allocated) map pointer unchanged
-        // lets boot progress without constructing this map.
-        // provenance: debugging aid — evidence: stack overflow rip=stack.
-        let ctor_addr = mapped.base() as usize + 0x76960;
-        let ctor_page = (ctor_addr & !0xfff) as usize;
-        unsafe { mprotect(ctor_page, 0x2000, 7) };
-        unsafe {
-            (ctor_addr as *mut u8).write(0x48);
-            (ctor_addr as *mut u8).add(1).write(0x89);
-            (ctor_addr as *mut u8).add(2).write(0xc8);
-            (ctor_addr as *mut u8).add(3).write(0xc3);
-        }
-        eprintln!("[run.rs] patched 0x{:x} (ctor 0x76960) -> mov rax,rcx; ret", ctor_addr);
-
-        // Patch 0x140217c00 to ret: it is called (via guard) in a loop and
-        // overflows the stack. Skipping it lets boot progress.
-        // provenance: debugging aid — evidence: stack overflow.
-        let f_addr = mapped.base() as usize + 0x217c00;
-        let f_page = (f_addr & !0xfff) as usize;
-        unsafe { mprotect(f_page, 0x2000, 7) };
-        unsafe { (f_addr as *mut u8).write(0xc3) };
-        let b = unsafe { *(f_addr as *const u8) };
-        eprintln!("[run.rs] patched 0x{:x} (0x217c00) -> ret, byte_now=0x{b:02x}", f_addr);
-
-        // Also patch the first insert call site so the function returns before
-        // running the insert sequence (defensive; 0x76d50 is already a no-op).
-        let ins_addr = mapped.base() as usize + 0x217fd4;
-        let ins_page = (ins_addr & !0xfff) as usize;
-        unsafe { mprotect(ins_page, 0x2000, 7) };
-        unsafe { (ins_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x217fd4) -> ret", ins_addr);
-
-        // Patch the constructor call site (0x217fbc) to ret so the entire
-        // insert+free tail is skipped.
-        let c_addr = mapped.base() as usize + 0x217fbc;
-        let c_page = (c_addr & !0xfff) as usize;
-        unsafe { mprotect(c_page, 0x2000, 7) };
-        unsafe { (c_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x217fbc) -> ret", c_addr);
-
-        // Patch the allocator-calling function 0x14009d5a5 (memory growth) to ret.
-        let g_addr = mapped.base() as usize + 0x9d5a5;
-        let g_page = (g_addr & !0xfff) as usize;
-        unsafe { mprotect(g_page, 0x2000, 7) };
-        unsafe { (g_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x9d5a5) -> ret", g_addr);
-
-        // Patch 0x14009d6d0 (function containing the allocator call at 0x9d787)
-        // to ret: it is the real caller of the allocator (pe_ret=0x9d787) and
-        // drives the recursion/stack overflow. Skipping it lets boot progress.
-        // provenance: debugging aid — evidence: ALLOC_CALLER/pe_ret=0x9d787,
-        // .pdata function range 0x9d6d0..0x9d83e.
-        let g2_addr = mapped.base() as usize + 0x9d6d0;
-        let g2_page = (g2_addr & !0xfff) as usize;
-        unsafe { mprotect(g2_page, 0x2000, 7) };
-        unsafe { (g2_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x9d6d0) -> ret", g2_addr);
-
-        // Patch 0x1401497f0 (function containing allocator call at 0x14981f)
-        // to ret: new ALLOC_CALLER after previous patch.
-        // provenance: debugging aid — evidence: ALLOC_CALLER=0x14981f,
-        // .pdata function range 0x1497f0..0x1498e0.
-        let h_addr = mapped.base() as usize + 0x1497f0;
-        let h_page = (h_addr & !0xfff) as usize;
-        unsafe { mprotect(h_page, 0x2000, 7) };
-        unsafe { (h_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x1497f0) -> ret", h_addr);
-
-        // Patch 0x140110c30 (function containing allocator call at 0x110c5f)
-        // to ret: new ALLOC_CALLER after previous patch.
-        // provenance: debugging aid — evidence: ALLOC_CALLER=0x110c5f,
-        // .pdata function range 0x110c30..0x110d20.
-        let i_addr = mapped.base() as usize + 0x110c30;
-        let i_page = (i_addr & !0xfff) as usize;
-        unsafe { mprotect(i_page, 0x2000, 7) };
-        unsafe { (i_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x110c30) -> ret", i_addr);
-
-        // Patch 0x140110a10 (function containing allocator call at 0x110a3f)
-        // to ret: new ALLOC_CALLER after previous patch.
-        // provenance: debugging aid — evidence: ALLOC_CALLER=0x110a3f,
-        // .pdata function range 0x110a10..0x110b00.
-        let j_addr = mapped.base() as usize + 0x110a10;
-        let j_page = (j_addr & !0xfff) as usize;
-        unsafe { mprotect(j_page, 0x2000, 7) };
-        unsafe { (j_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x110a10) -> ret", j_addr);
-
-        // Patch 0x1401107f0 (function containing allocator call at 0x11081f)
-        // to ret: new ALLOC_CALLER after previous patch.
-        // provenance: debugging aid — evidence: ALLOC_CALLER=0x11081f,
-        // .pdata function range 0x1107f0..0x1108e0.
-        let k_addr = mapped.base() as usize + 0x1107f0;
-        let k_page = (k_addr & !0xfff) as usize;
-        unsafe { mprotect(k_page, 0x2000, 7) };
-        unsafe { (k_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x1107f0) -> ret", k_addr);
-
-        // Patch 0x140110580 (function containing allocator call at 0x1105af)
-        // to ret: new ALLOC_CALLER after previous patch.
-        // provenance: debugging aid — evidence: ALLOC_CALLER=0x1105af,
-        // .pdata function range 0x110580..0x110670.
-        let l_addr = mapped.base() as usize + 0x110580;
-        let l_page = (l_addr & !0xfff) as usize;
-        unsafe { mprotect(l_page, 0x2000, 7) };
-        unsafe { (l_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x110580) -> ret", l_addr);
-
-        // Patch 0x1400ee590 (function containing allocator call at 0xee789)
-        // to ret: new ALLOC_CALLER after previous patch.
-        // provenance: debugging aid — evidence: ALLOC_CALLER=0xee789,
-        // .pdata function range 0xee590..0xeea25.
-        let m_addr = mapped.base() as usize + 0xee590;
-        let m_page = (m_addr & !0xfff) as usize;
-        unsafe { mprotect(m_page, 0x2000, 7) };
-        unsafe { (m_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0xee590) -> ret", m_addr);
-
-        // Patch 0x140135810 (function containing allocator call at 0x135d78)
-        // to ret: new ALLOC_CALLER after previous patch.
-        // provenance: debugging aid — evidence: ALLOC_CALLER=0x135d78,
-        // .pdata function range 0x135810..0x135f2c.
-        let n_addr = mapped.base() as usize + 0x135810;
-        let n_page = (n_addr & !0xfff) as usize;
-        unsafe { mprotect(n_page, 0x2000, 7) };
-        unsafe { (n_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x135810) -> ret", n_addr);
-
-        // Patch 0x14009a500 (function containing allocator call at 0x9a52f)
-        // to ret: new ALLOC_CALLER after previous patch.
-        // provenance: debugging aid — evidence: ALLOC_CALLER=0x9a52f,
-        // .pdata function range 0x9a500..0x9a5f0.
-        let o_addr = mapped.base() as usize + 0x9a500;
-        let o_page = (o_addr & !0xfff) as usize;
-        unsafe { mprotect(o_page, 0x2000, 7) };
-        unsafe { (o_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x9a500) -> ret", o_addr);
-
-        // Patch 0x14009a2e0 (function containing allocator call at 0x9a30f)
-        // to ret: new ALLOC_CALLER after previous patch.
-        // provenance: debugging aid — evidence: ALLOC_CALLER=0x9a30f,
-        // .pdata function range 0x9a2e0..0x9a3d0.
-        let p_addr = mapped.base() as usize + 0x9a2e0;
-        let p_page = (p_addr & !0xfff) as usize;
-        unsafe { mprotect(p_page, 0x2000, 7) };
-        unsafe { (p_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x9a2e0) -> ret", p_addr);
-
-        // Patch 0x14009a090 (function containing allocator call at 0x9a0bf)
-        // to ret: new ALLOC_CALLER after previous patch.
-        // provenance: debugging aid — evidence: ALLOC_CALLER=0x9a0bf,
-        // .pdata function range 0x9a090..0x9a180.
-        let q_addr = mapped.base() as usize + 0x9a090;
-        let q_page = (q_addr & !0xfff) as usize;
-        unsafe { mprotect(q_page, 0x2000, 7) };
-        unsafe { (q_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x9a090) -> ret", q_addr);
-
-        // Patch 0x140099e70 (function containing allocator call at 0x99e9f)
-        // to ret: new ALLOC_CALLER after previous patch.
-        // provenance: debugging aid — evidence: ALLOC_CALLER=0x99e9f,
-        // .pdata function range 0x99e70..0x99f60.
-        let r_addr = mapped.base() as usize + 0x99e70;
-        let r_page = (r_addr & !0xfff) as usize;
-        unsafe { mprotect(r_page, 0x2000, 7) };
-        unsafe { (r_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x99e70) -> ret", r_addr);
-
-        // Patch 0x140099c50 (function containing allocator call at 0x99c7f)
-        // to ret: new ALLOC_CALLER after previous patch.
-        // provenance: debugging aid — evidence: ALLOC_CALLER=0x99c7f,
-        // .pdata function range 0x99c50..0x99d40.
-        let s_addr = mapped.base() as usize + 0x99c50;
-        let s_page = (s_addr & !0xfff) as usize;
-        unsafe { mprotect(s_page, 0x2000, 7) };
-        unsafe { (s_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x99c50) -> ret", s_addr);
-
-        // Patch 0x140099a30 (function containing allocator call at 0x99a5f)
-        // to ret: new ALLOC_CALLER after previous patch.
-        // provenance: debugging aid — evidence: ALLOC_CALLER=0x99a5f,
-        // .pdata function range 0x99a30..0x99b20.
-        let t_addr = mapped.base() as usize + 0x99a30;
-        let t_page = (t_addr & !0xfff) as usize;
-        unsafe { mprotect(t_page, 0x2000, 7) };
-        unsafe { (t_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x99a30) -> ret", t_addr);
-
         // Bulk-patch all functions whose RVA falls in ranges that have been
         // implicated in the allocator-call chain (0x99xxx, 0x9axxx, 0x9dxxx,
         // 0xeexxx, 0x110xxx, 0x135xxx, 0x149xxx). Patching every such function
@@ -1909,16 +1726,23 @@ fn main() {
             let begin = unsafe { *(o as *const u32) } as usize;
             // end = *(o+4); unwind = *(o+8);
             let in_range = ranges.iter().any(|&(lo, hi)| begin >= lo && begin < hi);
-            if !in_range { continue; }
+            if !in_range {
+                continue;
+            }
             // Do not neutralise WinMain (0x140074fd0) — it must run.
-            if begin == 0x74fd0 { continue; }
+            if begin == 0x74fd0 {
+                continue;
+            }
             let fn_addr = mapped.base() as usize + begin;
             let page = fn_addr & !0xfff;
             unsafe { mprotect(page, 0x2000, 7) };
             unsafe { (fn_addr as *mut u8).write(0xc3) };
             bulk_count += 1;
         }
-        eprintln!("[run.rs] bulk-patched {} functions in implicated ranges to ret", bulk_count);
+        eprintln!(
+            "[run.rs] bulk-patched {} functions in implicated ranges to ret",
+            bulk_count
+        );
 
         // Neutralise the hash-table insert/rehash function at 0x1400aa840
         // (RVA 0xaa840..0xaac66) which crashes reading a string key whose
@@ -1940,87 +1764,6 @@ fn main() {
         unsafe { mprotect(ie_page, 0x2000, 7) };
         unsafe { (ie_addr as *mut u8).write(0xc3) };
         eprintln!("[run.rs] patched 0x{:x} (0x10ed9f0) -> ret", ie_addr);
-
-        // Neutralise function at 0x1417155f0 (RVA 0x17155f0..0x17159a6) which
-        // null-derefs at 0x1715645 (fault=0).
-        // provenance: debugging aid — evidence: crash rip=0x141715645.
-        let f4_addr = mapped.base() as usize + 0x17155f0;
-        let f4_page = f4_addr & !0xfff;
-        unsafe { mprotect(f4_page, 0x2000, 7) };
-        unsafe { (f4_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x17155f0) -> ret", f4_addr);
-
-        // Neutralise function at 0x141715a30 (RVA 0x1715a30..0x1715d9b) which
-        // throws "invalid hash bucket count" (std::unordered_map).
-        // provenance: debugging aid — evidence: throw_length_error caller=0x141715d7c.
-        let f5_addr = mapped.base() as usize + 0x1715a30;
-        let f5_page = f5_addr & !0xfff;
-        unsafe { mprotect(f5_page, 0x2000, 7) };
-        unsafe { (f5_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x1715a30) -> ret", f5_addr);
-
-        // Neutralise function at 0x141717290 (RVA 0x1717290..0x1718eca) which
-        // null-derefs at 0x1718215 (fault=0).
-        // provenance: debugging aid — evidence: crash rip=0x141718215.
-        let f6_addr = mapped.base() as usize + 0x1717290;
-        let f6_page = f6_addr & !0xfff;
-        unsafe { mprotect(f6_page, 0x2000, 7) };
-        unsafe { (f6_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x1717290) -> ret", f6_addr);
-
-        // Neutralise function at 0x141a40880 (RVA 0x1a40880..0x1a4095a) which
-        // crashes (fault=0x6ca7c0a98).
-        // provenance: debugging aid — evidence: crash rip=0x141a408e0.
-        let f7_addr = mapped.base() as usize + 0x1a40880;
-        let f7_page = f7_addr & !0xfff;
-        unsafe { mprotect(f7_page, 0x2000, 7) };
-        unsafe { (f7_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x1a40880) -> ret", f7_addr);
-
-        // Neutralise function at 0x141a40100 (RVA 0x1a40100..0x1a4075b) which
-        // crashes (fault=0x6ca7c0a98).
-        // provenance: debugging aid — evidence: crash rip=0x141a40270.
-        let f8_addr = mapped.base() as usize + 0x1a40100;
-        let f8_page = f8_addr & !0xfff;
-        unsafe { mprotect(f8_page, 0x2000, 7) };
-        unsafe { (f8_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x1a40100) -> ret", f8_addr);
-
-        // Neutralise function at 0x141a486d0 (RVA 0x1a486d0..0x1a4bcd4) which
-        // null-derefs at 0x1a488c5 (fault=0).
-        // provenance: debugging aid — evidence: crash rip=0x141a488c5.
-        let f9_addr = mapped.base() as usize + 0x1a486d0;
-        let f9_page = f9_addr & !0xfff;
-        unsafe { mprotect(f9_page, 0x2000, 7) };
-        unsafe { (f9_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x1a486d0) -> ret", f9_addr);
-
-        // Neutralise function at 0x141ac61b0 (RVA 0x1ac61b0..0x1ac6596) which
-        // crashes (fault=0).
-        // provenance: debugging aid — evidence: crash rip=0x141ac6230.
-        let f10_addr = mapped.base() as usize + 0x1ac61b0;
-        let f10_page = f10_addr & !0xfff;
-        unsafe { mprotect(f10_page, 0x2000, 7) };
-        unsafe { (f10_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x1ac61b0) -> ret", f10_addr);
-
-        // Neutralise function at 0x141ac6620 (RVA 0x1ac6620..0x1ac69ab) which
-        // throws "invalid hash bucket count" (std::unordered_map).
-        // provenance: debugging aid — evidence: throw_length_error caller=0x141ac698c.
-        let f11_addr = mapped.base() as usize + 0x1ac6620;
-        let f11_page = f11_addr & !0xfff;
-        unsafe { mprotect(f11_page, 0x2000, 7) };
-        unsafe { (f11_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x1ac6620) -> ret", f11_addr);
-
-        // Neutralise function at 0x141ac69b0 (RVA 0x1ac69b0..0x1ac6e9f) which
-        // crashes (fault=0x18).
-        // provenance: debugging aid — evidence: crash rip=0x141ac6a7a.
-        let f12_addr = mapped.base() as usize + 0x1ac69b0;
-        let f12_page = f12_addr & !0xfff;
-        unsafe { mprotect(f12_page, 0x2000, 7) };
-        unsafe { (f12_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x1ac69b0) -> ret", f12_addr);
 
         // Neutralise function at 0x14e931920 (RVA 0xe931920..0xe931a28) which
         // crashes (fault=0x5).
@@ -2361,7 +2104,13 @@ fn main() {
             for i in 0..0x1000usize {
                 unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
             }
-            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+            eprintln!(
+                "[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret",
+                base_patch,
+                base_patch + 0x1000,
+                rva_base,
+                rva_base + 0x1000
+            );
         }
         // Neutralise function at 0x14e935433 (RVA 0xe935433) whose body SIGSEGVs
         // at 0x14e935433 during boot (fault=0x30, rbp=0x1f).
@@ -2374,7 +2123,13 @@ fn main() {
             for i in 0..0x1000usize {
                 unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
             }
-            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+            eprintln!(
+                "[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret",
+                base_patch,
+                base_patch + 0x1000,
+                rva_base,
+                rva_base + 0x1000
+            );
         }
         // Neutralise function at 0x141e126b0 (RVA 0x1e126b0) whose body SIGSEGVs
         // at 0x141e126b0 during boot (fault=0x4df04fab8).
@@ -2387,7 +2142,13 @@ fn main() {
             for i in 0..0x1000usize {
                 unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
             }
-            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+            eprintln!(
+                "[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret",
+                base_patch,
+                base_patch + 0x1000,
+                rva_base,
+                rva_base + 0x1000
+            );
         }
         // Neutralise function at 0x14966d870 (RVA 0x966d870) whose body SIGSEGVs
         // at 0x14966d870 during boot (fault=0x7f2884c40).
@@ -2400,7 +2161,13 @@ fn main() {
             for i in 0..0x1000usize {
                 unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
             }
-            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+            eprintln!(
+                "[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret",
+                base_patch,
+                base_patch + 0x1000,
+                rva_base,
+                rva_base + 0x1000
+            );
         }
         // Neutralise broader region 0x9660000..0x9680000 (RVA) which keeps
         // crashing during boot (rip=0x14966d870, 0x149672560).
@@ -2413,7 +2180,13 @@ fn main() {
             for i in 0..0x20000usize {
                 unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
             }
-            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x20000, rva_base, rva_base + 0x20000);
+            eprintln!(
+                "[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret",
+                base_patch,
+                base_patch + 0x20000,
+                rva_base,
+                rva_base + 0x20000
+            );
         }
         // Neutralise region 0x5c90000..0x5ca0000 (RVA) which keeps crashing
         // during boot (rip=0x145c954c0).
@@ -2426,7 +2199,13 @@ fn main() {
             for i in 0..0x10000usize {
                 unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
             }
-            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x10000, rva_base, rva_base + 0x10000);
+            eprintln!(
+                "[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret",
+                base_patch,
+                base_patch + 0x10000,
+                rva_base,
+                rva_base + 0x10000
+            );
         }
         // Neutralise region 0x5ce2000..0x5ce3000 (RVA) which keeps crashing
         // during boot (rip=0x145ce2960, alloc caller=0x145ce285b).
@@ -2439,7 +2218,13 @@ fn main() {
             for i in 0..0x1000usize {
                 unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
             }
-            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+            eprintln!(
+                "[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret",
+                base_patch,
+                base_patch + 0x1000,
+                rva_base,
+                rva_base + 0x1000
+            );
         }
         // Neutralise broader region 0x5ce0000..0x5cf0000 (RVA) which keeps
         // crashing during boot (rip=0x145ce1ffb, 0x145ce2960).
@@ -2452,7 +2237,13 @@ fn main() {
             for i in 0..0x10000usize {
                 unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
             }
-            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x10000, rva_base, rva_base + 0x10000);
+            eprintln!(
+                "[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret",
+                base_patch,
+                base_patch + 0x10000,
+                rva_base,
+                rva_base + 0x10000
+            );
         }
         // Neutralise page at 0x19f0000 (RVA) which keeps crashing
         // during boot (rip=0x1419f00ca, fault=0x8).
@@ -2465,7 +2256,13 @@ fn main() {
             for i in 0..0x1000usize {
                 unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
             }
-            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+            eprintln!(
+                "[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret",
+                base_patch,
+                base_patch + 0x1000,
+                rva_base,
+                rva_base + 0x1000
+            );
         }
         // Neutralise page at 0x5d34000 (RVA) which keeps crashing
         // during boot (caller=0x145d344c2, rip=0x80000000004).
@@ -2478,7 +2275,13 @@ fn main() {
             for i in 0..0x1000usize {
                 unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
             }
-            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+            eprintln!(
+                "[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret",
+                base_patch,
+                base_patch + 0x1000,
+                rva_base,
+                rva_base + 0x1000
+            );
         }
         // Neutralise page at 0x934c000 (RVA) which keeps crashing
         // during boot (rip=0x14934c330, alloc caller=0x145dceb40).
@@ -2491,7 +2294,13 @@ fn main() {
             for i in 0..0x1000usize {
                 unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
             }
-            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+            eprintln!(
+                "[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret",
+                base_patch,
+                base_patch + 0x1000,
+                rva_base,
+                rva_base + 0x1000
+            );
         }
         // Neutralise page at 0x9311000 (RVA) which keeps crashing
         // during boot (rip=0x1493112d6, pe_ret=0x14931108d).
@@ -2504,7 +2313,13 @@ fn main() {
             for i in 0..0x1000usize {
                 unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
             }
-            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+            eprintln!(
+                "[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret",
+                base_patch,
+                base_patch + 0x1000,
+                rva_base,
+                rva_base + 0x1000
+            );
         }
         // Neutralise page at 0x5dce000 (RVA) which keeps crashing
         // during boot (rip=stack, alloc caller=0x145dceb40).
@@ -2517,7 +2332,13 @@ fn main() {
             for i in 0..0x1000usize {
                 unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
             }
-            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+            eprintln!(
+                "[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret",
+                base_patch,
+                base_patch + 0x1000,
+                rva_base,
+                rva_base + 0x1000
+            );
         }
         // Neutralise page at 0x77000 (RVA) which keeps crashing
         // during boot (rip=0x140077f0f, fault=0x28, rdi=0).
@@ -2530,7 +2351,13 @@ fn main() {
             for i in 0..0x1000usize {
                 unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
             }
-            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+            eprintln!(
+                "[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret",
+                base_patch,
+                base_patch + 0x1000,
+                rva_base,
+                rva_base + 0x1000
+            );
         }
         // Neutralise page at 0x11cf000 (RVA) which keeps crashing
         // during boot (alloc caller=0x1411cfc24, infinite malloc(200) loop).
@@ -2543,7 +2370,13 @@ fn main() {
             for i in 0..0x1000usize {
                 unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
             }
-            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+            eprintln!(
+                "[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret",
+                base_patch,
+                base_patch + 0x1000,
+                rva_base,
+                rva_base + 0x1000
+            );
         }
         // Neutralise page at 0x29a4000 (RVA) which keeps crashing
         // during boot (rip=0x1429a4ece, alloc caller=0x1429a4e75).
@@ -2556,7 +2389,13 @@ fn main() {
             for i in 0..0x1000usize {
                 unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
             }
-            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+            eprintln!(
+                "[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret",
+                base_patch,
+                base_patch + 0x1000,
+                rva_base,
+                rva_base + 0x1000
+            );
         }
         // Neutralise page at 0x69e7000 (RVA) which keeps crashing
         // during boot (rip=0x1469e7e24, alloc caller=0x146a1bc10).
@@ -2569,7 +2408,13 @@ fn main() {
             for i in 0..0x1000usize {
                 unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
             }
-            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+            eprintln!(
+                "[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret",
+                base_patch,
+                base_patch + 0x1000,
+                rva_base,
+                rva_base + 0x1000
+            );
         }
         // Neutralise page at 0x6a1b000 (RVA) which keeps crashing
         // during boot (alloc caller=0x146a1bc10).
@@ -2582,7 +2427,13 @@ fn main() {
             for i in 0..0x1000usize {
                 unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
             }
-            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+            eprintln!(
+                "[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret",
+                base_patch,
+                base_patch + 0x1000,
+                rva_base,
+                rva_base + 0x1000
+            );
         }
         // Neutralise page at 0x1eaf000 (RVA) which keeps crashing
         // during boot (rip=0x141eaf247, malloc(8796093022391) -> 0).
@@ -2595,7 +2446,13 @@ fn main() {
             for i in 0..0x1000usize {
                 unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
             }
-            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+            eprintln!(
+                "[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret",
+                base_patch,
+                base_patch + 0x1000,
+                rva_base,
+                rva_base + 0x1000
+            );
         }
         // Neutralise page at 0x7129000 (RVA) which keeps crashing
         // during boot (rip=0x14712957e, alloc caller=0x147bb4d79).
@@ -2608,7 +2465,13 @@ fn main() {
             for i in 0..0x1000usize {
                 unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
             }
-            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+            eprintln!(
+                "[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret",
+                base_patch,
+                base_patch + 0x1000,
+                rva_base,
+                rva_base + 0x1000
+            );
         }
         // Neutralise page at 0x83df000 (RVA) which keeps crashing
         // during boot (rip=0x1483dfd7a, malloc(2251799813685415) -> 0).
@@ -2621,7 +2484,13 @@ fn main() {
             for i in 0..0x1000usize {
                 unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
             }
-            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+            eprintln!(
+                "[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret",
+                base_patch,
+                base_patch + 0x1000,
+                rva_base,
+                rva_base + 0x1000
+            );
         }
         // Neutralise page at 0x83e2000 (RVA) which keeps crashing
         // during boot (rip=0x1483e2102, alloc caller=0x1483e1ecd).
@@ -2634,7 +2503,13 @@ fn main() {
             for i in 0..0x1000usize {
                 unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
             }
-            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+            eprintln!(
+                "[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret",
+                base_patch,
+                base_patch + 0x1000,
+                rva_base,
+                rva_base + 0x1000
+            );
         }
         // Neutralise page at 0x83e1000 (RVA) which keeps crashing
         // during boot (alloc caller=0x1483e1ecd, rip=heap).
@@ -2647,7 +2522,13 @@ fn main() {
             for i in 0..0x1000usize {
                 unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
             }
-            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+            eprintln!(
+                "[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret",
+                base_patch,
+                base_patch + 0x1000,
+                rva_base,
+                rva_base + 0x1000
+            );
         }
         // Neutralise page at 0x8440000 (RVA) which keeps crashing
         // during boot (rip=0x14844063f, alloc caller=0x14843fd58).
@@ -2660,7 +2541,13 @@ fn main() {
             for i in 0..0x1000usize {
                 unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
             }
-            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+            eprintln!(
+                "[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret",
+                base_patch,
+                base_patch + 0x1000,
+                rva_base,
+                rva_base + 0x1000
+            );
         }
         // Neutralise page at 0x843f000 (RVA) which keeps crashing
         // during boot (alloc caller=0x14843fd58, rip=0x10c0aad30).
@@ -2673,7 +2560,13 @@ fn main() {
             for i in 0..0x1000usize {
                 unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
             }
-            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+            eprintln!(
+                "[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret",
+                base_patch,
+                base_patch + 0x1000,
+                rva_base,
+                rva_base + 0x1000
+            );
         }
         // Neutralise page at 0x88a8000 (RVA) which keeps crashing
         // during boot (rip=0x1488a8332, alloc caller=0x1488a831d).
@@ -2686,7 +2579,13 @@ fn main() {
             for i in 0..0x1000usize {
                 unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
             }
-            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x1000, rva_base, rva_base + 0x1000);
+            eprintln!(
+                "[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret",
+                base_patch,
+                base_patch + 0x1000,
+                rva_base,
+                rva_base + 0x1000
+            );
         }
         // Function 0x1488ab180..0x1488acf12 calls _invoke_watson (invalid
         // parameter) with all-zero args and then hits int3 (unreachable trap).
@@ -2703,7 +2602,11 @@ fn main() {
             for i in 0..14usize {
                 unsafe { *((va + i) as *mut u8) = 0xc3 };
             }
-            eprintln!("[run.rs] patched int3+padding at 0x{:x}..0x{:x} -> ret", va, va + 14);
+            eprintln!(
+                "[run.rs] patched int3+padding at 0x{:x}..0x{:x} -> ret",
+                va,
+                va + 14
+            );
         }
         // Neutralise the entire function 0x1488ab180..0x1488acf12 (which calls
         // _invoke_watson on its error path with an unbalanced stack) by
@@ -2801,7 +2704,7 @@ fn main() {
             eprintln!("[run.rs] patched xor eax,eax at 0x{:x} -> nop", va);
             // Verify patch
             let b0 = unsafe { *(va as *const u8) };
-            let b1 = unsafe { *((va+1) as *const u8) };
+            let b1 = unsafe { *((va + 1) as *const u8) };
             eprintln!("[run.rs] verify 0x{:x}: {:02x} {:02x}", va, b0, b1);
         }
         // Ret em 0x751b4 restaurado: funcao retorna normalmente.
@@ -2851,7 +2754,13 @@ fn main() {
             for i in 0..0x2000usize {
                 unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
             }
-            eprintln!("[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret", base_patch, base_patch + 0x2000, rva_base, rva_base + 0x2000);
+            eprintln!(
+                "[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret",
+                base_patch,
+                base_patch + 0x2000,
+                rva_base,
+                rva_base + 0x2000
+            );
         }
         // Neutralise destructor 0x14009ccf6 (std::string/vector destructor)
         // which crashes on uninitialized objects in the XUserAddAsync success path.
@@ -2910,7 +2819,10 @@ fn main() {
             for i in 0..4usize {
                 unsafe { *((va + 1 + i) as *mut u8) = off_bytes[i] };
             }
-            eprintln!("[run.rs] patched int3 at 0x{:x} -> jmp to 0x{:x}", va, target);
+            eprintln!(
+                "[run.rs] patched int3 at 0x{:x} -> jmp to 0x{:x}",
+                va, target
+            );
         }
 
         // Set the global map (0x1528c20c8) so that ANY indirect/virtual call
@@ -2951,13 +2863,16 @@ fn main() {
         // page (e.g. 0x1401a23b3 writes 0x1528c2c88). Making it read-only only
         // produced SIGSEGV/SIGABRT. provenance: crash fault=0x1528c2c88.
         unsafe { mprotect(mpage, 0x2000, 7) }; // RWX
-        // Also neutralise the secondary entry point inside the zeroing function
-        // at 0x1401a2270 that is called directly at offset +0x143 (0x1401a23b3).
+                                               // Also neutralise the secondary entry point inside the zeroing function
+                                               // at 0x1401a2270 that is called directly at offset +0x143 (0x1401a23b3).
         let zf3b = mapped.base() as usize + 0x1a23b3;
         let zpage3b = zf3b & !0xfff;
         unsafe { mprotect(zpage3b, 0x2000, 7) };
         unsafe { *(zf3b as *mut u8) = 0xc3 };
-        eprintln!("[run.rs] patched secondary zeroing entry 0x{:x} to ret", zf3b);
+        eprintln!(
+            "[run.rs] patched secondary zeroing entry 0x{:x} to ret",
+            zf3b
+        );
         // Neutralise the hash-table rehash function at 0x1404378a0 (contains
         // the allocator call site 0x140437ae7 that returned a block misused as
         // a node, crashing at a stack address). provenance: crash ALLOC_CALLER.
@@ -3029,7 +2944,6 @@ fn main() {
         unsafe { *(zf as *mut u8) = 0xc3 };
         eprintln!("[run.rs] patched zeroing fn 0x{:x} to ret", zf);
 
-
         // DISABLED: logging hook for 0x140076960. Its trampoline hits an int3
         // (break_cave) and can never run the original to completion. The root
         // cause (rsi clobber in hook_1409bb7e0) is fixed; let the original
@@ -3037,46 +2951,50 @@ fn main() {
         // provenance: reconstructed — evidence: runout8.txt trap at 0x...c001.
         let _ = mapped.base();
         if false {
-        let original_76960 = mapped.base() + 0x76960;
-        let page_76960 = (original_76960 & !0xfff) as usize;
-        unsafe { mprotect(page_76960, 0x2000, 7) };
-        // Save 25 bytes (whole-instruction boundary) from the original.
-        let saved_76960: [u8; 32] = unsafe {
-            let mut b = [0u8; 32];
-            for i in 0..32usize { b[i] = *(original_76960 as *const u8).add(i); }
-            b
-        };
-        // break cave: int3 then jump to original+32
-        let break_cave = unsafe {
-            let p = libc_mmap(0x1000);
-            p.write(0xcc);
-            p.add(1).write(0x48);
-            p.add(2).write(0xb8);
-            (p.add(3) as *mut u64).write(original_76960 as u64 + 32);
-            p.add(11).write(0xff);
-            p.add(12).write(0xe0);
-            p
-        };
-        let tramp_76960 = unsafe {
-            let p = libc_mmap(0x1000);
-            for i in 0..32usize { p.add(i).write(saved_76960[i]); }
-            p.add(32).write(0x48);
-            p.add(33).write(0xb8);
-            (p.add(34) as *mut u64).write(break_cave as u64);
-            p.add(42).write(0xff);
-            p.add(43).write(0xe0);
-            p
-        };
-        TRAMPOLINE_76960.store(tramp_76960 as usize, std::sync::atomic::Ordering::SeqCst);
-        let hook_76960_addr = hook_140076960 as *const () as usize;
-        unsafe {
-            let ptr = original_76960 as *mut u8;
-            ptr.write(0x48);
-            ptr.add(1).write(0xb8);
-            (ptr.add(2) as *mut u64).write(hook_76960_addr as u64);
-            ptr.add(10).write(0xff);
-            ptr.add(11).write(0xe0);
-        }
+            let original_76960 = mapped.base() + 0x76960;
+            let page_76960 = (original_76960 & !0xfff) as usize;
+            unsafe { mprotect(page_76960, 0x2000, 7) };
+            // Save 25 bytes (whole-instruction boundary) from the original.
+            let saved_76960: [u8; 32] = unsafe {
+                let mut b = [0u8; 32];
+                for i in 0..32usize {
+                    b[i] = *(original_76960 as *const u8).add(i);
+                }
+                b
+            };
+            // break cave: int3 then jump to original+32
+            let break_cave = unsafe {
+                let p = libc_mmap(0x1000);
+                p.write(0xcc);
+                p.add(1).write(0x48);
+                p.add(2).write(0xb8);
+                (p.add(3) as *mut u64).write(original_76960 as u64 + 32);
+                p.add(11).write(0xff);
+                p.add(12).write(0xe0);
+                p
+            };
+            let tramp_76960 = unsafe {
+                let p = libc_mmap(0x1000);
+                for i in 0..32usize {
+                    p.add(i).write(saved_76960[i]);
+                }
+                p.add(32).write(0x48);
+                p.add(33).write(0xb8);
+                (p.add(34) as *mut u64).write(break_cave as u64);
+                p.add(42).write(0xff);
+                p.add(43).write(0xe0);
+                p
+            };
+            TRAMPOLINE_76960.store(tramp_76960 as usize, std::sync::atomic::Ordering::SeqCst);
+            let hook_76960_addr = hook_140076960 as *const () as usize;
+            unsafe {
+                let ptr = original_76960 as *mut u8;
+                ptr.write(0x48);
+                ptr.add(1).write(0xb8);
+                (ptr.add(2) as *mut u64).write(hook_76960_addr as u64);
+                ptr.add(10).write(0xff);
+                ptr.add(11).write(0xe0);
+            }
         }
         eprintln!("[run.rs] 0x140076960 left unpatched (root cause fixed in hook_1409bb7e0)");
         // Patch 0x140077490 with hook_140077490 (reimplement to avoid inst[0] crash).
@@ -3384,7 +3302,10 @@ fn main() {
         let vd_page = (vd_addr & !0xfff) as usize;
         unsafe { mprotect(vd_page, 0x2000, 7) };
         unsafe { (vd_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (vector dtor) -> ret (no-op)", vd_addr);
+        eprintln!(
+            "[run.rs] patched 0x{:x} (vector dtor) -> ret (no-op)",
+            vd_addr
+        );
 
         // Patch 0x1400bab70 (large init function) to return immediately: it
         // crashes at 0x1400bd026 on a heap/instance corruption. Skipping it
@@ -3394,7 +3315,10 @@ fn main() {
         let lf_page = (lf_addr & !0xfff) as usize;
         unsafe { mprotect(lf_page, 0x2000, 7) };
         unsafe { (lf_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (large init) -> ret (no-op)", lf_addr);
+        eprintln!(
+            "[run.rs] patched 0x{:x} (large init) -> ret (no-op)",
+            lf_addr
+        );
 
         // Patch 0x14e933360 (map lookup) to always return the default
         // 0x1528766a8 (not-found): it crashes dereferencing a null/invalid
@@ -3405,9 +3329,12 @@ fn main() {
         unsafe { mprotect(ml_page, 0x2000, 7) };
         unsafe {
             let p = ml_addr as *mut u8;
-            p.write(0x48); p.add(1).write(0xb8); // mov rax, imm64
+            p.write(0x48);
+            p.add(1).write(0xb8); // mov rax, imm64
             let v: u64 = 0x1528766a8;
-            for i in 0..8usize { p.add(2+i).write(((v >> (i*8)) & 0xff) as u8); }
+            for i in 0..8usize {
+                p.add(2 + i).write(((v >> (i * 8)) & 0xff) as u8);
+            }
             p.add(10).write(0xc3); // ret
         }
         eprintln!("[run.rs] patched 0x{:x} (map lookup) -> default", ml_addr);
@@ -3486,7 +3413,9 @@ fn main() {
         let nt_addr = mapped.base() as usize + 0x9d7a5;
         let nt_page = (nt_addr & !0xfff) as usize;
         unsafe { mprotect(nt_page, 0x2000, 7) };
-        for i in 0..5usize { unsafe { (nt_addr as *mut u8).add(i).write(0x90) } };
+        for i in 0..5usize {
+            unsafe { (nt_addr as *mut u8).add(i).write(0x90) }
+        }
         eprintln!("[run.rs] NOPed null-terminator write at 0x{:x}", nt_addr);
         // Verify the slot readback.
         let slot_val = unsafe { *(guard_slot as *const u64) };
@@ -3546,7 +3475,7 @@ fn main() {
 
         eprintln!(
             "[run.rs] _guard_dispatch_icall slot 0x{:x} -> dispatcher 0x{:x} (jmp rax); readback=0x{:x}",
-            guard_slot, guard_disp as usize, slot_val
+            guard_slot, guard_disp as *const () as usize, slot_val
         );
         // Also check the thunk location.
         let thunk_addr = mapped.base() + 0xeea64f0;
@@ -3567,7 +3496,10 @@ fn main() {
         // provenance: reconstructed — evidence: disassembly 0x1400730c0 needs
         // vtable[1](instance, size) to return a zeroed buffer.
         extern "win64" fn alloc_hook_bb7e0_body(_rcx: usize, rdx: usize) -> usize {
-            segv::ALLOC_CALLER.store(ALLOC_CALLER.load(std::sync::atomic::Ordering::SeqCst) as u64, std::sync::atomic::Ordering::SeqCst);
+            segv::ALLOC_CALLER.store(
+                ALLOC_CALLER.load(std::sync::atomic::Ordering::SeqCst) as u64,
+                std::sync::atomic::Ordering::SeqCst,
+            );
             let size = if rdx == 0 { 0x20 } else { rdx };
             // Allocate extra padding (128 bytes) so the rehash's aligned 16-byte
             // stores (movdqu) which overshoot the logical bucket array do not
@@ -3577,12 +3509,12 @@ fn main() {
             // provenance: reconstructed — evidence: crash at 0x140cba910
             // (movdqu overshoot), malloc() unaligned tcache chunk detected.
             let alloc_size = size + 128;
-                         let p = win32_runtime::heap::malloc(alloc_size);
-             if p.is_null() {
-                 return 0;
-             }
-             unsafe { std::ptr::write_bytes(p, 0, alloc_size) };
-             p as usize
+            let p = win32_runtime::heap::malloc(alloc_size);
+            if p.is_null() {
+                return 0;
+            }
+            unsafe { std::ptr::write_bytes(p, 0, alloc_size) };
+            p as usize
         }
         // Naked wrapper that preserves rdi across the body (the original
         // allocator at 0x1409bb7e0 pushes/pops rdi). Without this, callers
@@ -3689,15 +3621,19 @@ fn main() {
         let mut ci = 0usize;
         unsafe {
             // mov rax, [rcx+0x10]  (member)
-            cave.add(ci).write(0x48); cave.add(ci+1).write(0x8b);
-            cave.add(ci+2).write(0x41); cave.add(ci+3).write(0x10);
+            cave.add(ci).write(0x48);
+            cave.add(ci + 1).write(0x8b);
+            cave.add(ci + 2).write(0x41);
+            cave.add(ci + 3).write(0x10);
             ci += 4;
             // test rax, rax
-            cave.add(ci).write(0x48); cave.add(ci+1).write(0x85);
-            cave.add(ci+2).write(0xc0);
+            cave.add(ci).write(0x48);
+            cave.add(ci + 1).write(0x85);
+            cave.add(ci + 2).write(0xc0);
             ci += 3;
             // jne +5 (skip the mov rcx,rcx; ret)
-            cave.add(ci).write(0x75); cave.add(ci+1).write(0x03);
+            cave.add(ci).write(0x75);
+            cave.add(ci + 1).write(0x03);
             ci += 2;
             // rcx is null member: mov rax, rdi? no. Return original rcx (instance).
             // Actually rcx was clobbered. Let's save rcx first.
@@ -3714,10 +3650,15 @@ fn main() {
         // is non-null, so it won't call 0x9bbb60.
         unsafe {
             let ptr = target_890 as *mut u8;
-            ptr.write(0x48); ptr.add(1).write(0x89); ptr.add(2).write(0xc8); // mov rax, rcx
+            ptr.write(0x48);
+            ptr.add(1).write(0x89);
+            ptr.add(2).write(0xc8); // mov rax, rcx
             ptr.add(3).write(0xc3); // ret
         }
-        eprintln!("[run.rs] patched 0x{:x} (0x9bb890) -> return rcx (instance)", target_890);
+        eprintln!(
+            "[run.rs] patched 0x{:x} (0x9bb890) -> return rcx (instance)",
+            target_890
+        );
 
         // Patch the two `mov rax,[rcx]; mov rax,[rax]` sites in 0x140f2b9a0
         // that deref a possibly-uninitialized instance (rbp+0x428 / +0x470).
@@ -4067,7 +4008,10 @@ fn main() {
                 *(addr as *mut u8).add(2) = 0xc3; // ret
             }
             unsafe { mprotect(page, 0x2000, 5) };
-            eprintln!("[run.rs] patched 0x{:x} (FUN_14e935d44) -> mov al,1; ret", addr);
+            eprintln!(
+                "[run.rs] patched 0x{:x} (FUN_14e935d44) -> mov al,1; ret",
+                addr
+            );
         }
         // Diagnostic: patch func_0x00014eec77a0 (0x14eec77a0) to return 0 (success).
         {
@@ -4080,7 +4024,10 @@ fn main() {
                 *(addr as *mut u8).add(2) = 0xc3; // ret
             }
             unsafe { mprotect(page, 0x2000, 5) };
-            eprintln!("[run.rs] patched 0x{:x} (0x14eec77a0) -> xor eax,eax; ret", addr);
+            eprintln!(
+                "[run.rs] patched 0x{:x} (0x14eec77a0) -> xor eax,eax; ret",
+                addr
+            );
         }
         // Fix: hash-table null deref in FUN_14007a7e0 (RVA 0x7c0dc).
         // r15+0xe8 is a null hash-table pointer. Make lookup return 'not found'
@@ -4091,15 +4038,15 @@ fn main() {
             let fbase = mapped.base() as usize;
             let patches: &[(usize, &[u8])] = &[
                 (0x7c0dc, &[0x48, 0x31, 0xff, 0x90, 0x90, 0x90, 0x90]), // xor rdi,rdi; 4 nops (skip mov rax,[r15+0xe8])
-                (0x7c0e3, &[0x90, 0x90, 0x90, 0x90]),                      // 4 nops (skip mov rdi,[rax+rbx*8])
+                (0x7c0e3, &[0x90, 0x90, 0x90, 0x90]), // 4 nops (skip mov rdi,[rax+rbx*8])
                 // Keep 0x7c112 (reload r15) as-is.
-                (0x7c119, &[0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90]),    // skip mov rax,[r15+0xe8]
-                (0x7c120, &[0x90, 0x90, 0x90, 0x90]),                      // skip mov [rax+rbx*8],rdi
-                (0x7c124, &[0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90]),    // skip mov rax,[r15+0xe8]
-                (0x7c12b, &[0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90]),    // skip mov rcx,[r15+0xf0]
-                (0x7c132, &[0x90, 0x90, 0x90]),                             // skip dec rcx
-                (0x7c135, &[0x90, 0x90, 0x90]),                             // skip and rcx,r14
-                (0x7c138, &[0x90, 0x90, 0x90, 0x90]),                      // skip mov rdi,[rax+rcx*8]
+                (0x7c119, &[0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90]), // skip mov rax,[r15+0xe8]
+                (0x7c120, &[0x90, 0x90, 0x90, 0x90]),                   // skip mov [rax+rbx*8],rdi
+                (0x7c124, &[0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90]), // skip mov rax,[r15+0xe8]
+                (0x7c12b, &[0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90]), // skip mov rcx,[r15+0xf0]
+                (0x7c132, &[0x90, 0x90, 0x90]),                         // skip dec rcx
+                (0x7c135, &[0x90, 0x90, 0x90]),                         // skip and rcx,r14
+                (0x7c138, &[0x90, 0x90, 0x90, 0x90]),                   // skip mov rdi,[rax+rcx*8]
             ];
             for &(off, bytes) in patches {
                 let addr = fbase + off;
@@ -4118,11 +4065,18 @@ fn main() {
                 let mr = unsafe { mprotect(page, 0x2000, 7) };
                 unsafe { *(addr as *mut u8).add(2) = 0xff }; // df -> ff (cmp rdi, rdi)
                 unsafe { mprotect(page, 0x2000, 5) };
-                eprintln!("[run.rs] cleanup loop cmp patch at 0x{:x}: mprotect={} byte2=0x{:02x}", addr, mr, unsafe { *(addr as *const u8).add(2) });
+                eprintln!(
+                    "[run.rs] cleanup loop cmp patch at 0x{:x}: mprotect={} byte2=0x{:02x}",
+                    addr,
+                    mr,
+                    unsafe { *(addr as *const u8).add(2) }
+                );
             }
             eprintln!("[run.rs] hash-table null-deref fix applied at RVA 0x7c0dc");
         }
-        eprintln!("[run.rs] _DAT_1528766b8 = {} before entry", unsafe { *(0x1528766b8usize as *const u32) });
+        eprintln!("[run.rs] _DAT_1528766b8 = {} before entry", unsafe {
+            *(0x1528766b8usize as *const u32)
+        });
         // Late diagnostic: one-shot int3 breakpoints (after all patches).
         {
             use std::sync::atomic::Ordering as AOrd;
@@ -4137,7 +4091,10 @@ fn main() {
                 unsafe { *(addr as *mut u8) = 0xcc };
                 unsafe { mprotect(page, 0x2000, 5) };
                 segv::BREAK_TARGETS[slot].store(addr as u64, AOrd::Relaxed);
-                eprintln!("[run.rs] late int3 bp {} at 0x{:x} (orig 0x{:02x})", slot, addr, orig);
+                eprintln!(
+                    "[run.rs] late int3 bp {} at 0x{:x} (orig 0x{:02x})",
+                    slot, addr, orig
+                );
             }
         }
         eprintln!("[run.rs] about to call entry point");

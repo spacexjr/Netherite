@@ -175,7 +175,9 @@ unsafe extern "system" fn dev_create_srv(
     });
     let ptr = Box::leak(obj) as *mut ComInstance as *mut c_void;
     if vk_handle != 0 {
-        unsafe { D3D_RESOURCE_VK.insert(ptr as usize, vk_handle); }
+        unsafe {
+            D3D_RESOURCE_VK.insert(ptr as usize, vk_handle);
+        }
     }
     if !pp_srv.is_null() {
         unsafe { *pp_srv = ptr };
@@ -211,7 +213,9 @@ unsafe extern "system" fn dev_create_rtv(
     });
     let ptr = Box::leak(obj) as *mut ComInstance as *mut c_void;
     if vk_handle != 0 {
-        unsafe { D3D_RESOURCE_VK.insert(ptr as usize, vk_handle); }
+        unsafe {
+            D3D_RESOURCE_VK.insert(ptr as usize, vk_handle);
+        }
     }
     if !pp_rtv.is_null() {
         unsafe { *pp_rtv = ptr };
@@ -228,17 +232,34 @@ unsafe extern "system" fn dev_create_dsv(
 }
 unsafe extern "system" fn dev_create_input_layout(
     _this: *mut c_void,
-    _elems: *const c_void,
-    _num: u32,
+    elems: *const c_void,
+    num: u32,
     _bytecode: *const c_void,
     _size: usize,
     pp_layout: *mut *mut c_void,
 ) -> HRESULT {
-    eprintln!("[netherite] D3D11 CreateInputLayout");
+    eprintln!("[netherite] D3D11 CreateInputLayout ({} elems)", num);
     let obj = Box::new(ComInstance {
         vtable: std::ptr::null(),
     });
     let ptr = Box::leak(obj) as *mut ComInstance as *mut c_void;
+    if !elems.is_null() && num > 0 {
+        let mut descs = Vec::with_capacity(num as usize);
+        for i in 0..num as usize {
+            let base = unsafe { elems as *const u8 }.add(i * 32);
+            let format = unsafe { *(base.add(12) as *const u32) };
+            let input_slot = unsafe { *(base.add(16) as *const u32) };
+            let aligned_byte_offset = unsafe { *(base.add(20) as *const u32) };
+            let input_slot_class = unsafe { *(base.add(24) as *const u32) };
+            descs.push(D3d11InputElement {
+                format,
+                input_slot,
+                aligned_byte_offset,
+                input_slot_class,
+            });
+        }
+        unsafe { D3D_INPUT_LAYOUT.insert(ptr as usize, descs) };
+    }
     if !pp_layout.is_null() {
         unsafe { *pp_layout = ptr };
     }
@@ -246,16 +267,44 @@ unsafe extern "system" fn dev_create_input_layout(
 }
 unsafe extern "system" fn dev_create_vs(
     _this: *mut c_void,
-    _bc: *const c_void,
-    _size: usize,
+    bc: *const c_void,
+    size: usize,
     _linkage: *mut c_void,
     pp_vs: *mut *mut c_void,
 ) -> HRESULT {
-    eprintln!("[netherite] D3D11 CreateVertexShader");
+    eprintln!("[netherite] D3D11 CreateVertexShader ({} bytes)", size);
+    let mut vk_handle: u64 = 0;
+    if !bc.is_null() && size > 0 {
+        let bytes = unsafe { std::slice::from_raw_parts(bc as *const u8, size) };
+        match crate::vkd3d::compile_dxbc_to_spirv(bytes) {
+            Ok(spirv) => {
+                eprintln!("[netherite] D3D11 CreateVertexShader: compiled {} bytes DXBC -> {} bytes SPIR-V", size, spirv.len());
+                unsafe {
+                    if !GLOBAL_GRAPHICS.is_null() {
+                        let g = &*GLOBAL_GRAPHICS;
+                        match g.create_shader_module(&spirv) {
+                            Ok(h) => {
+                                vk_handle = h;
+                                eprintln!("[netherite] D3D11 CreateVertexShader: VkShaderModule {}", h);
+                            }
+                            Err(e) => eprintln!("[netherite] D3D11 CreateVertexShader: create_shader_module failed: {}", e),
+                        }
+                    }
+                }
+            }
+            Err(e) => eprintln!(
+                "[netherite] D3D11 CreateVertexShader: compile failed: {}",
+                e
+            ),
+        }
+    }
     let obj = Box::new(ComInstance {
         vtable: std::ptr::null(),
     });
     let ptr = Box::leak(obj) as *mut ComInstance as *mut c_void;
+    if vk_handle != 0 {
+        unsafe { D3D_SHADER_VK.insert(ptr as usize, vk_handle) };
+    }
     if !pp_vs.is_null() {
         unsafe { *pp_vs = ptr };
     }
@@ -285,16 +334,41 @@ unsafe extern "system" fn dev_create_gs_so(
 }
 unsafe extern "system" fn dev_create_ps(
     _this: *mut c_void,
-    _bc: *const c_void,
-    _size: usize,
+    bc: *const c_void,
+    size: usize,
     _linkage: *mut c_void,
     pp_ps: *mut *mut c_void,
 ) -> HRESULT {
-    eprintln!("[netherite] D3D11 CreatePixelShader");
+    eprintln!("[netherite] D3D11 CreatePixelShader ({} bytes)", size);
+    let mut vk_handle: u64 = 0;
+    if !bc.is_null() && size > 0 {
+        let bytes = unsafe { std::slice::from_raw_parts(bc as *const u8, size) };
+        match crate::vkd3d::compile_dxbc_to_spirv(bytes) {
+            Ok(spirv) => {
+                eprintln!("[netherite] D3D11 CreatePixelShader: compiled {} bytes DXBC -> {} bytes SPIR-V", size, spirv.len());
+                unsafe {
+                    if !GLOBAL_GRAPHICS.is_null() {
+                        let g = &*GLOBAL_GRAPHICS;
+                        match g.create_shader_module(&spirv) {
+                            Ok(h) => {
+                                vk_handle = h;
+                                eprintln!("[netherite] D3D11 CreatePixelShader: VkShaderModule {}", h);
+                            }
+                            Err(e) => eprintln!("[netherite] D3D11 CreatePixelShader: create_shader_module failed: {}", e),
+                        }
+                    }
+                }
+            }
+            Err(e) => eprintln!("[netherite] D3D11 CreatePixelShader: compile failed: {}", e),
+        }
+    }
     let obj = Box::new(ComInstance {
         vtable: std::ptr::null(),
     });
     let ptr = Box::leak(obj) as *mut ComInstance as *mut c_void;
+    if vk_handle != 0 {
+        unsafe { D3D_SHADER_VK.insert(ptr as usize, vk_handle) };
+    }
     if !pp_ps.is_null() {
         unsafe { *pp_ps = ptr };
     }
@@ -771,8 +845,11 @@ unsafe extern "system" fn ctx_p_s_set_constant_buffers(
     // no-op
 }
 
-unsafe extern "system" fn ctx_i_a_set_input_layout(_this: *mut c_void, _a0: *mut c_void) {
+unsafe extern "system" fn ctx_i_a_set_input_layout(_this: *mut c_void, layout: *mut c_void) {
     eprintln!("[netherite] D3D11 IASetInputLayout");
+    unsafe {
+        CURRENT_INPUT_LAYOUT = layout;
+    }
 }
 
 unsafe extern "system" fn ctx_i_a_set_vertex_buffers(
@@ -788,11 +865,15 @@ unsafe extern "system" fn ctx_i_a_set_vertex_buffers(
 
 unsafe extern "system" fn ctx_i_a_set_index_buffer(
     _this: *mut c_void,
-    _a0: *mut c_void,
-    _a1: u32,
-    _a2: u32,
+    buffer: *mut c_void,
+    format: u32,
+    _offset: u32,
 ) {
-    // no-op
+    eprintln!("[netherite] D3D11 IASetIndexBuffer");
+    unsafe {
+        CURRENT_INDEX_BUFFER = buffer;
+        CURRENT_INDEX_FORMAT = format;
+    }
 }
 
 unsafe extern "system" fn ctx_i_a_set_primitive_topology(_this: *mut c_void, _a0: u32) {
@@ -801,11 +882,14 @@ unsafe extern "system" fn ctx_i_a_set_primitive_topology(_this: *mut c_void, _a0
 
 unsafe extern "system" fn ctx_v_s_set_shader(
     _this: *mut c_void,
-    _a0: *mut c_void,
+    shader: *mut c_void,
     _a1: *const *mut c_void,
     _a2: u32,
 ) {
     eprintln!("[netherite] D3D11 VSSetShader");
+    unsafe {
+        CURRENT_VS = shader;
+    }
 }
 
 unsafe extern "system" fn ctx_v_s_set_shader_resources(
@@ -828,11 +912,14 @@ unsafe extern "system" fn ctx_v_s_set_samplers(
 
 unsafe extern "system" fn ctx_p_s_set_shader(
     _this: *mut c_void,
-    _a0: *mut c_void,
+    shader: *mut c_void,
     _a1: *const *mut c_void,
     _a2: u32,
 ) {
     eprintln!("[netherite] D3D11 PSSetShader");
+    unsafe {
+        CURRENT_PS = shader;
+    }
 }
 
 unsafe extern "system" fn ctx_p_s_set_samplers(
@@ -844,12 +931,83 @@ unsafe extern "system" fn ctx_p_s_set_samplers(
     // no-op
 }
 
-unsafe extern "system" fn ctx_draw(_this: *mut c_void, _a0: u32, _a1: u32) {
-    eprintln!("[netherite] D3D11 Draw: {} verts @ {}", _a0, _a1);
+unsafe extern "system" fn ctx_draw(_this: *mut c_void, vertex_count: u32, start_vertex: u32) {
+    eprintln!(
+        "[netherite] D3D11 Draw: {} verts @ {}",
+        vertex_count, start_vertex
+    );
+    let _ = start_vertex;
+    unsafe {
+        if !GLOBAL_GRAPHICS.is_null() {
+            let vs = CURRENT_VS;
+            let ps = CURRENT_PS;
+            if !vs.is_null() && !ps.is_null() {
+                if let (Some(&vh), Some(&ph)) = (
+                    D3D_SHADER_VK.get(&(vs as usize)),
+                    D3D_SHADER_VK.get(&(ps as usize)),
+                ) {
+                    let g = &mut *GLOBAL_GRAPHICS;
+                    let (bindings, attributes) = build_vertex_input();
+                    match g.draw_frame(vh, ph, vertex_count, &bindings, &attributes) {
+                        Ok(()) => {}
+                        Err(e) => eprintln!("[netherite] D3D11 Draw: draw_frame failed: {}", e),
+                    }
+                }
+            }
+        }
+    }
 }
 
-unsafe extern "system" fn ctx_draw_indexed(_this: *mut c_void, _a0: u32, _a1: u32, _a2: i32) {
+unsafe extern "system" fn ctx_draw_indexed(
+    _this: *mut c_void,
+    index_count: u32,
+    _start_index: u32,
+    _base_vertex: i32,
+) {
     eprintln!("[netherite] D3D11 DrawIndexed");
+    unsafe {
+        if !GLOBAL_GRAPHICS.is_null() {
+            let vs = CURRENT_VS;
+            let ps = CURRENT_PS;
+            if !vs.is_null() && !ps.is_null() {
+                if let (Some(&vh), Some(&ph)) = (
+                    D3D_SHADER_VK.get(&(vs as usize)),
+                    D3D_SHADER_VK.get(&(ps as usize)),
+                ) {
+                    let ib_ptr = CURRENT_INDEX_BUFFER;
+                    let vk_ib = if !ib_ptr.is_null() {
+                        D3D_RESOURCE_VK
+                            .get(&(ib_ptr as usize))
+                            .copied()
+                            .unwrap_or(0)
+                    } else {
+                        0
+                    };
+                    let index_type: u32 = match CURRENT_INDEX_FORMAT {
+                        42 => 1,
+                        _ => 0,
+                    };
+                    let g = &mut *GLOBAL_GRAPHICS;
+                    let (bindings, attributes) = build_vertex_input();
+                    match g.draw_indexed_frame(
+                        vh,
+                        ph,
+                        vk_ib,
+                        index_count,
+                        index_type,
+                        &bindings,
+                        &attributes,
+                    ) {
+                        Ok(()) => {}
+                        Err(e) => eprintln!(
+                            "[netherite] D3D11 DrawIndexed: draw_indexed_frame failed: {}",
+                            e
+                        ),
+                    }
+                }
+            }
+        }
+    }
 }
 
 unsafe extern "system" fn ctx_draw_instanced(
@@ -1855,8 +2013,36 @@ static mut SWAPCHAIN_GRAPHICS: std::collections::BTreeMap<usize, *mut graphics::
 static mut D3D_RESOURCE_VK: std::collections::BTreeMap<usize, u64> =
     std::collections::BTreeMap::new();
 
+// Side table: D3D11 shader ptr (VS/PS) -> Vulkan VkShaderModule handle.
+static mut D3D_SHADER_VK: std::collections::BTreeMap<usize, u64> =
+    std::collections::BTreeMap::new();
+
+// D3D11 input element descriptor (subset needed for Vulkan vertex input).
+#[derive(Clone, Copy)]
+struct D3d11InputElement {
+    format: u32,
+    input_slot: u32,
+    aligned_byte_offset: u32,
+    input_slot_class: u32,
+}
+
+// Side table: input layout ptr -> list of elements.
+static mut D3D_INPUT_LAYOUT: std::collections::BTreeMap<usize, Vec<D3d11InputElement>> =
+    std::collections::BTreeMap::new();
+
 // Global graphics context for ClearRenderTargetView (set by CreateSwapChain).
 static mut GLOBAL_GRAPHICS: *mut graphics::GraphicsContext = std::ptr::null_mut();
+
+// Bound shaders (D3D11 shader object pointers) for the current context.
+static mut CURRENT_VS: *mut std::ffi::c_void = std::ptr::null_mut();
+static mut CURRENT_PS: *mut std::ffi::c_void = std::ptr::null_mut();
+
+// Bound index buffer (D3D11 buffer object pointer) and its DXGI format.
+static mut CURRENT_INDEX_BUFFER: *mut std::ffi::c_void = std::ptr::null_mut();
+static mut CURRENT_INDEX_FORMAT: u32 = 0;
+
+// Bound input layout (D3D11 input layout object pointer).
+static mut CURRENT_INPUT_LAYOUT: *mut std::ffi::c_void = std::ptr::null_mut();
 
 static mut FACTORY_VTABLE: [*const (); 20] = [
     factory_qi as *const (),
@@ -1977,4 +2163,118 @@ pub extern "win64" fn D3D12CreateDevice(
         unsafe { *pp_device = device_ptr };
     }
     S_OK
+}
+
+// Build Vulkan vertex input descriptions from the currently bound input layout.
+fn build_vertex_input() -> (Vec<graphics::VertexBinding>, Vec<graphics::VertexAttribute>) {
+    let mut bindings_map: std::collections::BTreeMap<u32, u32> = std::collections::BTreeMap::new(); // slot -> stride
+    let mut attributes: Vec<graphics::VertexAttribute> = Vec::new();
+    unsafe {
+        let layout = CURRENT_INPUT_LAYOUT;
+        if !layout.is_null() {
+            if let Some(elems) = D3D_INPUT_LAYOUT.get(&(layout as usize)) {
+                // Compute offsets (handle APPEND_ALIGNED = 0xFFFFFFFF).
+                let mut offsets: Vec<u32> = elems.iter().map(|e| e.aligned_byte_offset).collect();
+                for i in 0..elems.len() {
+                    if offsets[i] == 0xFFFFFFFF {
+                        // append aligned: compute from previous in same slot
+                        let mut off = 0u32;
+                        for j in 0..i {
+                            if elems[j].input_slot == elems[i].input_slot {
+                                off += format_size(elems[j].format);
+                            }
+                        }
+                        offsets[i] = off;
+                    }
+                }
+                for (i, e) in elems.iter().enumerate() {
+                    let vk_format = dxgi_to_vk_for_vertex(e.format);
+                    if vk_format == 0 {
+                        continue;
+                    }
+                    let stride = format_size(e.format); // per-element; accumulate per slot below
+                    let _ = stride;
+                    attributes.push(graphics::VertexAttribute {
+                        location: i as u32,
+                        binding: e.input_slot,
+                        format: vk_format,
+                        offset: offsets[i],
+                    });
+                }
+                // Compute stride per slot = max offset+size.
+                for e in elems.iter() {
+                    let slot = e.input_slot;
+                    let mut s = 0u32;
+                    for (j, e2) in elems.iter().enumerate() {
+                        if e2.input_slot == slot {
+                            let sz = format_size(e2.format);
+                            let off = if offsets[j] == 0xFFFFFFFF {
+                                0
+                            } else {
+                                offsets[j]
+                            };
+                            let end = off + sz;
+                            if end > s {
+                                s = end;
+                            }
+                        }
+                    }
+                    bindings_map.insert(slot, s);
+                }
+            }
+        }
+    }
+    let mut bindings: Vec<graphics::VertexBinding> = bindings_map
+        .iter()
+        .map(|(slot, stride)| graphics::VertexBinding {
+            binding: *slot,
+            stride: *stride,
+            input_rate: 0, // per vertex (instance rate would need input_slot_class)
+        })
+        .collect();
+    // Fix input_rate based on input_slot_class.
+    unsafe {
+        let layout = CURRENT_INPUT_LAYOUT;
+        if !layout.is_null() {
+            if let Some(elems) = D3D_INPUT_LAYOUT.get(&(layout as usize)) {
+                for b in bindings.iter_mut() {
+                    if elems
+                        .iter()
+                        .any(|e| e.input_slot == b.binding && e.input_slot_class == 1)
+                    {
+                        b.input_rate = 1;
+                    }
+                }
+            }
+        }
+    }
+    (bindings, attributes)
+}
+
+fn format_size(dxgi: u32) -> u32 {
+    match dxgi {
+        2 => 16, // R32G32B32A32_FLOAT
+        6 => 12, // R32G32B32_FLOAT
+        16 => 8, // R32G32_FLOAT
+        41 => 4, // R32_FLOAT
+        28 => 4, // R8G8B8A8_UNORM
+        10 => 8, // R16G16B16A16_FLOAT
+        34 => 4, // R16G16_FLOAT
+        56 => 4, // R16_UNORM?
+        _ => 4,
+    }
+}
+
+fn dxgi_to_vk_for_vertex(dxgi: u32) -> u32 {
+    // Reuse graphics mapping where possible.
+    match dxgi {
+        2 => 109,  // R32G32B32A32_SFLOAT
+        6 => 106,  // R32G32B32_SFLOAT
+        16 => 103, // R32G32_SFLOAT
+        41 => 100, // R32_SFLOAT
+        28 => 37,  // R8G8B8A8_UNORM
+        10 => 97,  // R16G16B16A16_SFLOAT? approx
+        34 => 103, // fallback
+        _ => 0,
+    }
 }

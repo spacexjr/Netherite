@@ -26,3 +26,4 @@ xbox-auth = { path = "../xbox-auth" }
 audio = { path = "../audio" }
 graphics = { path = "../graphics" }
 input = { path = "../input" }
+libc = "0.2"

@@ -42,10 +42,18 @@ pub static ALLOC_CALLER: AtomicU64 = AtomicU64::new(0);
 // One-shot int3 breakpoints for diagnosing whether specific PE functions are
 // reached. The original byte is restored on the first trap so execution then
 // continues with the unmodified function. provenance: diagnostic.
-pub static BREAK_TARGETS: [AtomicU64; 4] =
-    [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
-pub static BREAK_ORIGINALS: [AtomicU8; 4] =
-    [AtomicU8::new(0), AtomicU8::new(0), AtomicU8::new(0), AtomicU8::new(0)];
+pub static BREAK_TARGETS: [AtomicU64; 4] = [
+    AtomicU64::new(0),
+    AtomicU64::new(0),
+    AtomicU64::new(0),
+    AtomicU64::new(0),
+];
+pub static BREAK_ORIGINALS: [AtomicU8; 4] = [
+    AtomicU8::new(0),
+    AtomicU8::new(0),
+    AtomicU8::new(0),
+    AtomicU8::new(0),
+];
 
 // Watch-page diagnostics: when set, the page is kept read-only and every write
 // traps here, is logged (RIP + fault addr) and then allowed to proceed via a
@@ -98,7 +106,10 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
         // trap (target+1). Restore the original byte and rewind RIP so the
         // original instruction executes. provenance: diagnostic.
         if target != 0 && (rip == target || rip == target + 1) {
-            eprintln!("[break] hit 0x{target:x} (image+0x{:x}) rip=0x{rip:x}", target.wrapping_sub(base));
+            eprintln!(
+                "[break] hit 0x{target:x} (image+0x{:x}) rip=0x{rip:x}",
+                target.wrapping_sub(base)
+            );
             let page = (target as usize) & !0xfff;
             unsafe { mprotect(page, 0x1000, 7) };
             unsafe { *(target as *mut u8) = BREAK_ORIGINALS[i].load(Ordering::Relaxed) };
@@ -115,13 +126,22 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
     let last_guard = LAST_GUARD_TARGET.load(Ordering::Relaxed);
     eprintln!("[netherite] signal {signal}: rip=0x{rip:x} (image+0x{:x}) rsp=0x{rsp:x} rbp=0x{rbp:x} fault=0x{fault:x}", rip.wrapping_sub(base));
     eprintln!("[netherite]   rax=0x{rax:x} rcx=0x{rcx:x} rdx=0x{rdx:x} rsi=0x{rsi:x} rdi=0x{rdi:x} r8=0x{r8:x} r9=0x{r9:x}");
-    eprintln!("[netherite]   LAST_GUARD_TARGET=0x{last_guard:x} (image+0x{:x})", last_guard.wrapping_sub(base));
+    eprintln!(
+        "[netherite]   LAST_GUARD_TARGET=0x{last_guard:x} (image+0x{:x})",
+        last_guard.wrapping_sub(base)
+    );
     let ac = ALLOC_CALLER.load(Ordering::Relaxed);
-    eprintln!("[netherite]   ALLOC_CALLER=0x{ac:x} (image+0x{:x})", ac.wrapping_sub(base));
+    eprintln!(
+        "[netherite]   ALLOC_CALLER=0x{ac:x} (image+0x{:x})",
+        ac.wrapping_sub(base)
+    );
     if (rbp & 0x7) == 0 && rbp >= 0x7ffc00000000 && rbp <= 0x800000000000 {
         let rbp_saved = unsafe { *(rbp as *const u64) };
         let rbp_ret = unsafe { *((rbp as *const u64).add(1)) };
-        eprintln!("[netherite]   [rbp]=0x{rbp_saved:x} [rbp+8]=0x{rbp_ret:x} (image+0x{:x})", rbp_ret.wrapping_sub(base));
+        eprintln!(
+            "[netherite]   [rbp]=0x{rbp_saved:x} [rbp+8]=0x{rbp_ret:x} (image+0x{:x})",
+            rbp_ret.wrapping_sub(base)
+        );
     } else {
         eprintln!("[netherite]   [rbp] skipped (misaligned/out-of-range)");
     }
@@ -136,18 +156,32 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
     eprintln!("[netherite]   rbp chain:");
     let mut cur_rbp = rbp;
     for i in 0..40usize {
-        if cur_rbp < 0x7ffc00000000 || cur_rbp > 0x800000000000 { break; }
-        if (cur_rbp & 0x7) != 0 { break; }
+        if cur_rbp < 0x7ffc00000000 || cur_rbp > 0x800000000000 {
+            break;
+        }
+        if (cur_rbp & 0x7) != 0 {
+            break;
+        }
         let saved = unsafe { *(cur_rbp as *const u64) };
         let ret = unsafe { *((cur_rbp as *const u64).add(1)) };
-        eprintln!("[netherite]     frame {}: rbp=0x{cur_rbp:x} ret=0x{ret:x} (image+0x{:x})", i, ret.wrapping_sub(base));
-        if saved <= cur_rbp { break; }
+        eprintln!(
+            "[netherite]     frame {}: rbp=0x{cur_rbp:x} ret=0x{ret:x} (image+0x{:x})",
+            i,
+            ret.wrapping_sub(base)
+        );
+        if saved <= cur_rbp {
+            break;
+        }
         cur_rbp = saved;
     }
-    eprintln!("[netherite]   stack dump (rsp=0x{rsp:x}):", );
+    eprintln!("[netherite]   stack dump (rsp=0x{rsp:x}):",);
     for i in 0..16usize {
         let v = unsafe { *((rsp as *const u64).add(i)) };
-        eprintln!("[netherite]     rsp+0x{:x}: 0x{v:x} (image+0x{:x})", i*8, v.wrapping_sub(base));
+        eprintln!(
+            "[netherite]     rsp+0x{:x}: 0x{v:x} (image+0x{:x})",
+            i * 8,
+            v.wrapping_sub(base)
+        );
     }
     // Watch-page single-step re-arm: after a watch fault we made the page
     // writable and set TF. This SIGTRAP fires once the (retried) write
@@ -217,6 +251,8 @@ pub fn install(image_base: u64) {
         restorer: 0,
     };
     for signal in [SIGTRAP, SIGABRT, SIGILL, SIGBUS, SIGSEGV] {
-        unsafe { sigaction(signal, &action, std::ptr::null_mut()); }
+        unsafe {
+            sigaction(signal, &action, std::ptr::null_mut());
+        }
     }
 }

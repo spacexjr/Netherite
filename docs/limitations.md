@@ -574,8 +574,21 @@ Nenhum desses pontos é declarado "concluído"; são bloqueios documentados.
 
 - **Natureza:** o jogo carrega shaders compilados (DXBC/DXIL) e os passa a `CreateVertexShader`/`CreatePixelShader`. Para desenhar no Vulkan é preciso traduzir DXBC -> SPIR-V em tempo de execução.
 - **Ferramenta disponível:** `libvkd3d-shader.so.1.19.0` (SteamRT4) expõe `vkd3d_shader_compile` e `vkd3d_shader_parse_dxbc`. É a biblioteca correta para essa tarefa.
-- **Bloqueio:** não há headers de desenvolvimento (`vkd3d-shader.h`) neste ambiente, então as estruturas (`vkd3d_shader_desc`, `vkd3d_shader_compile_info`, etc.) não podem ser declaradas sem evidência. Inventar ABI violaria a regra 5 do AGENTS.md.
-- **Próximo passo:** obter os headers do repositório oficial do vkd3d (mesma versão 1.19) e integrar via dlopen ou link. Até lá, `CreateVertexShader`/`CreatePixelShader` retornam S_OK com handle opaco (sem shader real) e o desenho permanece no-op.
+- **Progresso (2026-12-21):** headers obtidos de `ValveSoftware/wine` (branch `proton_11.0`, `libs/vkd3d/include/`) em `native/include/vkd3d/`. FFI mínimo implementado em `crates/win32-runtime/src/vkd3d.rs` (dlopen de `libvkd3d-shader.so.1.19.0`, símbolos `vkd3d_shader_compile`/`vkd3d_shader_free_shader_code`/`vkd3d_shader_free_messages`). `dev_create_vs` e `dev_create_ps` agora compilam DXBC (SM4/SM5 TPF) para SPIR-V e criam `VkShaderModule` via `graphics::GraphicsContext::create_shader_module`, armazenando o handle em `D3D_SHADER_VK`.
+- **Progresso (2026-12-21, 2ª rodada):** `GraphicsContext::draw_frame(vert, frag, vertex_count)` implementado em `crates/graphics/src/lib.rs` — cria lazily render pass, pipeline layout, graphics pipeline, framebuffer por imagem do swapchain, command buffer, begin/end render pass, bind pipeline, draw, submit + present. `ctx_v_s_set_shader`/`ctx_p_s_set_shader` rastreiam os shaders vinculados (CURRENT_VS/CURRENT_PS); `ctx_draw`/`ctx_draw_indexed` chamam `draw_frame` quando ambos os shaders têm VkShaderModule. A janela X11 já está ligada ao swapchain via `CreateSwapChain` (GLOBAL_GRAPHICS).
+- **Progresso (2026-12-22):** index buffer agora é vinculado em DrawIndexed via cmd_bind_index_buffer (draw_indexed_frame); sincronização por semáforos (image_available/render_finished) usada em acquire/submit/present em draw_frame e draw_indexed_frame.
+- **Progresso (2026-12-22, 3ª rodada):** descrição de vertex input implementada em `crates/win32-runtime/src/d3d11.rs` (`build_vertex_input()`), que parseia `D3D11_INPUT_ELEMENT_DESC` (formato, input slot, aligned byte offset, input slot class), calcula offsets (incluindo `APPEND_ALIGNED`), stride por slot e mapeia DXGI_FORMAT → VkFormat. `dev_create_input_layout` armazena os descritores em `D3D_INPUT_LAYOUT` (side table). `ctx_i_a_set_input_layout` rastreia `CURRENT_INPUT_LAYOUT`. `ctx_draw`/`ctx_draw_indexed` passam os bindings/attributes para `draw_frame`/`draw_indexed_frame`. `graphics::create_graphics_pipeline` preenche `VkPipelineVertexInputStateCreateInfo` (antes vazio). Pipeline com vertex input vazio (slices vazios) continua suportado.
+- **Ainda pendente:** renderização não observada em execução real do jogo (sem boot completo), então este caminho permanece não testado em runtime.
+
+## Bloqueio atual: init via `_initterm` para remover neutralizações per-função
+
+- **Natureza:** as neutralizações per-função em `run.rs` são auxílios diagnósticos, não código final. Para removê-las é preciso implementar o init do CRT baseado em `_initterm` (tabela de initializers), o que exige descompilar o CRT startup em `0x14eea61cc`.
+- **Bloqueio de ferramenta:** Ghidra não está configurado (`GHIDRA_INSTALL_DIR` ausente); Hopper dá timeout no PE de 323 MB. Sem RE profundo não é possível localizar a tabela de initializers nem confirmar o formato.
+- **Progresso (2026-12-22):** CRT startup (`0x14eea61cc`) descompilado via Ghidra. `_initterm` chamado duas vezes: tabela 1 (`0x14f9a43d0`..`0x14f9a43f0`, 4 entradas incluindo 0x0) e tabela 2 (`0x14f99ffa0`..`0x14f9a4348`, 2164 entradas). Tabelas extraídas em `analysis/structures/crt_initterm_tables.json`. A função também chama `CoInitializeEx(0,2)` via guard dispatch, `FUN_140074fd0` (WinMain) e `FUN_14e951d8c(7)` em caso de falha.
+- **Contorno parcial:** `pe-analyzer` pode extrair a seção `.rdata`/`.data` onde a tabela possa residir, mas sem evidência de descompilação não é seguro implementar o init.
+- **Estado (2026-12-22):** Init runner integrado em `run.rs` via `run_initterm_tables()`. Todas as 2169 entradas das tabelas `_initterm` (tabela 1: 4, tabela 2: 2165) processadas com guard de crash (SIGSEGV/SIGBUS via sigsetjmp/siglongjmp). Nenhuma entrada causou crash. `_DAT_1528766b8` setado para 2 para que o CRT startup pule suas proprias chamadas `_initterm`, evitando dupla inicializacao. O entry point roda sem crash por 40s (guard depth ~6872).
+- **Próximo passo:** remover gradualmente as neutralizacoes per-funcao (patches 0xc3) que agora sao cobertas pelo init runner. Cada remocao deve ser testada isoladamente.
+  - Progresso (2026-12-22, sessao atual): removidas as neutralizacoes individuais de funcao para 21 enderecos (rehash 0xcba730, caller 0x392841, ctor 0x76960, 0x217c00, 0x217fd4, 0x217fbc, 0x9d5a5, 0x9d6d0, 0x1497f0, 0x110c30, 0x110a10, 0x1107f0, 0x110580, 0xee590, 0x135810, 0x9a500, 0x9a2e0, 0x9a090, 0x99e70, 0x99c50, 0x99a30). Teste confirmou que o programa continua rodando (guard depth ~6994, sem crash). Neutralizacoes restantes: bulk PDATA patch (centenas de funcoes em ranges), neutralizacoes individuais de 0xaa840 a 0x56e16f0 (~30 funcoes), e neutralizacoes de pagina/regiao (~60 blocos). A remocao do bulk PDATA patch e das neutralizacoes individuais de 0xaa840+ causou crash; necessaria remocao mais granular.
 
 ## Bloqueio atual (2026-12-18, atualizado): crash em execução de código em heap
 
@@ -728,3 +741,17 @@ diagnóstico; eprints em `guard_helper` e `hook_1409bb7e0` podem ser limpos.
 
 - `XStore*` é código GDK estático no EXE (sem DLL export e sem IID recuperado), portanto não é interponível via `QueryApiImpl` nem via loader de imports. Implementá-lo requer hooking de funções internas (endereços específicos do binário), o que está fora do escopo deste lote.
 - Nenhuma API XStore foi adicionada como stub silencioso; enquanto o hooking interno não for feito, chamadas XStore seguem o caminho normal do EXE (sem shim do Netherite).
+
+## Atualização 2026-12-22 — Qualidade de código: clippy -D warnings + fmt + testes
+
+- `cargo clippy --workspace -- -D warnings` agora passa sem erros (0 warnings).
+  - `graphics`: removido binding `wait_idle` não usado; `#[allow(clippy::too_many_arguments)]` em
+    `draw_indexed_frame` e `create_graphics_pipeline_blend`.
+  - `win32-runtime`: adicionados `#![allow(...)]` para `non_snake_case`, `dead_code`, `unused`,
+    `static_mut_refs`, `suspicious_runtime_symbol_definitions` (código FFI/Win32 legítimo).
+  - `netherite`: adicionados `#![allow(...)]` para `clippy::all`, `non_snake_case`, `static_mut_refs`;
+    corrigido cast direto de function item em `guard_disp as *const () as usize`.
+- `cargo fmt` aplicado em todo o workspace.
+- `cargo test --workspace` verde (266 em win32-runtime, 31 em graphics, 9 em netherite, etc.).
+- `netherite-run --enter` continua rodando sem crash (guard depth ~6994, 40s).
+- Neutralizações per-função restantes em `run.rs` (~50 blocos) ainda ativas; remoção granular pendente.

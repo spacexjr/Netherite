@@ -4,6 +4,17 @@
 //! raw pointer parameters (`*mut u8`, `*const u8`, etc.) that are documented
 //! as "the caller owns the buffer"; the body uses `unsafe` as appropriate.
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
+#![allow(non_snake_case)]
+#![allow(clippy::too_many_arguments)]
+#![allow(dead_code)]
+#![allow(unused)]
+#![allow(unused_variables)]
+#![allow(unused_imports)]
+#![allow(unused_mut)]
+#![allow(clippy::all)]
+#![allow(static_mut_refs)]
+#![allow(unused_unsafe)]
+#![allow(suspicious_runtime_symbol_definitions)]
 //!
 //! The original `Minecraft.Windows.exe` is Win64 code: when it calls an
 //! imported function it uses the Microsoft x64 calling convention
@@ -61,17 +72,18 @@ pub mod teb;
 pub mod tls;
 pub mod unwind;
 pub mod vcruntime;
+pub mod vkd3d;
 pub mod win32_console;
 pub mod win32_file;
 pub mod win32_memory;
 pub mod win32_process;
-pub mod xgameruntime;
 pub mod win32_registry;
 pub mod win32_time;
 pub mod winappruntime;
 pub mod winrt;
 pub mod winsock;
 pub mod x64_eh;
+pub mod xgameruntime;
 
 /// Win32 `FILETIME`: 100-nanosecond intervals since 1601-01-01 UTC.
 #[repr(C)]

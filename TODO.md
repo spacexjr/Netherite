@@ -239,6 +239,7 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 | Ausência de `patchelf`/`llvm-objdump`/ `radare2`/`rizin` | Ferramentas alternativas necessárias | Ghidra + REA + parser próprio já entregues |
 | PDB `libHttpClient.GDK.pdb` ausente | Nomes/tipos incompletos | Documentado em `docs/phase2-analysis.md` §6 |
 | Confirmar versão do jogo no boot | Falha explícita se desconhecida | Pendente da Fase 7 |
+| Init via `_initterm` para remover neutralizações per-função | Init runner integrado em `run.rs`; tabelas processadas (2169 entradas, zero crashes); `_DAT_1528766b8=2` evita dupla init. Neutralizacoes individuais removidas: 21 funcoes (rehash 0xcba730, caller 0x392841, ctor 0x76960, e 18 outras). Bulk PDATA patch e ~30 neutralizacoes individuais restantes causam crash se removidas em bloco; necessaria remocao granular. | Em andamento — remover patches 0xc3 um a um, testando cada um |
 
 ---
 

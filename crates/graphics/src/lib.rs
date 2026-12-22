@@ -11,6 +11,23 @@
 
 use std::ffi::{c_char, c_void};
 
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct VertexBinding {
+    pub binding: u32,
+    pub stride: u32,
+    pub input_rate: u32, // 0 = per vertex, 1 = per instance
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct VertexAttribute {
+    pub location: u32,
+    pub binding: u32,
+    pub format: u32, // VkFormat
+    pub offset: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GraphicsError {
     VulkanLoaderMissing,
@@ -853,11 +870,17 @@ pub struct GraphicsContext {
     _wayland: Option<WaylandWindow>,
     swapchain: Option<VkSwapchainKHR>,
     swap_images: Vec<VkImage>,
+    swap_image_views: Vec<u64>,
+    framebuffers: Vec<u64>,
     current_image: Option<u32>,
+    extent: (u32, u32),
     image_available: Option<VkSemaphore>,
     render_finished: Option<VkSemaphore>,
     command_pool: Option<u64>,
     command_buffer: Option<u64>,
+    render_pass: Option<u64>,
+    pipeline_layout: Option<u64>,
+    cached_pipeline: Option<(u64, u64, u64)>, // (vert, frag, pipeline)
     clear_color: [f32; 4],
 }
 
@@ -1135,11 +1158,17 @@ impl GraphicsContext {
             _wayland: wayland,
             swapchain: None,
             swap_images: Vec::new(),
+            swap_image_views: Vec::new(),
+            framebuffers: Vec::new(),
             current_image: None,
+            extent: (640, 480),
             image_available,
             render_finished,
             command_pool: None,
             command_buffer: None,
+            render_pass: None,
+            pipeline_layout: None,
+            cached_pipeline: None,
             clear_color: [0.0, 0.0, 0.0, 1.0],
         })
     }
@@ -1372,6 +1401,7 @@ impl GraphicsContext {
             return Err(GraphicsError::VulkanCallFailed(r));
         }
         self.swapchain = Some(sc);
+        self.extent = (w, h);
         // Fetch images.
         let mut n: u32 = 0;
         unsafe {
@@ -1382,7 +1412,17 @@ impl GraphicsContext {
         if r != VK_SUCCESS {
             return Err(GraphicsError::VulkanCallFailed(r));
         }
+        // Create an image view for each swapchain image.
+        let mut views = Vec::with_capacity(imgs.len());
+        for &img in &imgs {
+            match self.create_image_view(img, 44, 1) {
+                Ok(v) => views.push(v),
+                Err(_) => views.push(0),
+            }
+        }
         self.swap_images = imgs;
+        self.swap_image_views = views;
+        self.framebuffers = vec![0u64; self.swap_images.len()];
         Ok(())
     }
 
@@ -1604,6 +1644,623 @@ impl GraphicsContext {
         }
         let r = unsafe { wait_idle(self.queue) };
         if r != VK_SUCCESS {
+            return Err(GraphicsError::VulkanCallFailed(r));
+        }
+        Ok(())
+    }
+
+    /// Renderiza um frame usando o pipeline (vert, frag) e desenha vertex_count vertices.
+    /// Cria lazily render pass, pipeline layout, pipeline, framebuffer e command buffer.
+    pub fn draw_frame(
+        &mut self,
+        vert: u64,
+        frag: u64,
+        vertex_count: u32,
+        bindings: &[VertexBinding],
+        attributes: &[VertexAttribute],
+    ) -> Result<(), GraphicsError> {
+        // Ensure swapchain.
+        if self.swapchain.is_none() && self.surface.is_some() {
+            self.create_swapchain()?;
+        }
+        let sc = match self.swapchain {
+            Some(s) => s,
+            None => return Err(GraphicsError::NotImplemented("no swapchain (no surface)")),
+        };
+        let (w, h) = self.extent;
+        // Ensure semaphores.
+        if self.image_available.is_none() {
+            let create = match self.fns.create_semaphore {
+                Some(f) => f,
+                None => return Err(GraphicsError::VulkanSymbolMissing("vkCreateSemaphore")),
+            };
+            #[repr(C)]
+            struct VkSemaphoreCreateInfo {
+                s_type: i32,
+                p_next: *const c_void,
+                flags: u32,
+            }
+            let ci = VkSemaphoreCreateInfo {
+                s_type: 8,
+                p_next: std::ptr::null(),
+                flags: 0,
+            };
+            let mut sem: u64 = 0;
+            let r = unsafe {
+                create(
+                    self.device,
+                    &ci as *const _ as *const c_void,
+                    std::ptr::null(),
+                    &mut sem,
+                )
+            };
+            if r != VK_SUCCESS {
+                return Err(GraphicsError::VulkanCallFailed(r));
+            }
+            self.image_available = Some(sem);
+        }
+        if self.render_finished.is_none() {
+            let create = match self.fns.create_semaphore {
+                Some(f) => f,
+                None => return Err(GraphicsError::VulkanSymbolMissing("vkCreateSemaphore")),
+            };
+            #[repr(C)]
+            struct VkSemaphoreCreateInfo {
+                s_type: i32,
+                p_next: *const c_void,
+                flags: u32,
+            }
+            let ci = VkSemaphoreCreateInfo {
+                s_type: 8,
+                p_next: std::ptr::null(),
+                flags: 0,
+            };
+            let mut sem: u64 = 0;
+            let r = unsafe {
+                create(
+                    self.device,
+                    &ci as *const _ as *const c_void,
+                    std::ptr::null(),
+                    &mut sem,
+                )
+            };
+            if r != VK_SUCCESS {
+                return Err(GraphicsError::VulkanCallFailed(r));
+            }
+            self.render_finished = Some(sem);
+        }
+        let img_sem = self.image_available.unwrap();
+        let rnd_sem = self.render_finished.unwrap();
+        // Acquire image.
+        let acquire = match self.fns.acquire_next_image {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkAcquireNextImageKHR")),
+        };
+        let mut idx: u32 = 0;
+        let r = unsafe { acquire(self.device, sc, 1_000_000_000u64, img_sem, 0, &mut idx) };
+        if r != VK_SUCCESS && r != 1 {
+            return Err(GraphicsError::VulkanCallFailed(r));
+        }
+        self.current_image = Some(idx);
+        let i = idx as usize;
+        if i >= self.swap_images.len() {
+            return Err(GraphicsError::NotImplemented(
+                "swap image index out of range",
+            ));
+        }
+        let image_view = self.swap_image_views.get(i).copied().unwrap_or(0);
+        if image_view == 0 {
+            return Err(GraphicsError::NotImplemented("swap image view missing"));
+        }
+        // Render pass (cached).
+        if self.render_pass.is_none() {
+            self.render_pass = Some(self.create_render_pass(44)?);
+        }
+        let rp = self.render_pass.unwrap();
+        // Framebuffer (per image, cached).
+        if self.framebuffers.len() != self.swap_images.len() {
+            self.framebuffers = vec![0u64; self.swap_images.len()];
+        }
+        if self.framebuffers[i] == 0 {
+            self.framebuffers[i] = self.create_framebuffer(rp, image_view, w, h)?;
+        }
+        let fb = self.framebuffers[i];
+        // Command pool + buffer.
+        if self.command_pool.is_none() {
+            let create_pool = match self.fns.create_command_pool {
+                Some(f) => f,
+                None => return Err(GraphicsError::VulkanSymbolMissing("vkCreateCommandPool")),
+            };
+            #[repr(C)]
+            struct VkCommandPoolCreateInfo {
+                s_type: i32,
+                p_next: *const c_void,
+                flags: u32,
+                queue_family_index: u32,
+            }
+            let cpci = VkCommandPoolCreateInfo {
+                s_type: 39,
+                p_next: std::ptr::null(),
+                flags: 0,
+                queue_family_index: 0,
+            };
+            let mut pool: u64 = 0;
+            let r = unsafe {
+                create_pool(
+                    self.device,
+                    &cpci as *const _ as *const c_void,
+                    std::ptr::null(),
+                    &mut pool,
+                )
+            };
+            if r != VK_SUCCESS {
+                return Err(GraphicsError::VulkanCallFailed(r));
+            }
+            self.command_pool = Some(pool);
+        }
+        let pool = self.command_pool.unwrap();
+        if self.command_buffer.is_none() {
+            let alloc = match self.fns.allocate_command_buffers {
+                Some(f) => f,
+                None => {
+                    return Err(GraphicsError::VulkanSymbolMissing(
+                        "vkAllocateCommandBuffers",
+                    ))
+                }
+            };
+            #[repr(C)]
+            struct VkCommandBufferAllocateInfo {
+                s_type: i32,
+                p_next: *const c_void,
+                command_pool: u64,
+                level: u32,
+                command_buffer_count: u32,
+            }
+            let cbai = VkCommandBufferAllocateInfo {
+                s_type: 40,
+                p_next: std::ptr::null(),
+                command_pool: pool,
+                level: 0,
+                command_buffer_count: 1,
+            };
+            let mut cb: u64 = 0;
+            let r = unsafe { alloc(self.device, &cbai as *const _ as *const c_void, &mut cb) };
+            if r != VK_SUCCESS {
+                return Err(GraphicsError::VulkanCallFailed(r));
+            }
+            self.command_buffer = Some(cb);
+        }
+        let cb = self.command_buffer.unwrap();
+        // Begin command buffer.
+        let begin = match self.fns.begin_command_buffer {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkBeginCommandBuffer")),
+        };
+        let end = match self.fns.end_command_buffer {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkEndCommandBuffer")),
+        };
+        #[repr(C)]
+        struct VkCommandBufferBeginInfo {
+            s_type: i32,
+            p_next: *const c_void,
+            flags: u32,
+            p_inheritance_info: *const c_void,
+        }
+        let cbbi = VkCommandBufferBeginInfo {
+            s_type: 42,
+            p_next: std::ptr::null(),
+            flags: 1,
+            p_inheritance_info: std::ptr::null(),
+        };
+        let r = unsafe { begin(cb, &cbbi as *const _ as *const c_void) };
+        if r != VK_SUCCESS {
+            return Err(GraphicsError::VulkanCallFailed(r));
+        }
+        // Pipeline layout (cached).
+        if self.pipeline_layout.is_none() {
+            self.pipeline_layout = Some(self.create_pipeline_layout()?);
+        }
+        let pl = self.pipeline_layout.unwrap();
+        // Pipeline (cached by vert/frag).
+        let need_new = match self.cached_pipeline {
+            Some((v, f, _)) => v != vert || f != frag,
+            None => true,
+        };
+        if need_new {
+            let p = self.create_graphics_pipeline(vert, frag, pl, rp, bindings, attributes)?;
+            self.cached_pipeline = Some((vert, frag, p));
+        }
+        let pipeline = self.cached_pipeline.unwrap().2;
+        // Begin render pass.
+        self.begin_render_pass(cb, rp, fb, w, h, self.clear_color)?;
+        // Viewport + scissor.
+        self.set_viewport(cb, 0.0, 0.0, w as f32, h as f32)?;
+        self.set_scissor(cb, 0, 0, w, h)?;
+        // Bind pipeline.
+        self.bind_pipeline(cb, 0, pipeline)?;
+        // Draw.
+        if vertex_count > 0 {
+            self.draw(cb, vertex_count, 1, 0, 0)?;
+        }
+        // End render pass.
+        self.end_render_pass(cb)?;
+        // End command buffer.
+        let r = unsafe { end(cb) };
+        if r != VK_SUCCESS {
+            return Err(GraphicsError::VulkanCallFailed(r));
+        }
+        // Submit.
+        let submit = match self.fns.queue_submit {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkQueueSubmit")),
+        };
+        #[repr(C)]
+        struct VkSubmitInfo {
+            s_type: i32,
+            p_next: *const c_void,
+            wait_semaphore_count: u32,
+            p_wait_semaphores: *const u64,
+            p_wait_dst_stage_mask: *const u32,
+            command_buffer_count: u32,
+            p_command_buffers: *const u64,
+            signal_semaphore_count: u32,
+            p_signal_semaphores: *const u64,
+        }
+        let stage_mask: u32 = 0x00000400; // COLOR_ATTACHMENT_OUTPUT
+        let si = VkSubmitInfo {
+            s_type: 4,
+            p_next: std::ptr::null(),
+            wait_semaphore_count: 1,
+            p_wait_semaphores: &img_sem,
+            p_wait_dst_stage_mask: &stage_mask,
+            command_buffer_count: 1,
+            p_command_buffers: &cb,
+            signal_semaphore_count: 1,
+            p_signal_semaphores: &rnd_sem,
+        };
+        let r = unsafe { submit(self.queue, 1, &si as *const _ as *const c_void, 0) };
+        if r != VK_SUCCESS {
+            return Err(GraphicsError::VulkanCallFailed(r));
+        }
+        // Present (wait on render_finished).
+        let present = match self.fns.queue_present {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkQueuePresentKHR")),
+        };
+        #[repr(C)]
+        struct VkPresentInfoKHR {
+            s_type: i32,
+            p_next: *const c_void,
+            wait_semaphore_count: u32,
+            p_wait_semaphores: *const u64,
+            swapchain_count: u32,
+            p_swapchains: *const VkSwapchainKHR,
+            p_image_indices: *const u32,
+            p_results: *mut VkResult,
+        }
+        let idx = self.current_image.unwrap();
+        let pi = VkPresentInfoKHR {
+            s_type: 1000001001,
+            p_next: std::ptr::null(),
+            wait_semaphore_count: 1,
+            p_wait_semaphores: &rnd_sem,
+            swapchain_count: 1,
+            p_swapchains: &sc,
+            p_image_indices: &idx,
+            p_results: std::ptr::null_mut(),
+        };
+        let r = unsafe { present(self.queue, &pi as *const _ as *const c_void) };
+        if r != VK_SUCCESS && r != 1 {
+            return Err(GraphicsError::VulkanCallFailed(r));
+        }
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    /// Renderiza um frame indexado usando o pipeline (vert, frag).
+    pub fn draw_indexed_frame(
+        &mut self,
+        vert: u64,
+        frag: u64,
+        index_buffer: u64,
+        index_count: u32,
+        index_type: u32,
+        bindings: &[VertexBinding],
+        attributes: &[VertexAttribute],
+    ) -> Result<(), GraphicsError> {
+        if index_buffer == 0 {
+            // Sem index buffer real: cai para draw não-indexado.
+            return self.draw_frame(vert, frag, index_count, bindings, attributes);
+        }
+        // Reusa draw_frame para render pass/pipeline; depois substitui draw por indexed.
+        // Para simplificar, reimplementa o caminho mínimo: acquire + bind index + draw_indexed.
+        if self.swapchain.is_none() && self.surface.is_some() {
+            self.create_swapchain()?;
+        }
+        let sc = match self.swapchain {
+            Some(s) => s,
+            None => return Err(GraphicsError::NotImplemented("no swapchain (no surface)")),
+        };
+        // semaphores
+        if self.image_available.is_none() {
+            let create = match self.fns.create_semaphore {
+                Some(f) => f,
+                None => return Err(GraphicsError::VulkanSymbolMissing("vkCreateSemaphore")),
+            };
+            #[repr(C)]
+            struct VkSemaphoreCreateInfo {
+                s_type: i32,
+                p_next: *const c_void,
+                flags: u32,
+            }
+            let ci = VkSemaphoreCreateInfo {
+                s_type: 8,
+                p_next: std::ptr::null(),
+                flags: 0,
+            };
+            let mut sem: u64 = 0;
+            let r = unsafe {
+                create(
+                    self.device,
+                    &ci as *const _ as *const c_void,
+                    std::ptr::null(),
+                    &mut sem,
+                )
+            };
+            if r != VK_SUCCESS {
+                return Err(GraphicsError::VulkanCallFailed(r));
+            }
+            self.image_available = Some(sem);
+        }
+        if self.render_finished.is_none() {
+            let create = match self.fns.create_semaphore {
+                Some(f) => f,
+                None => return Err(GraphicsError::VulkanSymbolMissing("vkCreateSemaphore")),
+            };
+            #[repr(C)]
+            struct VkSemaphoreCreateInfo {
+                s_type: i32,
+                p_next: *const c_void,
+                flags: u32,
+            }
+            let ci = VkSemaphoreCreateInfo {
+                s_type: 8,
+                p_next: std::ptr::null(),
+                flags: 0,
+            };
+            let mut sem: u64 = 0;
+            let r = unsafe {
+                create(
+                    self.device,
+                    &ci as *const _ as *const c_void,
+                    std::ptr::null(),
+                    &mut sem,
+                )
+            };
+            if r != VK_SUCCESS {
+                return Err(GraphicsError::VulkanCallFailed(r));
+            }
+            self.render_finished = Some(sem);
+        }
+        let img_sem = self.image_available.unwrap();
+        let rnd_sem = self.render_finished.unwrap();
+        let acquire = match self.fns.acquire_next_image {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkAcquireNextImageKHR")),
+        };
+        let mut idx: u32 = 0;
+        let r = unsafe { acquire(self.device, sc, 1_000_000_000u64, img_sem, 0, &mut idx) };
+        if r != VK_SUCCESS && r != 1 {
+            return Err(GraphicsError::VulkanCallFailed(r));
+        }
+        self.current_image = Some(idx);
+        let i = idx as usize;
+        if i >= self.swap_images.len() {
+            return Err(GraphicsError::NotImplemented(
+                "swap image index out of range",
+            ));
+        }
+        let image_view = self.swap_image_views.get(i).copied().unwrap_or(0);
+        if image_view == 0 {
+            return Err(GraphicsError::NotImplemented("swap image view missing"));
+        }
+        let (w, h) = self.extent;
+        if self.render_pass.is_none() {
+            self.render_pass = Some(self.create_render_pass(44)?);
+        }
+        let rp = self.render_pass.unwrap();
+        if self.framebuffers.len() != self.swap_images.len() {
+            self.framebuffers = vec![0u64; self.swap_images.len()];
+        }
+        if self.framebuffers[i] == 0 {
+            self.framebuffers[i] = self.create_framebuffer(rp, image_view, w, h)?;
+        }
+        let fb = self.framebuffers[i];
+        // command pool/buffer
+        if self.command_pool.is_none() {
+            let create_pool = match self.fns.create_command_pool {
+                Some(f) => f,
+                None => return Err(GraphicsError::VulkanSymbolMissing("vkCreateCommandPool")),
+            };
+            #[repr(C)]
+            struct VkCommandPoolCreateInfo {
+                s_type: i32,
+                p_next: *const c_void,
+                flags: u32,
+                queue_family_index: u32,
+            }
+            let cpci = VkCommandPoolCreateInfo {
+                s_type: 39,
+                p_next: std::ptr::null(),
+                flags: 0,
+                queue_family_index: 0,
+            };
+            let mut pool: u64 = 0;
+            let r = unsafe {
+                create_pool(
+                    self.device,
+                    &cpci as *const _ as *const c_void,
+                    std::ptr::null(),
+                    &mut pool,
+                )
+            };
+            if r != VK_SUCCESS {
+                return Err(GraphicsError::VulkanCallFailed(r));
+            }
+            self.command_pool = Some(pool);
+        }
+        let pool = self.command_pool.unwrap();
+        if self.command_buffer.is_none() {
+            let alloc = match self.fns.allocate_command_buffers {
+                Some(f) => f,
+                None => {
+                    return Err(GraphicsError::VulkanSymbolMissing(
+                        "vkAllocateCommandBuffers",
+                    ))
+                }
+            };
+            #[repr(C)]
+            struct VkCommandBufferAllocateInfo {
+                s_type: i32,
+                p_next: *const c_void,
+                command_pool: u64,
+                level: u32,
+                command_buffer_count: u32,
+            }
+            let cbai = VkCommandBufferAllocateInfo {
+                s_type: 40,
+                p_next: std::ptr::null(),
+                command_pool: pool,
+                level: 0,
+                command_buffer_count: 1,
+            };
+            let mut cb: u64 = 0;
+            let r = unsafe { alloc(self.device, &cbai as *const _ as *const c_void, &mut cb) };
+            if r != VK_SUCCESS {
+                return Err(GraphicsError::VulkanCallFailed(r));
+            }
+            self.command_buffer = Some(cb);
+        }
+        let cb = self.command_buffer.unwrap();
+        let begin = match self.fns.begin_command_buffer {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkBeginCommandBuffer")),
+        };
+        let end = match self.fns.end_command_buffer {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkEndCommandBuffer")),
+        };
+        #[repr(C)]
+        struct VkCommandBufferBeginInfo {
+            s_type: i32,
+            p_next: *const c_void,
+            flags: u32,
+            p_inheritance_info: *const c_void,
+        }
+        let cbbi = VkCommandBufferBeginInfo {
+            s_type: 42,
+            p_next: std::ptr::null(),
+            flags: 1,
+            p_inheritance_info: std::ptr::null(),
+        };
+        let r = unsafe { begin(cb, &cbbi as *const _ as *const c_void) };
+        if r != VK_SUCCESS {
+            return Err(GraphicsError::VulkanCallFailed(r));
+        }
+        if self.pipeline_layout.is_none() {
+            self.pipeline_layout = Some(self.create_pipeline_layout()?);
+        }
+        let pl = self.pipeline_layout.unwrap();
+        let need_new = match self.cached_pipeline {
+            Some((v, f, _)) => v != vert || f != frag,
+            None => true,
+        };
+        if need_new {
+            let p = self.create_graphics_pipeline(vert, frag, pl, rp, bindings, attributes)?;
+            self.cached_pipeline = Some((vert, frag, p));
+        }
+        let pipeline = self.cached_pipeline.unwrap().2;
+        self.begin_render_pass(cb, rp, fb, w, h, self.clear_color)?;
+        self.set_viewport(cb, 0.0, 0.0, w as f32, h as f32)?;
+        self.set_scissor(cb, 0, 0, w, h)?;
+        self.bind_pipeline(cb, 0, pipeline)?;
+        // bind index buffer
+        let bind_ib = match self.fns.cmd_bind_index_buffer {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkCmdBindIndexBuffer")),
+        };
+        unsafe { bind_ib(cb, index_buffer, 0, index_type) };
+        let cmd_draw_indexed = match self.fns.cmd_draw_indexed {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkCmdDrawIndexed")),
+        };
+        unsafe { cmd_draw_indexed(cb, index_count, 1, 0, 0, 0) };
+        self.end_render_pass(cb)?;
+        let r = unsafe { end(cb) };
+        if r != VK_SUCCESS {
+            return Err(GraphicsError::VulkanCallFailed(r));
+        }
+        let submit = match self.fns.queue_submit {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkQueueSubmit")),
+        };
+        let stage_mask: u32 = 0x00000400;
+        #[repr(C)]
+        struct VkSubmitInfo {
+            s_type: i32,
+            p_next: *const c_void,
+            wait_semaphore_count: u32,
+            p_wait_semaphores: *const u64,
+            p_wait_dst_stage_mask: *const u32,
+            command_buffer_count: u32,
+            p_command_buffers: *const u64,
+            signal_semaphore_count: u32,
+            p_signal_semaphores: *const u64,
+        }
+        let si = VkSubmitInfo {
+            s_type: 4,
+            p_next: std::ptr::null(),
+            wait_semaphore_count: 1,
+            p_wait_semaphores: &img_sem,
+            p_wait_dst_stage_mask: &stage_mask,
+            command_buffer_count: 1,
+            p_command_buffers: &cb,
+            signal_semaphore_count: 1,
+            p_signal_semaphores: &rnd_sem,
+        };
+        let r = unsafe { submit(self.queue, 1, &si as *const _ as *const c_void, 0) };
+        if r != VK_SUCCESS {
+            return Err(GraphicsError::VulkanCallFailed(r));
+        }
+        let present = match self.fns.queue_present {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkQueuePresentKHR")),
+        };
+        #[repr(C)]
+        struct VkPresentInfoKHR {
+            s_type: i32,
+            p_next: *const c_void,
+            wait_semaphore_count: u32,
+            p_wait_semaphores: *const u64,
+            swapchain_count: u32,
+            p_swapchains: *const VkSwapchainKHR,
+            p_image_indices: *const u32,
+            p_results: *mut VkResult,
+        }
+        let idx = self.current_image.unwrap();
+        let pi = VkPresentInfoKHR {
+            s_type: 1000001001,
+            p_next: std::ptr::null(),
+            wait_semaphore_count: 1,
+            p_wait_semaphores: &rnd_sem,
+            swapchain_count: 1,
+            p_swapchains: &sc,
+            p_image_indices: &idx,
+            p_results: std::ptr::null_mut(),
+        };
+        let r = unsafe { present(self.queue, &pi as *const _ as *const c_void) };
+        if r != VK_SUCCESS && r != 1 {
             return Err(GraphicsError::VulkanCallFailed(r));
         }
         Ok(())
@@ -2524,6 +3181,7 @@ impl GraphicsContext {
         Ok(rp)
     }
 
+    #[allow(clippy::too_many_arguments)]
     /// Cria um pipeline gráfico com blending configurável.
     /// `blend_enable`: 0/1. `src_color`/`dst_color`: fatores de blend. `color_op`: operação.
     pub fn create_graphics_pipeline_blend(
@@ -3537,6 +4195,8 @@ impl GraphicsContext {
         frag: u64,
         layout: u64,
         render_pass: u64,
+        bindings: &[VertexBinding],
+        attributes: &[VertexAttribute],
     ) -> Result<u64, GraphicsError> {
         let create = match self.fns.create_graphics_pipelines {
             Some(f) => f,
@@ -3587,15 +4247,54 @@ impl GraphicsContext {
             vertex_attribute_description_count: u32,
             p_vertex_attribute_descriptions: *const c_void,
         }
+        #[repr(C)]
+        struct VkVertexInputBindingDescription {
+            binding: u32,
+            stride: u32,
+            input_rate: u32,
+        }
+        #[repr(C)]
+        struct VkVertexInputAttributeDescription {
+            location: u32,
+            binding: u32,
+            format: u32,
+            offset: u32,
+        }
+        let vk_bindings: Vec<VkVertexInputBindingDescription> = bindings
+            .iter()
+            .map(|b| VkVertexInputBindingDescription {
+                binding: b.binding,
+                stride: b.stride,
+                input_rate: b.input_rate,
+            })
+            .collect();
+        let vk_attributes: Vec<VkVertexInputAttributeDescription> = attributes
+            .iter()
+            .map(|a| VkVertexInputAttributeDescription {
+                location: a.location,
+                binding: a.binding,
+                format: a.format,
+                offset: a.offset,
+            })
+            .collect();
         let vis = VkPipelineVertexInputStateCreateInfo {
             s_type: 19,
             p_next: std::ptr::null(),
             flags: 0,
-            vertex_binding_description_count: 0,
-            p_vertex_binding_descriptions: std::ptr::null(),
-            vertex_attribute_description_count: 0,
-            p_vertex_attribute_descriptions: std::ptr::null(),
+            vertex_binding_description_count: vk_bindings.len() as u32,
+            p_vertex_binding_descriptions: if vk_bindings.is_empty() {
+                std::ptr::null()
+            } else {
+                vk_bindings.as_ptr() as *const c_void
+            },
+            vertex_attribute_description_count: vk_attributes.len() as u32,
+            p_vertex_attribute_descriptions: if vk_attributes.is_empty() {
+                std::ptr::null()
+            } else {
+                vk_attributes.as_ptr() as *const c_void
+            },
         };
+        let _ = (vk_bindings, vk_attributes);
         #[repr(C)]
         struct VkPipelineInputAssemblyStateCreateInfo {
             s_type: i32,
