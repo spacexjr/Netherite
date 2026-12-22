@@ -208,14 +208,27 @@ unsafe extern "win64" fn hidden_0x18(
     E_NOTIMPL
 }
 
-// E349BD1A interface (2 thunks, slots 0x20 and 0x28) — stubs.
-unsafe extern "win64" fn e349_0x20(_this: *mut c_void, _a: *mut c_void, _b: *mut c_void) -> i32 {
-    eprintln!("[netherite] GDK E349BD1A vtable 0x20 called — not implemented");
-    E_NOTIMPL
+// E349BD1A interface (IXSystemImpl5).
+// slot 0x18 — XSystemGetConsoleId: (size, buf, used).
+unsafe extern "win64" fn e349_0x18(_this: *mut c_void, size: i32, buf: *mut u8, used: *mut usize) -> i32 {
+    if buf.is_null() || size <= 0 { return E_POINTER; }
+    unsafe { *buf = 0; }
+    if !used.is_null() { unsafe { *used = 1; } }
+    S_OK
 }
-unsafe extern "win64" fn e349_0x28(_this: *mut c_void, _a: *mut c_void, _b: *mut c_void) -> i32 {
-    eprintln!("[netherite] GDK E349BD1A vtable 0x28 called — not implemented");
-    E_NOTIMPL
+// slot 0x20 — XSystemGetXboxLiveSandboxId: (size, buf, used).
+unsafe extern "win64" fn e349_0x20(_this: *mut c_void, size: i32, buf: *mut u8, used: *mut usize) -> i32 {
+    if buf.is_null() || size <= 0 { return E_POINTER; }
+    unsafe { *buf = 0; }
+    if !used.is_null() { unsafe { *used = 1; } }
+    S_OK
+}
+// slot 0x28 — XSystemGetAppSpecificDeviceId: (size, buf, used).
+unsafe extern "win64" fn e349_0x28(_this: *mut c_void, size: i32, buf: *mut u8, used: *mut usize) -> i32 {
+    if buf.is_null() || size <= 0 { return E_POINTER; }
+    unsafe { *buf = 0; }
+    if !used.is_null() { unsafe { *used = 1; } }
+    S_OK
 }
 
 // 073B7DCB interface (15 thunks, slots 0x60..0xe8) — generic stubs.
@@ -602,6 +615,7 @@ fn build_e349_vtable() -> *const c_void {
     v[0] = qi as *const () as usize;
     v[1] = add_ref as *const () as usize;
     v[2] = release as *const () as usize;
+    v[3] = e349_0x18 as *const () as usize; // 0x18/8=3
     v[4] = e349_0x20 as *const () as usize; // 0x20/8=4
     v[5] = e349_0x28 as *const () as usize; // 0x28/8=5
     Box::leak(v).as_ptr() as *const c_void
