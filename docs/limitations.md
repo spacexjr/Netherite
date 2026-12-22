@@ -30,9 +30,16 @@ evidência. "Arquivo criado" não conta como implementação (AGENTS.md §6).
   Slots confirmados implementados; demais slots retornam `E_NOTIMPL` (sem
   sucesso silencioso). IIDs desconhecidos continuam retornando
   `REGDB_E_CLASSNOTREG`.
-- Slots XUser implementados: 0x20 `XUserCloseHandle`, 0x38 `XUserAddAsync`,
-  0x40 `XUserAddResult`, 0x58 `XUserGetId`/`XUserGetGamertag`, 0xc8, além
-  de 0x108/0x110 `Register/UnregisterForChangeEvent` (com dispatch port).
+- Slots XUser implementados: 0x18 `XUserDuplicateHandle`, 0x20
+  `XUserCloseHandle`, 0x28 `XUserCompare`, 0x30 `XUserGetMaxUsers`,
+  0x38 `XUserAddAsync`, 0x40 `XUserAddResult`, 0x48 `XUserGetLocalId`,
+  0x50 `XUserFindUserByLocalId`, 0x58 `XUserGetId`, 0x60
+  `XUserFindUserById`, 0x68 `XUserGetIsGuest`, 0x70 `XUserGetState`,
+  0xc8 `XUserGetGamertag`, além de 0x108/0x110
+  `Register/UnregisterForChangeEvent` (com dispatch port).
+- Interface XStore (IID 0DD112AC) agora registrada em `QueryApiImpl` com
+  vtable de 64 slots; todos os slots retornam `E_NOTIMPL` honestamente (sem
+  sucesso silencioso). `XStoreCreateContext` etc. não são implementados.
 - Slots Xbl implementados (interface B09D803C): 0x18 `contextDuplicateHandle`,
   0x20 `contextCloseHandle` (void), 0x40 `contextCreateHandle` (cria contexto
   a partir do XUser handle ou conta ativa). Demais slots retornam `E_NOTIMPL`.
@@ -44,8 +51,9 @@ evidência. "Arquivo criado" não conta como implementação (AGENTS.md §6).
 
 - Os outros 5 exports do shim (`InitializeApiImpl`, `InitializeApiImplEx`,
   `InitializeApiImplEx2`, `XErrorReport`, `UninitializeApiImpl`).
-- `XStore*`: API estática no EXE (sem DLL export), não interponível via
-  `QueryApiImpl`. Requer hooking interno de funções — não implementado.
+- `XStore*`: interface registrada em `QueryApiImpl` com vtable, mas todos
+  os slots retornam `E_NOTIMPL` (sem backend de loja). API estática no EXE
+  (sem DLL export). Requer hooking interno para funcionalidade real.
 - Multiplayer/conquistas/sessões GDK além do contexto Xbl.
 - IIDs adicionais além das duas recuperadas.
 

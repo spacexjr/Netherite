@@ -1036,18 +1036,57 @@ unsafe extern "system" fn xuser_slot_0x60(
     E_NOTIMPL
 }
 
-// slot 0x68 — unnamed.
-// provenance: reconstructed — evidence: analysis/reports/exe-xuser-unknown-slots.c (slot 0x68: 2 user args, HRESULT)
-unsafe extern "system" fn xuser_slot_0x68(
+// slot 0x30 — XUserGetMaxUsers (from xgameruntime-docs IXUserImpl layout).
+// Returns the maximum number of simultaneous users (constant, not fake data).
+unsafe extern "system" fn xuser_get_max_users(
     _this: *mut c_void,
-    a: *mut c_void,
-    b: *mut c_void,
+    out_max: *mut u32,
 ) -> HRESULT {
-    eprintln!(
-        "[netherite] GDK XUser vtable 0x68 called (a=0x{:x}, b=0x{:x}) — not implemented",
-        a as usize, b as usize
-    );
-    E_NOTIMPL
+    if out_max.is_null() {
+        return E_INVALIDARG;
+    }
+    unsafe { *out_max = 16 };
+    0 // S_OK
+}
+
+// slot 0x68 — XUserGetIsGuest.
+// Returns false (0) for a real account, E_NOTIMPL if no account.
+unsafe extern "system" fn xuser_get_is_guest(
+    _this: *mut c_void,
+    handle: *mut XUserHandle,
+    out_is_guest: *mut u8,
+) -> HRESULT {
+    if handle.is_null() || out_is_guest.is_null() {
+        return E_INVALIDARG;
+    }
+    if is_closed(handle as *mut c_void) {
+        return E_NOTIMPL;
+    }
+    if (*handle).xuid == 0 {
+        return E_NOTIMPL;
+    }
+    unsafe { *out_is_guest = 0 }; // real account, not guest
+    0 // S_OK
+}
+
+// slot 0x70 — XUserGetState.
+// Returns 0 (SignedIn) if account exists, E_NOTIMPL otherwise.
+unsafe extern "system" fn xuser_get_state(
+    _this: *mut c_void,
+    handle: *mut XUserHandle,
+    out_state: *mut u32,
+) -> HRESULT {
+    if handle.is_null() || out_state.is_null() {
+        return E_INVALIDARG;
+    }
+    if is_closed(handle as *mut c_void) {
+        return E_NOTIMPL;
+    }
+    if (*handle).xuid == 0 {
+        return E_NOTIMPL;
+    }
+    unsafe { *out_state = 0 }; // 0 = SignedIn
+    0 // S_OK
 }
 
 // slot 0x98 — unnamed.
@@ -1234,15 +1273,16 @@ fn build_xuser_vtable() -> *const c_void {
     v[3] = xuser_slot_0x18 as *const () as usize;
     v[4] = xuser_close_handle as *const () as usize;
     v[5] = xuser_slot_0x28 as *const () as usize;
-    v[6] = xuser_slot_default as *const () as usize;
+    v[6] = xuser_get_max_users as *const () as usize;
     v[7] = xuser_add_async as *const () as usize;
     v[8] = xuser_add_result as *const () as usize;
     v[9] = xuser_slot_0x48 as *const () as usize;
     v[10] = xuser_slot_default as *const () as usize;
     v[11] = xuser_slot_0x58 as *const () as usize;
     v[12] = xuser_slot_0x60 as *const () as usize;
-    v[13] = xuser_slot_0x68 as *const () as usize;
-    for i in 14..=18 {
+    v[13] = xuser_get_is_guest as *const () as usize;
+    v[14] = xuser_get_state as *const () as usize;
+    for i in 15..=18 {
         v[i] = xuser_slot_default as *const () as usize;
     }
     v[19] = xuser_slot_0x98 as *const () as usize;

@@ -66,6 +66,12 @@ const IID_B884675D: Guid = Guid {
     data3: 0x4A9C,
     data4: [0x81, 0x5D, 0x9A, 0x9A, 0x1E, 0x0C, 0x6C, 0x9B],
 };
+const IID_STORE: Guid = Guid {
+    data1: 0x0DD1_12AC,
+    data2: 0x7C24,
+    data3: 0x448C,
+    data4: [0xB9, 0x2B, 0x39, 0x60, 0xFB, 0x5B, 0xD3, 0x0C],
+};
 
 fn guid_eq(a: &Guid, b: &Guid) -> bool {
     a.data1 == b.data1 && a.data2 == b.data2 && a.data3 == b.data3 && a.data4 == b.data4
@@ -256,40 +262,114 @@ unsafe extern "win64" fn slot_0x18(
     S_OK
 }
 // provenance: reconstructed — evidence: analysis/reports/exe-xuser-unknown-slots.c (slot 0x28: 2 user args, HRESULT)
+// slot 0x28 — XUserCompare: INT32(handle1, handle2).
+// Returns 0 if both handles refer to the same user (by xuid), -1/1 otherwise.
 unsafe extern "win64" fn slot_0x28(_this: *mut c_void, a: *mut c_void, b: *mut c_void) -> i32 {
-    eprintln!(
-        "[netherite] GDK XUser vtable 0x28 called (a=0x{:x}, b=0x{:x}) — not implemented",
-        a as usize, b as usize
-    );
-    E_NOTIMPL
+    let xuid_a = if !a.is_null() && a as usize != 0 {
+        // a is an XUserInstance pointer
+        unsafe { (a as *const XUserInstance).read_unaligned().xuid }
+    } else {
+        0
+    };
+    let xuid_b = if !b.is_null() && b as usize != 0 {
+        unsafe { (b as *const XUserInstance).read_unaligned().xuid }
+    } else {
+        0
+    };
+    if xuid_a == 0 || xuid_b == 0 {
+        eprintln!("[netherite] GDK XUserCompare: handle without xuid — returning E_NOTIMPL");
+        return E_NOTIMPL;
+    }
+    if xuid_a == xuid_b { 0 } else if xuid_a < xuid_b { -1 } else { 1 }
 }
-// provenance: reconstructed — evidence: analysis/reports/exe-xuser-unknown-slots.c (slot 0x48: 2 user args, HRESULT)
-unsafe extern "win64" fn slot_0x48(_this: *mut c_void, a: *mut c_void, b: *mut c_void) -> i32 {
-    eprintln!(
-        "[netherite] GDK XUser vtable 0x48 called (a=0x{:x}, b=0x{:x}) — not implemented",
-        a as usize, b as usize
-    );
-    E_NOTIMPL
+// slot 0x30 — XUserGetMaxUsers: HRESULT(out_max).
+unsafe extern "win64" fn xuser_get_max_users(_this: *mut c_void, out_max: *mut u32) -> i32 {
+    if out_max.is_null() {
+        return E_POINTER;
+    }
+    unsafe { *out_max = 16 };
+    S_OK
 }
-unsafe extern "win64" fn slot_0x58(_this: *mut c_void, _a: *mut c_void, _b: *mut c_void) -> i32 {
-    eprintln!("[netherite] GDK XUser vtable 0x58 called — not implemented");
-    E_NOTIMPL
+
+// slot 0x50 — XUserFindUserByLocalId: HRESULT(local_id, out_handle).
+unsafe extern "win64" fn xuser_find_user_by_local_id(_this: *mut c_void, local_id: u64, out_handle: *mut *mut c_void) -> i32 {
+    if out_handle.is_null() {
+        return E_POINTER;
+    }
+    let gi = xuser_instance_ptr();
+    let gx = unsafe { (gi as *const XUserInstance).read_unaligned().xuid };
+    if gx == 0 || (local_id != 0 && local_id != gx) {
+        eprintln!("[netherite] GDK XUserFindUserByLocalId: not found — E_NOTIMPL");
+        return E_NOTIMPL;
+    }
+    unsafe { *out_handle = gi };
+    S_OK
 }
-// provenance: reconstructed — evidence: analysis/reports/exe-xuser-unknown-slots.c (slot 0x60: 2 user args, HRESULT)
-unsafe extern "win64" fn slot_0x60(_this: *mut c_void, a: *mut c_void, b: *mut c_void) -> i32 {
-    eprintln!(
-        "[netherite] GDK XUser vtable 0x60 called (a=0x{:x}, b=0x{:x}) — not implemented",
-        a as usize, b as usize
-    );
-    E_NOTIMPL
+
+// slot 0x70 — XUserGetState: HRESULT(handle, out_state).
+unsafe extern "win64" fn xuser_get_state(_this: *mut c_void, handle: *mut c_void, out_state: *mut u32) -> i32 {
+    if handle.is_null() || out_state.is_null() {
+        return E_POINTER;
+    }
+    unsafe { *out_state = 0 }; // 0 = SignedIn
+    S_OK
 }
-// provenance: reconstructed — evidence: analysis/reports/exe-xuser-unknown-slots.c (slot 0x68: 2 user args, HRESULT)
-unsafe extern "win64" fn slot_0x68(_this: *mut c_void, a: *mut c_void, b: *mut c_void) -> i32 {
-    eprintln!(
-        "[netherite] GDK XUser vtable 0x68 called (a=0x{:x}, b=0x{:x}) — not implemented",
-        a as usize, b as usize
-    );
-    E_NOTIMPL
+
+// slot 0x48 — XUserGetLocalId: HRESULT(handle, out_local_id).
+// Returns the xuid as the local id.
+unsafe extern "win64" fn slot_0x48(_this: *mut c_void, handle: *mut c_void, out_local_id: *mut u64) -> i32 {
+    if handle.is_null() || out_local_id.is_null() {
+        return E_POINTER;
+    }
+    let xuid = unsafe { (handle as *const XUserInstance).read_unaligned().xuid };
+    if xuid == 0 {
+        eprintln!("[netherite] GDK XUserGetLocalId: no xuid — E_NOTIMPL");
+        return E_NOTIMPL;
+    }
+    unsafe { *out_local_id = xuid };
+    S_OK
+}
+// slot 0x58 — XUserGetId: HRESULT(handle, out_xuid).
+unsafe extern "win64" fn slot_0x58(_this: *mut c_void, handle: *mut c_void, out_xuid: *mut u64) -> i32 {
+    if handle.is_null() || out_xuid.is_null() {
+        return E_POINTER;
+    }
+    let xuid = unsafe { (handle as *const XUserInstance).read_unaligned().xuid };
+    if xuid == 0 {
+        // Fall back to global instance
+        let gi = xuser_instance_ptr();
+        let gx = unsafe { (gi as *const XUserInstance).read_unaligned().xuid };
+        if gx == 0 {
+            eprintln!("[netherite] GDK XUserGetId: no account — E_NOTIMPL");
+            return E_NOTIMPL;
+        }
+        unsafe { *out_xuid = gx };
+        return S_OK;
+    }
+    unsafe { *out_xuid = xuid };
+    S_OK
+}
+// slot 0x60 — XUserFindUserById: HRESULT(xuid, out_handle).
+unsafe extern "win64" fn slot_0x60(_this: *mut c_void, xuid: u64, out_handle: *mut *mut c_void) -> i32 {
+    if out_handle.is_null() {
+        return E_POINTER;
+    }
+    let gi = xuser_instance_ptr();
+    let gx = unsafe { (gi as *const XUserInstance).read_unaligned().xuid };
+    if gx == 0 || (xuid != 0 && xuid != gx) {
+        eprintln!("[netherite] GDK XUserFindUserById: xuid {} not found — E_NOTIMPL", xuid);
+        return E_NOTIMPL;
+    }
+    unsafe { *out_handle = gi };
+    S_OK
+}
+// slot 0x68 — XUserGetIsGuest: HRESULT(handle, out_is_guest).
+unsafe extern "win64" fn slot_0x68(_this: *mut c_void, handle: *mut c_void, out_is_guest: *mut u8) -> i32 {
+    if handle.is_null() || out_is_guest.is_null() {
+        return E_POINTER;
+    }
+    unsafe { *out_is_guest = 0 }; // real account, not guest
+    S_OK
 }
 // provenance: reconstructed — evidence: analysis/reports/exe-xuser-unknown-slots.c (slot 0x98: 2 user args, HRESULT)
 unsafe extern "win64" fn slot_0x98(_this: *mut c_void, a: *mut c_void, b: *mut c_void) -> i32 {
@@ -374,14 +454,15 @@ fn build_xuser_vtable() -> *const c_void {
     v[3] = slot_0x18 as *const () as usize;
     v[4] = close_handle as *const () as usize;
     v[5] = slot_0x28 as *const () as usize;
-    v[6] = d;
+    v[6] = xuser_get_max_users as *const () as usize;
     v[7] = add_async as *const () as usize;
     v[8] = add_result as *const () as usize;
     v[9] = slot_0x48 as *const () as usize;
-    v[10] = d;
+    v[10] = xuser_find_user_by_local_id as *const () as usize;
     v[11] = slot_0x58 as *const () as usize;
     v[12] = slot_0x60 as *const () as usize;
     v[13] = slot_0x68 as *const () as usize;
+    v[14] = xuser_get_state as *const () as usize;
     v[19] = slot_0x98 as *const () as usize;
     v[20] = slot_0xa0 as *const () as usize;
     v[23] = slot_0xb8 as *const () as usize;
@@ -670,6 +751,7 @@ fn b884_vtable_ptr() -> *const c_void {
 #[repr(C)]
 struct XUserInstance {
     vtable: *const c_void,
+    xuid: u64,
 }
 
 #[repr(C)]
@@ -692,16 +774,38 @@ struct B884Instance {
     vtable: *const c_void,
 }
 
+#[repr(C)]
+struct StoreInstance {
+    vtable: *const c_void,
+}
+
 static XUSER_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 static HIDDEN_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 static E349_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 static I073B_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 static B884_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+static STORE_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+static STORE_VTABLE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+
+fn load_xuid() -> u64 {
+    let dir = std::env::var("NETHERITE_GAME_DIR")
+        .map(std::path::PathBuf::from)
+        .or_else(|_| std::env::current_dir())
+        .ok();
+    if let Some(d) = dir {
+        if let Ok(acct) = xbox_auth::active_account(&d) {
+            return acct.xuid.parse::<u64>().unwrap_or(0);
+        }
+    }
+    0
+}
 
 fn xuser_instance_ptr() -> *mut c_void {
     *XUSER_INSTANCE_PTR.get_or_init(|| {
+        let xuid = load_xuid();
         let b = Box::new(XUserInstance {
             vtable: xuser_vtable_ptr(),
+            xuid,
         });
         Box::leak(b) as *mut XUserInstance as *mut c_void as usize
     }) as *mut c_void
@@ -743,6 +847,43 @@ fn b884_instance_ptr() -> *mut c_void {
     }) as *mut c_void
 }
 
+fn store_vtable_ptr() -> *const c_void {
+    *STORE_VTABLE_PTR.get_or_init(|| build_store_vtable() as usize) as *const c_void
+}
+
+fn store_instance_ptr() -> *mut c_void {
+    *STORE_INSTANCE_PTR.get_or_init(|| {
+        let b = Box::new(StoreInstance {
+            vtable: store_vtable_ptr(),
+        });
+        Box::leak(b) as *mut StoreInstance as *mut c_void as usize
+    }) as *mut c_void
+}
+
+unsafe extern "win64" fn store_qi(_this: *mut c_void, _riid: *const Guid, ppv: *mut *mut c_void) -> i32 {
+    if !ppv.is_null() {
+        unsafe { *ppv = std::ptr::null_mut() };
+    }
+    E_NOINTERFACE
+}
+
+unsafe extern "win64" fn store_add_ref(_this: *mut c_void) -> u32 { 1 }
+unsafe extern "win64" fn store_release(_this: *mut c_void) -> u32 { 0 }
+
+unsafe extern "win64" fn store_slot_default(_this: *mut c_void, _a: *mut c_void, _b: *mut c_void) -> i32 {
+    E_NOTIMPL
+}
+
+fn build_store_vtable() -> *const c_void {
+    // IXStoreImpl6 has ~60 slots. Allocate 64 entries.
+    let size = 64;
+    let mut v: Vec<usize> = vec![store_slot_default as *const () as usize; size];
+    v[0] = store_qi as *const () as usize;
+    v[1] = store_add_ref as *const () as usize;
+    v[2] = store_release as *const () as usize;
+    Box::leak(v.into_boxed_slice()).as_ptr() as *const c_void
+}
+
 // ---------------------------------------------------------------------------
 // Exports
 // ---------------------------------------------------------------------------
@@ -780,6 +921,7 @@ pub extern "win64" fn query_api_impl(
         || guid_eq(&b, &IID_E349BD1A)
         || guid_eq(&b, &IID_073B7DCB)
         || guid_eq(&b, &IID_B884675D)
+        || guid_eq(&b, &IID_STORE)
     {
         if guid_eq(&b, &IID_XUSER) {
             Some(xuser_instance_ptr())
@@ -789,6 +931,8 @@ pub extern "win64" fn query_api_impl(
             Some(e349_instance_ptr())
         } else if guid_eq(&b, &IID_B884675D) {
             Some(b884_instance_ptr())
+        } else if guid_eq(&b, &IID_STORE) {
+            Some(store_instance_ptr())
         } else {
             Some(i073b_instance_ptr())
         }
@@ -802,6 +946,8 @@ pub extern "win64" fn query_api_impl(
         Some(i073b_instance_ptr())
     } else if guid_eq(&a, &IID_B884675D) {
         Some(b884_instance_ptr())
+    } else if guid_eq(&a, &IID_STORE) {
+        Some(store_instance_ptr())
     } else {
         None
     };

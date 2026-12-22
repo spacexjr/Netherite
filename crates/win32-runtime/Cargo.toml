@@ -14,3 +14,4 @@ gdk-runtime = { workspace = true }
 task-queue = { workspace = true }
 libc = "0.2"
 graphics = { workspace = true }
+xbox-auth = { workspace = true }

@@ -1334,6 +1334,7 @@ dependencies = [
  "pe-analyzer",
  "pe-loader",
  "task-queue",
+ "xbox-auth",
 ]
 
 [[package]]
