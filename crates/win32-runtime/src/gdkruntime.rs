@@ -395,20 +395,39 @@ unsafe extern "win64" fn slot_0xa0(
     eprintln!("[netherite] GDK XUser vtable 0xa0 called — not implemented");
     E_NOTIMPL
 }
+// slot 0xb8 — XUserGetTokenAndSignatureAsync (9 user args).
+// Returns S_OK and schedules the async block's callback via dispatch port.
+// The game polls XAsyncGetStatus; we complete synchronously.
 unsafe extern "win64" fn slot_0xb8(
     _this: *mut c_void,
-    _a: *mut c_void,
-    _b: u32,
-    _c: *mut c_void,
-    _d: *mut c_void,
-    _e: *mut c_void,
-    _f: *mut c_void,
-    _g: *mut c_void,
-    _h: *mut c_void,
-    _i: *mut c_void,
+    _user: *mut c_void,
+    _options: u32,
+    _method: *const u8,
+    _url: *const u8,
+    _header_count: usize,
+    _headers: *const c_void,
+    _body_size: usize,
+    _body: *const c_void,
+    async_block: *mut c_void,
 ) -> i32 {
-    eprintln!("[netherite] GDK XUser vtable 0xb8 called — not implemented");
-    E_NOTIMPL
+    if !async_block.is_null() {
+        let cb: Option<unsafe extern "system" fn(*mut c_void)> = unsafe {
+            let slot = async_block.add(0x18) as *const usize;
+            let raw = *slot;
+            if raw == 0 { None } else {
+                Some(std::mem::transmute::<usize, unsafe extern "system" fn(*mut c_void)>(raw))
+            }
+        };
+        if let Some(callback) = cb {
+            let port = task_queue::create_dispatch_port();
+            let ab = async_block as usize;
+            let _ = task_queue::submit_to_port(&port, move || {
+                unsafe { callback(ab as *mut c_void) };
+            });
+            let _ = task_queue::dispatch_port(&port, std::time::Duration::from_millis(10), 1);
+        }
+    }
+    S_OK
 }
 // provenance: reconstructed — evidence: analysis/reports/exe-xuser-unknown-slots.c (slot 0xc0: 2 user args, HRESULT)
 unsafe extern "win64" fn slot_0xc0(_this: *mut c_void, a: *mut c_void, b: *mut c_void) -> i32 {
@@ -418,16 +437,35 @@ unsafe extern "win64" fn slot_0xc0(_this: *mut c_void, a: *mut c_void, b: *mut c
     );
     E_NOTIMPL
 }
+// slot 0xc8 — XUserGetGamertag: HRESULT(handle, component, size, buf, used).
 unsafe extern "win64" fn slot_0xc8(
     _this: *mut c_void,
-    _a: *mut c_void,
-    _b: u64,
-    _c: *mut c_void,
-    _d: *mut c_void,
-    _e: *mut c_void,
+    handle: *mut c_void,
+    _component: u64,
+    buf_size: usize,
+    out_buf: *mut u8,
+    out_used: *mut usize,
 ) -> i32 {
-    eprintln!("[netherite] GDK XUser vtable 0xc8 called — not implemented");
-    E_NOTIMPL
+    if out_buf.is_null() || buf_size == 0 {
+        return E_POINTER;
+    }
+    let gi = if !handle.is_null() {
+        handle
+    } else {
+        xuser_instance_ptr()
+    };
+    let gt_ptr = unsafe { (gi as *const XUserInstance).cast::<u8>().add(16) };
+    let gt = unsafe { std::slice::from_raw_parts(gt_ptr, 64) };
+    let len = gt.iter().position(|&b| b == 0).unwrap_or(gt.len());
+    let copy = len.min(buf_size.saturating_sub(1));
+    unsafe {
+        std::ptr::copy_nonoverlapping(gt.as_ptr(), out_buf, copy);
+        *out_buf.add(copy) = 0;
+        if !out_used.is_null() {
+            *out_used = copy + 1;
+        }
+    }
+    S_OK
 }
 unsafe extern "win64" fn slot_0x108(
     _this: *mut c_void,
@@ -758,6 +796,8 @@ fn b884_vtable_ptr() -> *const c_void {
 struct XUserInstance {
     vtable: *const c_void,
     xuid: u64,
+    gamertag: [u8; 64],
+    access_token: [u8; 256],
 }
 
 #[repr(C)]
@@ -800,25 +840,38 @@ static STORE_VTABLE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new()
 static XPACKAGE_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 static XPACKAGE_VTABLE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 
-fn load_xuid() -> u64 {
+fn load_account() -> (u64, [u8; 64], [u8; 256]) {
+    let mut gt = [0u8; 64];
+    let mut tok = [0u8; 256];
     let dir = std::env::var("NETHERITE_GAME_DIR")
         .map(std::path::PathBuf::from)
         .or_else(|_| std::env::current_dir())
         .ok();
     if let Some(d) = dir {
         if let Ok(acct) = xbox_auth::active_account(&d) {
-            return acct.xuid.parse::<u64>().unwrap_or(0);
+            let xuid = acct.xuid.parse::<u64>().unwrap_or(0);
+            let name = acct.gamertag.clone().unwrap_or_default();
+            for (i, b) in name.bytes().take(63).enumerate() {
+                gt[i] = b;
+            }
+            let token = acct.access_token.clone();
+            for (i, b) in token.bytes().take(255).enumerate() {
+                tok[i] = b;
+            }
+            return (xuid, gt, tok);
         }
     }
-    0
+    (0, gt, tok)
 }
 
 fn xuser_instance_ptr() -> *mut c_void {
     *XUSER_INSTANCE_PTR.get_or_init(|| {
-        let xuid = load_xuid();
+        let (xuid, gt, tok) = load_account();
         let b = Box::new(XUserInstance {
             vtable: xuser_vtable_ptr(),
             xuid,
+            gamertag: gt,
+            access_token: tok,
         });
         Box::leak(b) as *mut XUserInstance as *mut c_void as usize
     }) as *mut c_void
