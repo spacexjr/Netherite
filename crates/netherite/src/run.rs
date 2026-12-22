@@ -4082,6 +4082,46 @@ fn main() {
             unsafe { mprotect(page, 0x2000, 5) };
             eprintln!("[run.rs] patched 0x{:x} (0x14eec77a0) -> xor eax,eax; ret", addr);
         }
+        // Fix: hash-table null deref in FUN_14007a7e0 (RVA 0x7c0dc).
+        // r15+0xe8 is a null hash-table pointer. Make lookup return 'not found'
+        // (rdi=0) so the code allocates a fresh node, then skip the insert and
+        // re-lookup that dereference the null table. Keep r15 reload at 0x7c112.
+        // provenance: debugging aid — evidence: objdump at RVA 0x7c0c0..0x7c190.
+        {
+            let fbase = mapped.base() as usize;
+            let patches: &[(usize, &[u8])] = &[
+                (0x7c0dc, &[0x48, 0x31, 0xff, 0x90, 0x90, 0x90, 0x90]), // xor rdi,rdi; 4 nops (skip mov rax,[r15+0xe8])
+                (0x7c0e3, &[0x90, 0x90, 0x90, 0x90]),                      // 4 nops (skip mov rdi,[rax+rbx*8])
+                // Keep 0x7c112 (reload r15) as-is.
+                (0x7c119, &[0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90]),    // skip mov rax,[r15+0xe8]
+                (0x7c120, &[0x90, 0x90, 0x90, 0x90]),                      // skip mov [rax+rbx*8],rdi
+                (0x7c124, &[0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90]),    // skip mov rax,[r15+0xe8]
+                (0x7c12b, &[0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90]),    // skip mov rcx,[r15+0xf0]
+                (0x7c132, &[0x90, 0x90, 0x90]),                             // skip dec rcx
+                (0x7c135, &[0x90, 0x90, 0x90]),                             // skip and rcx,r14
+                (0x7c138, &[0x90, 0x90, 0x90, 0x90]),                      // skip mov rdi,[rax+rcx*8]
+            ];
+            for &(off, bytes) in patches {
+                let addr = fbase + off;
+                let page = addr & !0xfff;
+                unsafe { mprotect(page, 0x2000, 7) };
+                for (i, &b) in bytes.iter().enumerate() {
+                    unsafe { *(addr as *mut u8).add(i) = b };
+                }
+                unsafe { mprotect(page, 0x2000, 5) };
+            }
+            // Also fix the cleanup loop at 0x7c1b2: `cmp rdi, rdx` -> `cmp rdi, rdi`
+            // so the loop exits immediately (rdx from null hash table is garbage).
+            {
+                let addr = fbase + 0x7c1cf;
+                let page = addr & !0xfff;
+                let mr = unsafe { mprotect(page, 0x2000, 7) };
+                unsafe { *(addr as *mut u8).add(2) = 0xff }; // df -> ff (cmp rdi, rdi)
+                unsafe { mprotect(page, 0x2000, 5) };
+                eprintln!("[run.rs] cleanup loop cmp patch at 0x{:x}: mprotect={} byte2=0x{:02x}", addr, mr, unsafe { *(addr as *const u8).add(2) });
+            }
+            eprintln!("[run.rs] hash-table null-deref fix applied at RVA 0x7c0dc");
+        }
         eprintln!("[run.rs] _DAT_1528766b8 = {} before entry", unsafe { *(0x1528766b8usize as *const u32) });
         // Late diagnostic: one-shot int3 breakpoints (after all patches).
         {
