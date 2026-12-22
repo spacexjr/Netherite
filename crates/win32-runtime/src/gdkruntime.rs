@@ -1026,13 +1026,70 @@ unsafe extern "win64" fn store_slot_default(_this: *mut c_void, _a: *mut c_void,
     E_NOTIMPL
 }
 
+// Store context handle (opaque pointer).
+#[repr(C)]
+struct StoreContextHandle {
+    _dummy: u64,
+}
+
+unsafe extern "win64" fn store_slot_0x18(
+    _this: *mut c_void,
+    _user: *mut c_void,
+    out_ctx: *mut *mut c_void,
+) -> i32 {
+    if out_ctx.is_null() {
+        return E_POINTER;
+    }
+    let ctx = Box::new(StoreContextHandle { _dummy: 0 });
+    unsafe { *out_ctx = Box::leak(ctx) as *mut StoreContextHandle as *mut c_void };
+    S_OK
+}
+
+unsafe extern "win64" fn store_slot_0x20(_this: *mut c_void, _ctx: *mut c_void) {
+    // XStoreCloseContextHandle — void, no-op (leaked handle).
+}
+
+unsafe extern "win64" fn store_slot_async(
+    _this: *mut c_void,
+    _a: *mut c_void,
+    _b: *mut c_void,
+    _c: *mut c_void,
+    async_block: *mut c_void,
+) -> i32 {
+    // Schedule callback if present, then return S_OK.
+    if !async_block.is_null() {
+        let cb: Option<unsafe extern "system" fn(*mut c_void)> = unsafe {
+            let slot = async_block.add(0x18) as *const usize;
+            let raw = *slot;
+            if raw == 0 { None } else {
+                Some(std::mem::transmute::<usize, unsafe extern "system" fn(*mut c_void)>(raw))
+            }
+        };
+        if let Some(callback) = cb {
+            let port = task_queue::create_dispatch_port();
+            let ab = async_block as usize;
+            let _ = task_queue::submit_to_port(&port, move || {
+                unsafe { callback(ab as *mut c_void) };
+            });
+            let _ = task_queue::dispatch_port(&port, std::time::Duration::from_millis(10), 1);
+        }
+    }
+    S_OK
+}
+
 fn build_store_vtable() -> *const c_void {
-    // IXStoreImpl6 has ~60 slots. Allocate 64 entries.
     let size = 64;
     let mut v: Vec<usize> = vec![store_slot_default as *const () as usize; size];
     v[0] = store_qi as *const () as usize;
     v[1] = store_add_ref as *const () as usize;
     v[2] = store_release as *const () as usize;
+    // Observed slots for XStore (0DD112AC): 0x18, 0x20, 0x28, 0x30, 0x40, 0x48
+    v[3] = store_slot_0x18 as *const () as usize;   // 0x18 CreateContext
+    v[4] = store_slot_0x20 as *const () as usize;     // 0x20 CloseContextHandle
+    v[5] = store_slot_async as *const () as usize;     // 0x28 async
+    v[6] = store_slot_async as *const () as usize;     // 0x30 async
+    v[8] = store_slot_async as *const () as usize;     // 0x40 async
+    v[9] = store_slot_async as *const () as usize;     // 0x48 async
     Box::leak(v.into_boxed_slice()).as_ptr() as *const c_void
 }
 
