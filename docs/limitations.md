@@ -570,6 +570,13 @@ Nenhum desses pontos é declarado "concluído"; são bloqueios documentados.
 - **Estado dos registradores no crash:** `rax=0x2, rdx=0x2, rdi=0x2, rcx=0`. Indício de que um valor pequeno (2) foi tratado como ponteiro, provavelmente retorno de um slot GDK/WinRT não implementado (073B genérico, E349 0x28, XUserAddAsync) cujo resultado é usado diretamente como ponteiro pelo PE.
 - **Próximo passo:** instrumentar qual slot/import devolve 2 imediatamente antes do crash; implementar o serviço real ou o slot correspondente em vez de `E_NOTIMPL` cego. Enquanto isso, a WinRT factory segue genérica (placeholder documentado).
 
+## Bloqueio atual: tradução de shaders D3D11/DXGI -> Vulkan
+
+- **Natureza:** o jogo carrega shaders compilados (DXBC/DXIL) e os passa a `CreateVertexShader`/`CreatePixelShader`. Para desenhar no Vulkan é preciso traduzir DXBC -> SPIR-V em tempo de execução.
+- **Ferramenta disponível:** `libvkd3d-shader.so.1.19.0` (SteamRT4) expõe `vkd3d_shader_compile` e `vkd3d_shader_parse_dxbc`. É a biblioteca correta para essa tarefa.
+- **Bloqueio:** não há headers de desenvolvimento (`vkd3d-shader.h`) neste ambiente, então as estruturas (`vkd3d_shader_desc`, `vkd3d_shader_compile_info`, etc.) não podem ser declaradas sem evidência. Inventar ABI violaria a regra 5 do AGENTS.md.
+- **Próximo passo:** obter os headers do repositório oficial do vkd3d (mesma versão 1.19) e integrar via dlopen ou link. Até lá, `CreateVertexShader`/`CreatePixelShader` retornam S_OK com handle opaco (sem shader real) e o desenho permanece no-op.
+
 ## Bloqueio atual (2026-12-18, atualizado): crash em execução de código em heap
 
 - **Natureza:** segfault executando endereço de heap (`0x55...`) como código, após o boot passar dos bloqueios anteriores (0xcccccc COM deref). fault = endereço de heap. Indício de que um ponteiro de vtable/slot foi sobrescrito ou lido de memória não inicializada e usado como alvo de chamada indireta.
