@@ -1111,12 +1111,27 @@ unsafe extern "win64" fn xpackage_slot_default(_this: *mut c_void, _a: *mut c_vo
     E_NOTIMPL
 }
 
+unsafe extern "win64" fn xpackage_slot_0x58(_this: *mut c_void, locale_size: usize, locale: *mut u8) -> i32 {
+    // XPackageGetUserLocale(localeSize, locale).
+    if locale.is_null() || locale_size == 0 {
+        return E_POINTER;
+    }
+    let val = b"en-US\0";
+    let n = val.len().min(locale_size);
+    unsafe { std::ptr::copy_nonoverlapping(val.as_ptr(), locale, n); }
+    if n < locale_size {
+        unsafe { *locale.add(n) = 0; }
+    }
+    S_OK
+}
+
 fn build_xpackage_vtable() -> *const c_void {
     let size = 32;
     let mut v: Vec<usize> = vec![xpackage_slot_default as *const () as usize; size];
     v[0] = xpackage_qi as *const () as usize;
     v[1] = xpackage_add_ref as *const () as usize;
     v[2] = xpackage_release as *const () as usize;
+    if 11 < v.len() { v[11] = xpackage_slot_0x58 as *const () as usize; } // 0x58
     Box::leak(v.into_boxed_slice()).as_ptr() as *const c_void
 }
 
