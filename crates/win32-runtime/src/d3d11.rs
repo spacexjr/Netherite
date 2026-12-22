@@ -60,15 +60,35 @@ unsafe extern "system" fn dev_release(_this: *mut c_void) -> u32 {
 
 unsafe extern "system" fn dev_create_buffer(
     _this: *mut c_void,
-    _desc: *const c_void,
+    desc: *const c_void,
     _init: *const c_void,
     pp_buf: *mut *mut c_void,
 ) -> HRESULT {
     eprintln!("[netherite] D3D11 CreateBuffer");
+    // Translate D3D11_BUFFER_DESC -> Vulkan VkBuffer when a graphics context exists.
+    let mut vk_handle: u64 = 0;
+    if !desc.is_null() {
+        unsafe {
+            let byte_width = *(desc as *const u32);
+            let bind_flags = *(desc as *const u32).add(2); // offset 8
+            let usage = graphics::d3d_bind_flags_to_vk_buffer_usage(bind_flags);
+            if byte_width > 0 && !GLOBAL_GRAPHICS.is_null() {
+                let g = &*GLOBAL_GRAPHICS;
+                if let Ok(h) = g.create_buffer(byte_width as u64, usage) {
+                    vk_handle = h;
+                }
+            }
+        }
+    }
     let obj = Box::new(ComInstance {
         vtable: std::ptr::null(),
     });
     let ptr = Box::leak(obj) as *mut ComInstance as *mut c_void;
+    if vk_handle != 0 {
+        unsafe {
+            D3D_RESOURCE_VK.insert(ptr as usize, vk_handle);
+        }
+    }
     if !pp_buf.is_null() {
         unsafe { *pp_buf = ptr };
     }
@@ -84,15 +104,38 @@ unsafe extern "system" fn dev_create_texture1d(
 }
 unsafe extern "system" fn dev_create_texture2d(
     _this: *mut c_void,
-    _desc: *const c_void,
+    desc: *const c_void,
     _init: *const c_void,
     pp_tex: *mut *mut c_void,
 ) -> HRESULT {
     eprintln!("[netherite] D3D11 CreateTexture2D");
+    let mut vk_handle: u64 = 0;
+    if !desc.is_null() {
+        unsafe {
+            let width = *(desc as *const u32);
+            let height = *(desc as *const u32).add(1);
+            let format_dxgi = *(desc as *const u32).add(4); // offset 16
+            let bind_flags = *(desc as *const u32).add(8); // offset 32
+            let usage = graphics::d3d_bind_flags_to_vk_image_usage(bind_flags);
+            let vk_format = graphics::dxgi_to_vk_format(format_dxgi).unwrap_or(37);
+            if width > 0 && height > 0 && !GLOBAL_GRAPHICS.is_null() {
+                let g = &*GLOBAL_GRAPHICS;
+                if let Ok(h) = g.create_image(width, height, vk_format) {
+                    vk_handle = h;
+                }
+            }
+            let _ = usage;
+        }
+    }
     let obj = Box::new(ComInstance {
         vtable: std::ptr::null(),
     });
     let ptr = Box::leak(obj) as *mut ComInstance as *mut c_void;
+    if vk_handle != 0 {
+        unsafe {
+            D3D_RESOURCE_VK.insert(ptr as usize, vk_handle);
+        }
+    }
     if !pp_tex.is_null() {
         unsafe { *pp_tex = ptr };
     }
@@ -1777,6 +1820,10 @@ static mut ADAPTER_VTABLE: [*const (); 10] = [
 
 // Side table: swapchain ptr -> graphics context ptr.
 static mut SWAPCHAIN_GRAPHICS: std::collections::BTreeMap<usize, *mut graphics::GraphicsContext> =
+    std::collections::BTreeMap::new();
+
+// Side table: D3D11 resource ptr (buffer/texture) -> Vulkan handle.
+static mut D3D_RESOURCE_VK: std::collections::BTreeMap<usize, u64> =
     std::collections::BTreeMap::new();
 
 // Global graphics context for ClearRenderTargetView (set by CreateSwapChain).
