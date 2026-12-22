@@ -1266,21 +1266,123 @@ unsafe extern "win64" fn store_slot_0xe8(
     S_OK
 }
 
+/// Generic async scheduler: schedule the async block's callback and return S_OK.
+unsafe fn schedule_store_async(async_block: *mut c_void) -> i32 {
+    if !async_block.is_null() {
+        let cb: Option<unsafe extern "system" fn(*mut c_void)> = unsafe {
+            let slot = async_block.add(0x18) as *const usize;
+            let raw = *slot;
+            if raw == 0 { None } else {
+                Some(std::mem::transmute::<usize, unsafe extern "system" fn(*mut c_void)>(raw))
+            }
+        };
+        if let Some(callback) = cb {
+            let port = task_queue::create_dispatch_port();
+            let ab = async_block as usize;
+            let _ = task_queue::submit_to_port(&port, move || {
+                unsafe { callback(ab as *mut c_void) };
+            });
+            let _ = task_queue::dispatch_port(&port, std::time::Duration::from_millis(10), 1);
+        }
+    }
+    S_OK
+}
+
+// Async slots (schedule callback, return S_OK)
+unsafe extern "win64" fn store_async_0x28(_this: *mut c_void, _ctx: *mut c_void, _pk: u32, _max: u32, async_block: *mut c_void) -> i32 { unsafe { schedule_store_async(async_block) } }
+unsafe extern "win64" fn store_async_0x48(_this: *mut c_void, _ctx: *mut c_void, _pk: u32, _max: u32, async_block: *mut c_void) -> i32 { unsafe { schedule_store_async(async_block) } }
+unsafe extern "win64" fn store_async_0x88(_this: *mut c_void, _h: *mut c_void, async_block: *mut c_void) -> i32 { unsafe { schedule_store_async(async_block) } }
+unsafe extern "win64" fn store_async_0x128(_this: *mut c_void, _ctx: *mut c_void, _a: *const u8, _b: *const u8, async_block: *mut c_void) -> i32 { unsafe { schedule_store_async(async_block) } }
+unsafe extern "win64" fn store_async_0x140(_this: *mut c_void, _ctx: *mut c_void, _a: *const u8, _b: *const u8, async_block: *mut c_void) -> i32 { unsafe { schedule_store_async(async_block) } }
+unsafe extern "win64" fn store_async_0x158(_this: *mut c_void, _ctx: *mut c_void, _ids: *const *const u8, _n: usize, _s: *const u8, async_block: *mut c_void) -> i32 { unsafe { schedule_store_async(async_block) } }
+unsafe extern "win64" fn store_async_0x188(_this: *mut c_void, _ctx: *mut c_void, _id: *const u8, async_block: *mut c_void) -> i32 { unsafe { schedule_store_async(async_block) } }
+unsafe extern "win64" fn store_async_0x198(_this: *mut c_void, _ctx: *mut c_void, _id: *const u8, async_block: *mut c_void) -> i32 { unsafe { schedule_store_async(async_block) } }
+
+// Result/void/boolean slots (honest minimal)
+unsafe extern "win64" fn store_res_0x30(_this: *mut c_void, async_block: *mut c_void, out: *mut *mut c_void) -> i32 {
+    if !out.is_null() { unsafe { *out = std::ptr::null_mut(); } }
+    S_OK
+}
+unsafe extern "win64" fn store_res_0x40(_this: *mut c_void, async_block: *mut c_void, out: *mut *mut c_void) -> i32 {
+    if !out.is_null() { unsafe { *out = std::ptr::null_mut(); } }
+    S_OK
+}
+unsafe extern "win64" fn store_res_0x90(_this: *mut c_void, async_block: *mut c_void, out: *mut *mut c_void) -> i32 {
+    if !out.is_null() { unsafe { *out = std::ptr::null_mut(); } }
+    S_OK
+}
+unsafe extern "win64" fn store_void_0x98(_this: *mut c_void, _h: *mut c_void) { /* no-op */ }
+unsafe extern "win64" fn store_bool_0x80(_this: *mut c_void, _h: *mut c_void) -> u8 { 0 } // no more pages
+unsafe extern "win64" fn store_res_0x130(_this: *mut c_void, async_block: *mut c_void, out: *mut usize) -> i32 {
+    if !out.is_null() { unsafe { *out = 0; } }
+    S_OK
+}
+unsafe extern "win64" fn store_res_0x138(_this: *mut c_void, async_block: *mut c_void, _size: usize, out: *mut *mut u8, _used: *mut usize) -> i32 {
+    if !out.is_null() { unsafe { *out = std::ptr::null_mut(); } }
+    S_OK
+}
+unsafe extern "win64" fn store_res_0x148(_this: *mut c_void, async_block: *mut c_void, out: *mut usize) -> i32 {
+    if !out.is_null() { unsafe { *out = 0; } }
+    S_OK
+}
+unsafe extern "win64" fn store_res_0x150(_this: *mut c_void, async_block: *mut c_void, _size: usize, out: *mut *mut u8, _used: *mut usize) -> i32 {
+    if !out.is_null() { unsafe { *out = std::ptr::null_mut(); } }
+    S_OK
+}
+unsafe extern "win64" fn store_res_0x160(_this: *mut c_void, async_block: *mut c_void, out: *mut usize) -> i32 {
+    if !out.is_null() { unsafe { *out = 0; } }
+    S_OK
+}
+unsafe extern "win64" fn store_res_0x168(_this: *mut c_void, async_block: *mut c_void, _size: usize, out: *mut *mut u8, _used: *mut usize) -> i32 {
+    if !out.is_null() { unsafe { *out = std::ptr::null_mut(); } }
+    S_OK
+}
+unsafe extern "win64" fn store_res_0x190(_this: *mut c_void, async_block: *mut c_void) -> i32 { S_OK }
+unsafe extern "win64" fn store_res_0x1a0(_this: *mut c_void, async_block: *mut c_void, _out: *mut *mut c_void) -> i32 { S_OK }
+unsafe extern "win64" fn store_void_0x78(_this: *mut c_void, _h: *mut c_void, _ctx: *mut c_void, _cb: *mut c_void) { /* no-op */ }
+unsafe extern "win64" fn store_bool_0x218(_this: *mut c_void, _ctx: *mut c_void, _token: u64) -> u8 { 1 } // TRUE
+unsafe extern "win64" fn store_void_0x210(_this: *mut c_void, _ctx: *mut c_void, _q: *mut c_void, _c: *mut c_void, _cb: *mut c_void, _tok: *mut u64) -> i32 { S_OK }
+
 fn build_store_vtable() -> *const c_void {
-    let size = 64;
+    let size = 68;
     let mut v: Vec<usize> = vec![store_slot_default as *const () as usize; size];
     v[0] = store_qi as *const () as usize;
     v[1] = store_add_ref as *const () as usize;
     v[2] = store_release as *const () as usize;
-    // Observed slots for XStore (0DD112AC): 0x18, 0x20, 0x28, 0x30, 0x40, 0x48
-    v[3] = store_slot_0x18 as *const () as usize;   // 0x18 CreateContext
-    v[4] = store_slot_0x20 as *const () as usize;     // 0x20 CloseContextHandle
-    v[5] = store_slot_async as *const () as usize;     // 0x28 async
-    v[6] = store_slot_async as *const () as usize;     // 0x30 async
-    v[8] = store_slot_async as *const () as usize;     // 0x40 async
-    v[9] = store_slot_async as *const () as usize;     // 0x48 async
-    v[28] = store_slot_0xe0 as *const () as usize;    // 0xe0 QueryGameLicenseAsync
-    v[29] = store_slot_0xe8 as *const () as usize;    // 0xe8 QueryGameLicenseResult
+    v[3] = store_slot_0x18 as *const () as usize;      // 0x18
+    v[4] = store_slot_0x20 as *const () as usize;      // 0x20
+    v[5] = store_async_0x28 as *const () as usize;     // 0x28
+    v[6] = store_res_0x30 as *const () as usize;      // 0x30
+    v[7] = store_slot_async as *const () as usize;     // 0x38
+    v[8] = store_res_0x40 as *const () as usize;      // 0x40
+    v[9] = store_async_0x48 as *const () as usize;     // 0x48
+    v[10] = store_res_0x30 as *const () as usize;     // 0x50
+    v[11] = store_slot_async as *const () as usize;   // 0x58
+    v[12] = store_res_0x30 as *const () as usize;     // 0x60
+    v[13] = store_slot_async as *const () as usize;   // 0x68
+    v[14] = store_res_0x30 as *const () as usize;     // 0x70
+    v[15] = store_void_0x78 as *const () as usize;    // 0x78
+    v[16] = store_bool_0x80 as *const () as usize;    // 0x80
+    v[17] = store_async_0x88 as *const () as usize;    // 0x88
+    v[18] = store_res_0x90 as *const () as usize;     // 0x90
+    v[19] = store_void_0x98 as *const () as usize;     // 0x98
+    v[28] = store_slot_0xe0 as *const () as usize;    // 0xe0
+    v[29] = store_slot_0xe8 as *const () as usize;    // 0xe8
+    v[37] = store_async_0x128 as *const () as usize;  // 0x128
+    v[38] = store_res_0x130 as *const () as usize;    // 0x130
+    v[39] = store_res_0x138 as *const () as usize;    // 0x138
+    v[40] = store_async_0x140 as *const () as usize;  // 0x140
+    v[41] = store_res_0x148 as *const () as usize;    // 0x148
+    v[42] = store_res_0x150 as *const () as usize;    // 0x150
+    v[43] = store_async_0x158 as *const () as usize;   // 0x158
+    v[44] = store_res_0x160 as *const () as usize;    // 0x160
+    v[45] = store_res_0x168 as *const () as usize;    // 0x168
+    v[49] = store_async_0x188 as *const () as usize;   // 0x188
+    v[50] = store_res_0x190 as *const () as usize;    // 0x190
+    v[51] = store_async_0x198 as *const () as usize;   // 0x198
+    v[52] = store_res_0x1a0 as *const () as usize;    // 0x1a0
+    v[66] = store_void_0x210 as *const () as usize;    // 0x210
+    v[67] = store_bool_0x218 as *const () as usize;   // 0x218
     Box::leak(v.into_boxed_slice()).as_ptr() as *const c_void
 }
 
