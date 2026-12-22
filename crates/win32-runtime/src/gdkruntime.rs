@@ -397,13 +397,11 @@ unsafe extern "win64" fn slot_0x68(_this: *mut c_void, handle: *mut c_void, out_
     unsafe { *out_is_guest = 0 }; // real account, not guest
     S_OK
 }
-// provenance: reconstructed — evidence: analysis/reports/exe-xuser-unknown-slots.c (slot 0x98: 2 user args, HRESULT)
-unsafe extern "win64" fn slot_0x98(_this: *mut c_void, a: *mut c_void, b: *mut c_void) -> i32 {
-    eprintln!(
-        "[netherite] GDK XUser vtable 0x98 called (a=0x{:x}, b=0x{:x}) — not implemented",
-        a as usize, b as usize
-    );
-    E_NOTIMPL
+// slot 0x98 — XUserGetAgeGroup: (user, out_age_group). Return Unknown (0).
+unsafe extern "win64" fn slot_0x98(_this: *mut c_void, _user: *mut c_void, out_age_group: *mut u32) -> i32 {
+    if out_age_group.is_null() { return E_POINTER; }
+    unsafe { *out_age_group = 0; } // 0 = Unknown
+    S_OK
 }
 // slot 0xa0 — XUserGetTokenAndSignatureResult (async, bufferSize, buffer, ptrToBuffer, bufferUsed).
 unsafe extern "win64" fn slot_0xa0(
@@ -546,19 +544,20 @@ unsafe extern "win64" fn slot_0xc8(
     }
     S_OK
 }
+// slot 0x108 — XUserRegisterForChangeEvent: (queue, context, callback, out_token).
 unsafe extern "win64" fn slot_0x108(
     _this: *mut c_void,
-    _a: *mut c_void,
-    _b: *mut c_void,
-    _c: *mut c_void,
-    _d: *mut c_void,
+    _queue: *mut c_void,
+    _context: *mut c_void,
+    _callback: *mut c_void,
+    out_token: *mut u64,
 ) -> i32 {
-    eprintln!("[netherite] GDK XUser vtable 0x108 called — not implemented");
-    E_NOTIMPL
+    if !out_token.is_null() { unsafe { *out_token = 0; } }
+    S_OK
 }
-unsafe extern "win64" fn slot_0x110(_this: *mut c_void, _a: *mut c_void, _b: u8) -> u8 {
-    eprintln!("[netherite] GDK XUser vtable 0x110 called — not implemented");
-    0
+// slot 0x110 — XUserUnregisterForChangeEvent: (token, wait) -> BOOLEAN.
+unsafe extern "win64" fn slot_0x110(_this: *mut c_void, _token: u64, _wait: u8) -> u8 {
+    1 // TRUE
 }
 
 // ---------------------------------------------------------------------------
