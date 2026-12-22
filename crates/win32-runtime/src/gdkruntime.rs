@@ -23,6 +23,7 @@ use task_queue as task_queue_crate;
 
 const S_OK: i32 = 0;
 const E_POINTER: i32 = 0x8000_4003_u32 as i32;
+const E_INVALIDARG: i32 = 0x8007_0057_u32 as i32;
 const E_NOTIMPL: i32 = 0x8000_4001_u32 as i32;
 const E_NOINTERFACE: i32 = 0x8000_4002_u32 as i32;
 const REGDB_E_CLASSNOTREG: i32 = 0x8004_0154_u32 as i32;
@@ -385,15 +386,64 @@ unsafe extern "win64" fn slot_0x98(_this: *mut c_void, a: *mut c_void, b: *mut c
     );
     E_NOTIMPL
 }
+// slot 0xa0 — XUserGetTokenAndSignatureResult (async, bufferSize, buffer, ptrToBuffer, bufferUsed).
 unsafe extern "win64" fn slot_0xa0(
     _this: *mut c_void,
-    _a: u32,
-    _b: u32,
-    _c: *mut c_void,
-    _d: *mut c_void,
+    _async_block: *mut c_void,
+    buffer_size: usize,
+    buffer: *mut u8,
+    ptr_to_buffer: *mut *mut c_void,
+    buffer_used: *mut usize,
 ) -> i32 {
-    eprintln!("[netherite] GDK XUser vtable 0xa0 called — not implemented");
-    E_NOTIMPL
+    if buffer.is_null() || ptr_to_buffer.is_null() {
+        return E_POINTER;
+    }
+    // XUserGetTokenAndSignatureData layout:
+    // { tokenSize: usize, signatureSize: usize, token: *const c_char, signature: *const c_char }
+    let data_size = 4 * 8; // 4 fields of 8 bytes each
+    if buffer_size < data_size {
+        eprintln!("[netherite] GDK XUserGetTokenAndSignatureResult: buffer too small");
+        return E_INVALIDARG;
+    }
+    let gi = xuser_instance_ptr();
+    let xuid = unsafe { (*(gi as *const XUserInstance)).xuid };
+    if xuid == 0 {
+        eprintln!("[netherite] GDK XUserGetTokenAndSignatureResult: no account");
+        return E_NOTIMPL;
+    }
+    // Read access_token from the instance (offset after gamertag = 16 + 64 = 80)
+    let token_ptr = unsafe { (gi as *const XUserInstance).cast::<u8>().add(80) };
+    let token_len = unsafe {
+        let mut len = 0;
+        while len < 255 && *token_ptr.add(len) != 0 {
+            len += 1;
+        }
+        len
+    };
+    // Place the data struct at the start of the buffer
+    let data = buffer as *mut usize;
+    unsafe {
+        // tokenSize
+        *data = token_len;
+        // signatureSize = 0 (no signature)
+        *data.add(1) = 0;
+        // token pointer (points into the buffer after the struct)
+        let token_dest = buffer.add(data_size);
+        if buffer_size < data_size + token_len + 1 {
+            eprintln!("[netherite] GDK XUserGetTokenAndSignatureResult: buffer too small for token");
+            return E_INVALIDARG;
+        }
+        std::ptr::copy_nonoverlapping(token_ptr, token_dest, token_len);
+        *token_dest.add(token_len) = 0;
+        *data.add(2) = token_dest as usize;
+        // signature pointer = null
+        *data.add(3) = 0;
+        *ptr_to_buffer = buffer as *mut c_void;
+        if !buffer_used.is_null() {
+            *buffer_used = data_size + token_len + 1;
+        }
+    }
+    S_OK
 }
 // slot 0xb8 — XUserGetTokenAndSignatureAsync (9 user args).
 // Returns S_OK and schedules the async block's callback via dispatch port.
