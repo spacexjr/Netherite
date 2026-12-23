@@ -338,10 +338,24 @@ pub extern "win64" fn mbstowcs(dest: *mut u16, source: *const i8, count: usize) 
     if source.is_null() {
         return usize::MAX;
     }
-    // SAFETY: `source` is NUL-terminated by contract.
-    let bytes = unsafe { CStr::from_ptr(source) }.to_bytes();
+    let src = source as usize;
+    // Reject obviously invalid pointers (avoid segfault on deref).
+    if src < 0x1000 || src >= 0x8000_0000_0000 {
+        return usize::MAX;
+    }
+    // Bounded read: avoid CStr::from_ptr segfaulting on bad/non-terminated
+    // pointers. Read byte-by-byte up to 65536 bytes, stopping at NUL.
+    // provenance: debugging aid — mbstowcs crash at crt_convert.rs:337.
+    let mut bytes: Vec<u8> = Vec::new();
+    for i in 0..65536usize {
+        let b = unsafe { *(source as *const u8).add(i) };
+        if b == 0 {
+            break;
+        }
+        bytes.push(b);
+    }
     // Collect the decoded units first so we can honour `count` correctly.
-    let units: Vec<u16> = String::from_utf8_lossy(bytes).encode_utf16().collect();
+    let units: Vec<u16> = String::from_utf8_lossy(&bytes).encode_utf16().collect();
     if dest.is_null() {
         return units.len();
     }

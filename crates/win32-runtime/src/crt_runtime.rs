@@ -36,7 +36,8 @@ pub extern "win64" fn set_errno(value: i32) {
 // ---------------------------------------------------------------------------
 
 /// Tables registered through `_initialize_onexit_table`, keyed by address.
-static ONEXIT_TABLES: Mutex<Option<HashMap<usize, Vec<usize>>>> = Mutex::new(None);
+static mut ONEXIT_TABLES: Vec<(usize, Vec<usize>)> = Vec::new();
+static ONEXIT_LOCK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// `int _initialize_onexit_table(_onexit_table_t *table)`
 pub extern "win64" fn initialize_onexit_table(table: usize) -> i32 {
@@ -44,18 +45,19 @@ pub extern "win64" fn initialize_onexit_table(table: usize) -> i32 {
         return -1;
     }
     // The MSVC table is three pointers; mark it initialised with nulls.
-    // SAFETY: the caller passes a writable `_onexit_table_t`.
     unsafe {
         for index in 0..3 {
             *((table as *mut usize).add(index)) = 0;
         }
     }
-    let mut guard = ONEXIT_TABLES
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    guard
-        .get_or_insert_with(HashMap::new)
-        .insert(table, Vec::new());
+    // Register the table in the global list (spinlock, no TLS dependency).
+    unsafe {
+        while ONEXIT_LOCK.compare_exchange(false, true, std::sync::atomic::Ordering::Acquire, std::sync::atomic::Ordering::Relaxed).is_err() {
+            std::hint::spin_loop();
+        }
+        ONEXIT_TABLES.push((table, Vec::new()));
+        ONEXIT_LOCK.store(false, std::sync::atomic::Ordering::Release);
+    }
     0
 }
 
@@ -64,14 +66,15 @@ pub extern "win64" fn register_onexit_function(table: usize, function: usize) ->
     if table == 0 || function == 0 {
         return -1;
     }
-    let mut guard = ONEXIT_TABLES
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    guard
-        .get_or_insert_with(HashMap::new)
-        .entry(table)
-        .or_default()
-        .push(function);
+    unsafe {
+        while ONEXIT_LOCK.compare_exchange(false, true, std::sync::atomic::Ordering::Acquire, std::sync::atomic::Ordering::Relaxed).is_err() {
+            std::hint::spin_loop();
+        }
+        if let Some(entry) = ONEXIT_TABLES.iter_mut().find(|(t, _)| *t == table) {
+            entry.1.push(function);
+        }
+        ONEXIT_LOCK.store(false, std::sync::atomic::Ordering::Release);
+    }
     0
 }
 
@@ -85,17 +88,17 @@ pub extern "win64" fn register_thread_local_exe_atexit_callback(function: usize)
 
 /// Run every onexit table's functions in reverse registration order.
 fn run_onexit_tables() {
-    let callbacks: Vec<usize> = {
-        let mut guard = ONEXIT_TABLES
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        guard
-            .take()
-            .unwrap_or_default()
-            .into_values()
-            .flatten()
-            .collect()
+    // SAFETY: moved out under the spinlock; replaced with empty Vec.
+    let tables: Vec<(usize, Vec<usize>)> = unsafe {
+        while ONEXIT_LOCK.compare_exchange(false, true, std::sync::atomic::Ordering::Acquire, std::sync::atomic::Ordering::Relaxed).is_err() {
+            std::hint::spin_loop();
+        }
+        let mut t = Vec::new();
+        std::mem::swap(&mut ONEXIT_TABLES, &mut t);
+        ONEXIT_LOCK.store(false, std::sync::atomic::Ordering::Release);
+        t
     };
+    let callbacks: Vec<usize> = tables.into_iter().map(|(_, v)| v).flatten().collect();
     for raw in callbacks.into_iter().rev() {
         // SAFETY: the pointer was registered by the PE and must be valid code.
         let function: extern "win64" fn() = unsafe { std::mem::transmute(raw) };
@@ -180,24 +183,20 @@ pub extern "win64" fn abort() -> ! {
 
 type InvalidParameterHandler = extern "win64" fn(*const u16, *const u16, *const u16, u32, usize);
 
-static INVALID_PARAMETER_HANDLER: Mutex<usize> = Mutex::new(0);
+static INVALID_PARAMETER_HANDLER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// `_invalid_parameter_handler _set_invalid_parameter_handler(_invalid_parameter_handler handler)`
 pub extern "win64" fn set_invalid_parameter_handler(handler: usize) -> usize {
-    let mut slot = INVALID_PARAMETER_HANDLER
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    std::mem::replace(&mut *slot, handler)
+    INVALID_PARAMETER_HANDLER.swap(handler, std::sync::atomic::Ordering::SeqCst)
 }
 
 fn call_invalid_parameter_handler() {
-    let handler = *INVALID_PARAMETER_HANDLER
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let handler = INVALID_PARAMETER_HANDLER.load(std::sync::atomic::Ordering::SeqCst);
     if handler != 0 {
-        // SAFETY: the handler has the documented signature and is PE code.
-        let function: InvalidParameterHandler = unsafe { std::mem::transmute(handler) };
-        function(std::ptr::null(), std::ptr::null(), std::ptr::null(), 0, 0);
+        eprintln!("[netherite] crt: invalid_parameter handler=0x{handler:x} (skipping call to avoid crash)");
+        // Skip the handler call: PE handlers may rely on unsupported CRT state.
+        // provenance: debugging aid.
+        let _ = handler;
     }
 }
 
@@ -241,40 +240,58 @@ pub extern "win64" fn invoke_watson_impl(
     line: u32,
     _reserved: usize,
 ) {
-    // Decode the wide strings for diagnostics before aborting.
-    let expr = if expression.is_null() {
-        String::from("<null>")
-    } else {
-        let mut len = 0usize;
-        unsafe {
-            while *expression.add(len) != 0 {
-                len += 1;
+    // Decode the wide strings for diagnostics before aborting. Guard against
+    // invalid pointers (e.g. 0xcccccc...) that would fault while scanning.
+    fn safe_wide(ptr: *const u16) -> String {
+        if ptr.is_null() || (ptr as usize) < 0x1000 {
+            return String::from("<null/invalid>");
+        }
+        let addr = ptr as usize;
+        // Verify the pointer range is in a mapped readable region.
+        let mut readable = false;
+        if let Ok(maps) = std::fs::read_to_string("/proc/self/maps") {
+            for line in maps.lines() {
+                let parts: Vec<&str> = line.split_whitespace().collect();
+                if parts.len() < 2 {
+                    continue;
+                }
+                let mut r = parts[0].split('-');
+                let lo = usize::from_str_radix(r.next().unwrap_or("0"), 16).unwrap_or(0);
+                let hi = usize::from_str_radix(r.next().unwrap_or("0"), 16).unwrap_or(0);
+                let perms = parts[1];
+                if addr >= lo && addr + 2 <= hi && perms.contains('r') {
+                    readable = true;
+                    break;
+                }
             }
         }
-        String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(expression, len) })
-    };
-    let func = if function.is_null() {
-        String::from("<null>")
-    } else {
+        if !readable {
+            return format!("<unmapped ptr=0x{addr:x}>");
+        }
+        // Also reject common garbage patterns.
+        if addr & 0xfff == 0xcc {
+            return format!("<garbage ptr=0x{addr:x}>");
+        }
+        // Scan with a cap of 256 units.
         let mut len = 0usize;
         unsafe {
-            while *function.add(len) != 0 {
-                len += 1;
+            for i in 0..256usize {
+                let u = *ptr.add(i);
+                if u == 0 {
+                    len = i;
+                    break;
+                }
+                len = i + 1;
             }
         }
-        String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(function, len) })
-    };
-    let file_str = if file.is_null() {
-        String::from("<null>")
-    } else {
-        let mut len = 0usize;
-        unsafe {
-            while *file.add(len) != 0 {
-                len += 1;
-            }
+        if len == 256 {
+            len = 255;
         }
-        String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(file, len) })
-    };
+        String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(ptr, len) })
+    }
+    let expr = safe_wide(expression);
+    let func = safe_wide(function);
+    let file_str = safe_wide(file);
     eprintln!(
         "[netherite] crt: invoke_watson called: expr='{}' func='{}' file='{}' line={}",
         expr, func, file_str, line

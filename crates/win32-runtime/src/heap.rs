@@ -227,7 +227,12 @@ pub extern "win64" fn malloc(size: usize) -> *mut u8 {
             unsafe { libc::free(syms.cast()) };
         }
     } else {
-        eprintln!("[win32] malloc({size}) -> 0x{:x}", r as usize);
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static C: AtomicU64 = AtomicU64::new(0);
+        let n = C.fetch_add(1, Ordering::Relaxed);
+        if n.is_multiple_of(1000) {
+            eprintln!("[win32] malloc({size}) -> 0x{:x} (call #{n})", r as usize);
+        }
     }
     r
 }

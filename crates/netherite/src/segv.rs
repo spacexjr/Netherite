@@ -237,7 +237,25 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
         }
         return;
     }
-    eprintln!("[netherite] aborting");
+    // Find which module contains the RIP.
+    let mut module_info = String::new();
+    if let Ok(maps) = std::fs::read_to_string("/proc/self/maps") {
+        for line in maps.lines() {
+            let parts: Vec<&str> = line.split_whitespace().collect();
+            if parts.len() < 2 {
+                continue;
+            }
+            let range = parts[0];
+            let mut r = range.split('-');
+            let lo = u64::from_str_radix(r.next().unwrap_or("0"), 16).unwrap_or(0);
+            let hi = u64::from_str_radix(r.next().unwrap_or("0"), 16).unwrap_or(0);
+            if rip >= lo && rip < hi {
+                module_info = format!("{} offset=0x{:x}", line, rip - lo);
+                break;
+            }
+        }
+    }
+    eprintln!("[netherite] aborting (signal={signal}) rip=0x{rip:x} fault=0x{fault:x} module: {module_info}");
     std::process::abort();
 }
 

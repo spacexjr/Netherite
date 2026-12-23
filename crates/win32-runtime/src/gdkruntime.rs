@@ -141,7 +141,24 @@ unsafe extern "win64" fn add_result(
     S_OK
 }
 
-unsafe extern "win64" fn stub2(_this: *mut c_void, _a: *mut c_void, _b: *mut c_void) -> i32 {
+unsafe extern "win64" fn stub2(this: *mut c_void, _a: *mut c_void, _b: *mut c_void) -> i32 {
+    let mut slot_index: Option<usize> = None;
+    if !this.is_null() {
+        let vtable = unsafe { *(this as *const *const usize) };
+        if !vtable.is_null() {
+            for i in 0..35usize {
+                if unsafe { *vtable.add(i) } == stub2 as *const () as usize {
+                    slot_index = Some(i);
+                    break;
+                }
+            }
+        }
+    }
+    eprintln!(
+        "[netherite] GDK XUser interface (01ACD177) slot {:?} (0x{:x}) called — not implemented",
+        slot_index,
+        slot_index.map(|i| i * 8).unwrap_or(0)
+    );
     E_NOTIMPL
 }
 
@@ -208,6 +225,15 @@ unsafe extern "win64" fn hidden_0x18(
     E_NOTIMPL
 }
 
+// XSystemAnalyticsInfo layout (xsystem.idl).
+#[repr(C)]
+struct XSystemAnalyticsInfo {
+    os_version: u64,
+    hosting_os_version: u64,
+    family: [u8; 64],
+    form: [u8; 64],
+}
+
 // E349BD1A interface (IXSystemImpl5).
 // slot 0x18 — XSystemGetConsoleId: (size, buf, used).
 unsafe extern "win64" fn e349_0x18(
@@ -268,6 +294,27 @@ unsafe extern "win64" fn e349_0x28(
         }
     }
     S_OK
+}
+
+// slot 0x30 — XSystemHandleTrack: (callback, context) -> HRESULT.
+unsafe extern "win64" fn e349_0x30(
+    _this: *mut c_void,
+    _callback: *mut c_void,
+    _context: *mut c_void,
+) -> i32 {
+    eprintln!("[netherite] GDK XSystemHandleTrack called — no-op");
+    S_OK
+}
+// slot 0x38 — XSystemIsHandleValid: (handle) -> BOOLEAN.
+unsafe extern "win64" fn e349_0x38(_this: *mut c_void, _handle: *mut c_void) -> u8 {
+    1 // TRUE: treat every handle as valid
+}
+// slot 0x40 — XSystemAllowFullDownloadBandwidth: (enable) -> void.
+unsafe extern "win64" fn e349_0x40(_this: *mut c_void, _enable: u8) {
+    eprintln!(
+        "[netherite] GDK XSystemAllowFullDownloadBandwidth enable={} (no-op)",
+        _enable
+    );
 }
 
 // 073B7DCB interface (15 thunks, slots 0x60..0xe8) — generic stubs.
@@ -635,6 +682,306 @@ unsafe extern "win64" fn slot_0xc8(
     }
     S_OK
 }
+// slot 0x78 — __PADDING__: HRESULT() no-op.
+unsafe extern "win64" fn xuser_padding(_this: *mut c_void) -> i32 {
+    S_OK
+}
+
+// slot 0x80 — XUserGetGamerPictureAsync: (user, size, async) -> HRESULT.
+unsafe extern "win64" fn xuser_gamerpic_async(
+    _this: *mut c_void,
+    _user: *mut c_void,
+    _size: u32,
+    async_block: *mut c_void,
+) -> i32 {
+    if !async_block.is_null() {
+        let cb: Option<unsafe extern "system" fn(*mut c_void)> = unsafe {
+            let slot = async_block.add(0x18) as *const usize;
+            let raw = *slot;
+            if raw == 0 {
+                None
+            } else {
+                Some(std::mem::transmute::<
+                    usize,
+                    unsafe extern "system" fn(*mut c_void),
+                >(raw))
+            }
+        };
+        if let Some(callback) = cb {
+            let port = task_queue::create_dispatch_port();
+            let ab = async_block as usize;
+            let _ = task_queue::submit_to_port(&port, move || {
+                unsafe { callback(ab as *mut c_void) };
+            });
+            let _ = task_queue::dispatch_port(&port, std::time::Duration::from_millis(10), 1);
+        }
+    }
+    S_OK
+}
+
+// slot 0x88 — XUserGetGamerPictureResultSize: (async, out_size) -> HRESULT.
+unsafe extern "win64" fn xuser_gamerpic_result_size(
+    _this: *mut c_void,
+    _async: *mut c_void,
+    out_size: *mut usize,
+) -> i32 {
+    if out_size.is_null() {
+        return E_POINTER;
+    }
+    unsafe { *out_size = 0 };
+    S_OK
+}
+
+// slot 0x90 — XUserGetGamerPictureResult: (async, size, buf, used) -> HRESULT.
+unsafe extern "win64" fn xuser_gamerpic_result(
+    _this: *mut c_void,
+    _async: *mut c_void,
+    _size: usize,
+    _buf: *mut u8,
+    _used: *mut usize,
+) -> i32 {
+    S_OK
+}
+
+// slot 0xa8 — XUserResolvePrivilegeWithUiAsync: (user, options, privilege, async) -> HRESULT.
+unsafe extern "win64" fn xuser_resolve_priv_async(
+    _this: *mut c_void,
+    _user: *mut c_void,
+    _options: u32,
+    _privilege: u32,
+    async_block: *mut c_void,
+) -> i32 {
+    if !async_block.is_null() {
+        let cb: Option<unsafe extern "system" fn(*mut c_void)> = unsafe {
+            let slot = async_block.add(0x18) as *const usize;
+            let raw = *slot;
+            if raw == 0 {
+                None
+            } else {
+                Some(std::mem::transmute::<
+                    usize,
+                    unsafe extern "system" fn(*mut c_void),
+                >(raw))
+            }
+        };
+        if let Some(callback) = cb {
+            let port = task_queue::create_dispatch_port();
+            let ab = async_block as usize;
+            let _ = task_queue::submit_to_port(&port, move || {
+                unsafe { callback(ab as *mut c_void) };
+            });
+            let _ = task_queue::dispatch_port(&port, std::time::Duration::from_millis(10), 1);
+        }
+    }
+    S_OK
+}
+
+// slot 0xb0 — XUserResolvePrivilegeWithUiResult: (async) -> HRESULT.
+unsafe extern "win64" fn xuser_resolve_priv_result(_this: *mut c_void, _async: *mut c_void) -> i32 {
+    S_OK
+}
+
+// slot 0xd0 — XUserGetTokenAndSignatureUtf16Async: schedule callback, S_OK.
+unsafe extern "win64" fn xuser_token_sig_utf16_async(
+    _this: *mut c_void,
+    _user: *mut c_void,
+    _options: u32,
+    _method: *const u16,
+    _url: *const u16,
+    _header_count: usize,
+    _headers: *const c_void,
+    _body_size: usize,
+    _body: *const c_void,
+    async_block: *mut c_void,
+) -> i32 {
+    if !async_block.is_null() {
+        let cb: Option<unsafe extern "system" fn(*mut c_void)> = unsafe {
+            let slot = async_block.add(0x18) as *const usize;
+            let raw = *slot;
+            if raw == 0 {
+                None
+            } else {
+                Some(std::mem::transmute::<
+                    usize,
+                    unsafe extern "system" fn(*mut c_void),
+                >(raw))
+            }
+        };
+        if let Some(callback) = cb {
+            let port = task_queue::create_dispatch_port();
+            let ab = async_block as usize;
+            let _ = task_queue::submit_to_port(&port, move || {
+                unsafe { callback(ab as *mut c_void) };
+            });
+            let _ = task_queue::dispatch_port(&port, std::time::Duration::from_millis(10), 1);
+        }
+    }
+    S_OK
+}
+
+// slot 0xd8 — XUserGetTokenAndSignatureUtf16ResultSize: (async, out_size) -> HRESULT.
+unsafe extern "win64" fn xuser_token_sig_utf16_result_size(
+    _this: *mut c_void,
+    _async: *mut c_void,
+    out_size: *mut usize,
+) -> i32 {
+    if out_size.is_null() {
+        return E_POINTER;
+    }
+    let gi = xuser_instance_ptr();
+    let token_ptr = unsafe { (gi as *const XUserInstance).cast::<u8>().add(80) };
+    let token_len = unsafe {
+        let mut len = 0;
+        while len < 255 && *token_ptr.add(len) != 0 {
+            len += 1;
+        }
+        len
+    };
+    let data_size = 4 * 8usize;
+    unsafe { *out_size = data_size + token_len + 1 };
+    S_OK
+}
+
+// slot 0xe0 — XUserGetTokenAndSignatureUtf16Result: (async, size, buf, ptr, used) -> HRESULT.
+unsafe extern "win64" fn xuser_token_sig_utf16_result(
+    _this: *mut c_void,
+    _async: *mut c_void,
+    buffer_size: usize,
+    buffer: *mut u8,
+    ptr_to_buffer: *mut *mut c_void,
+    buffer_used: *mut usize,
+) -> i32 {
+    // Reuse the ANSI result logic by copying token bytes.
+    if buffer.is_null() || ptr_to_buffer.is_null() {
+        return E_POINTER;
+    }
+    let data_size = 4 * 8usize;
+    let gi = xuser_instance_ptr();
+    let token_ptr = unsafe { (gi as *const XUserInstance).cast::<u8>().add(80) };
+    let token_len = unsafe {
+        let mut len = 0;
+        while len < 255 && *token_ptr.add(len) != 0 {
+            len += 1;
+        }
+        len
+    };
+    if buffer_size < data_size + token_len + 1 {
+        return E_INVALIDARG;
+    }
+    let data = buffer as *mut usize;
+    unsafe {
+        *data = token_len;
+        *data.add(1) = 0;
+        let token_dest = buffer.add(data_size);
+        std::ptr::copy_nonoverlapping(token_ptr, token_dest, token_len);
+        *token_dest.add(token_len) = 0;
+        *data.add(2) = token_dest as usize;
+        *data.add(3) = 0;
+        *ptr_to_buffer = buffer as *mut c_void;
+        if !buffer_used.is_null() {
+            *buffer_used = data_size + token_len + 1;
+        }
+    }
+    S_OK
+}
+
+// slot 0xe8 — XUserResolveIssueWithUiAsync: (user, url, async) -> HRESULT.
+unsafe extern "win64" fn xuser_resolve_issue_async(
+    _this: *mut c_void,
+    _user: *mut c_void,
+    _url: *const u8,
+    async_block: *mut c_void,
+) -> i32 {
+    if !async_block.is_null() {
+        let cb: Option<unsafe extern "system" fn(*mut c_void)> = unsafe {
+            let slot = async_block.add(0x18) as *const usize;
+            let raw = *slot;
+            if raw == 0 {
+                None
+            } else {
+                Some(std::mem::transmute::<
+                    usize,
+                    unsafe extern "system" fn(*mut c_void),
+                >(raw))
+            }
+        };
+        if let Some(callback) = cb {
+            let port = task_queue::create_dispatch_port();
+            let ab = async_block as usize;
+            let _ = task_queue::submit_to_port(&port, move || {
+                unsafe { callback(ab as *mut c_void) };
+            });
+            let _ = task_queue::dispatch_port(&port, std::time::Duration::from_millis(10), 1);
+        }
+    }
+    S_OK
+}
+
+// slot 0xf0 — XUserResolveIssueWithUiResult: (async) -> HRESULT.
+unsafe extern "win64" fn xuser_resolve_issue_result(
+    _this: *mut c_void,
+    _async: *mut c_void,
+) -> i32 {
+    S_OK
+}
+
+// slot 0xf8 — XUserResolveIssueWithUiUtf16Async: (user, url, async) -> HRESULT.
+unsafe extern "win64" fn xuser_resolve_issue_utf16_async(
+    _this: *mut c_void,
+    _user: *mut c_void,
+    _url: *const u16,
+    async_block: *mut c_void,
+) -> i32 {
+    if !async_block.is_null() {
+        let cb: Option<unsafe extern "system" fn(*mut c_void)> = unsafe {
+            let slot = async_block.add(0x18) as *const usize;
+            let raw = *slot;
+            if raw == 0 {
+                None
+            } else {
+                Some(std::mem::transmute::<
+                    usize,
+                    unsafe extern "system" fn(*mut c_void),
+                >(raw))
+            }
+        };
+        if let Some(callback) = cb {
+            let port = task_queue::create_dispatch_port();
+            let ab = async_block as usize;
+            let _ = task_queue::submit_to_port(&port, move || {
+                unsafe { callback(ab as *mut c_void) };
+            });
+            let _ = task_queue::dispatch_port(&port, std::time::Duration::from_millis(10), 1);
+        }
+    }
+    S_OK
+}
+
+// slot 0x100 — XUserResolveIssueWithUiUtf16Result: (async) -> HRESULT.
+unsafe extern "win64" fn xuser_resolve_issue_utf16_result(
+    _this: *mut c_void,
+    _async: *mut c_void,
+) -> i32 {
+    S_OK
+}
+
+// slot 0x118 — XUserGetSignOutDeferral: (out_handle) -> HRESULT.
+unsafe extern "win64" fn xuser_get_signout_deferral(
+    _this: *mut c_void,
+    out_handle: *mut *mut c_void,
+) -> i32 {
+    if out_handle.is_null() {
+        return E_POINTER;
+    }
+    unsafe { *out_handle = std::ptr::null_mut() };
+    S_OK
+}
+
+// slot 0x120 — XUserCloseSignOutDeferralHandle: (handle) -> void.
+unsafe extern "win64" fn xuser_close_signout_deferral(_this: *mut c_void, _h: *mut c_void) {
+    // no-op
+}
+
 // slot 0x108 — XUserRegisterForChangeEvent: (queue, context, callback, out_token).
 unsafe extern "win64" fn slot_0x108(
     _this: *mut c_void,
@@ -660,9 +1007,9 @@ unsafe extern "win64" fn slot_0x110(_this: *mut c_void, _token: u64, _wait: u8) 
 // ---------------------------------------------------------------------------
 
 fn build_xuser_vtable() -> *const c_void {
-    let mut v: Box<[usize; 35]> = Box::new([0usize; 35]);
+    let mut v: Box<[usize; 37]> = Box::new([0usize; 37]);
     let d = stub2 as *const () as usize;
-    for i in 0..35 {
+    for i in 0..37 {
         v[i] = d;
     }
     v[0] = qi as *const () as usize;
@@ -680,13 +1027,28 @@ fn build_xuser_vtable() -> *const c_void {
     v[12] = slot_0x60 as *const () as usize;
     v[13] = slot_0x68 as *const () as usize;
     v[14] = xuser_get_state as *const () as usize;
+    v[15] = xuser_padding as *const () as usize;
+    v[16] = xuser_gamerpic_async as *const () as usize;
+    v[17] = xuser_gamerpic_result_size as *const () as usize;
+    v[18] = xuser_gamerpic_result as *const () as usize;
     v[19] = slot_0x98 as *const () as usize;
     v[20] = slot_0xa0 as *const () as usize;
+    v[21] = xuser_resolve_priv_async as *const () as usize;
+    v[22] = xuser_resolve_priv_result as *const () as usize;
     v[23] = slot_0xb8 as *const () as usize;
     v[24] = slot_0xc0 as *const () as usize;
     v[25] = slot_0xc8 as *const () as usize;
+    v[26] = xuser_token_sig_utf16_async as *const () as usize;
+    v[27] = xuser_token_sig_utf16_result_size as *const () as usize;
+    v[28] = xuser_token_sig_utf16_result as *const () as usize;
+    v[29] = xuser_resolve_issue_async as *const () as usize;
+    v[30] = xuser_resolve_issue_result as *const () as usize;
+    v[31] = xuser_resolve_issue_utf16_async as *const () as usize;
+    v[32] = xuser_resolve_issue_utf16_result as *const () as usize;
     v[33] = slot_0x108 as *const () as usize;
     v[34] = slot_0x110 as *const () as usize;
+    v[35] = xuser_get_signout_deferral as *const () as usize;
+    v[36] = xuser_close_signout_deferral as *const () as usize;
     Box::leak(v).as_ptr() as *const c_void
 }
 
@@ -700,10 +1062,10 @@ fn build_hidden_vtable() -> *const c_void {
 }
 
 fn build_e349_vtable() -> *const c_void {
-    // Slots up to 0x28 => index 5 (0x28/8=5). Allocate 8 for safety.
-    let mut v: Box<[usize; 8]> = Box::new([0usize; 8]);
+    // Slots up to 0x40 => index 8 (0x40/8=8). Allocate 9.
+    let mut v: Box<[usize; 9]> = Box::new([0usize; 9]);
     let d = stub2 as *const () as usize;
-    for i in 0..8 {
+    for i in 0..9 {
         v[i] = d;
     }
     v[0] = qi as *const () as usize;
@@ -712,6 +1074,9 @@ fn build_e349_vtable() -> *const c_void {
     v[3] = e349_0x18 as *const () as usize; // 0x18/8=3
     v[4] = e349_0x20 as *const () as usize; // 0x20/8=4
     v[5] = e349_0x28 as *const () as usize; // 0x28/8=5
+    v[6] = e349_0x30 as *const () as usize; // 0x30/8=6
+    v[7] = e349_0x38 as *const () as usize; // 0x38/8=7
+    v[8] = e349_0x40 as *const () as usize; // 0x40/8=8
     Box::leak(v).as_ptr() as *const c_void
 }
 
@@ -906,18 +1271,30 @@ fn build_i073b_vtable() -> *const c_void {
 }
 
 unsafe extern "win64" fn b884_slot_0x18(_this: *mut c_void, out: *mut *mut c_void) -> *mut c_void {
-    // The thunk at 0x14e936ff4 calls this slot and uses its return value
-    // (rax) as a pointer to a 64-byte (0x40) block, copying it with movups.
-    // Returning S_OK (0) crashed on the movups; return a valid pointer
-    // instead. Evidence: objdump of thunk 0x14e936ff4.
-    let boxed = Box::new([0u8; 0x80]);
-    let ptr = Box::leak(boxed).as_mut_ptr();
+    // XSystemGetAnalyticsInfo returns XSystemAnalyticsInfo (144 bytes).
+    // The thunk uses the return value (rax) as a pointer and copies it.
+    let mut info = XSystemAnalyticsInfo {
+        os_version: 0,
+        hosting_os_version: 0,
+        family: [0; 64],
+        form: [0; 64],
+    };
+    let fam = b"PC\0";
+    for (i, b) in fam.iter().enumerate() {
+        info.family[i] = *b;
+    }
+    let frm = b"PC\0";
+    for (i, b) in frm.iter().enumerate() {
+        info.form[i] = *b;
+    }
+    let boxed = Box::new(info);
+    let ptr = Box::leak(boxed) as *mut XSystemAnalyticsInfo as *mut c_void;
     if !out.is_null() {
         unsafe {
-            *out = ptr as *mut c_void;
+            *out = ptr;
         }
     }
-    ptr as *mut c_void
+    ptr
 }
 
 fn build_b884_vtable() -> *const c_void {
@@ -1190,11 +1567,24 @@ unsafe extern "win64" fn xbl_slot_0x40(
     S_OK
 }
 
-unsafe extern "win64" fn xbl_slot_default(
-    _this: *mut c_void,
-    _a: *mut c_void,
-    _b: *mut c_void,
-) -> i32 {
+unsafe extern "win64" fn xbl_slot_default(this: *mut c_void) -> i32 {
+    let mut slot_index: Option<usize> = None;
+    if !this.is_null() {
+        let vtable = unsafe { *(this as *const *const usize) };
+        if !vtable.is_null() {
+            for i in 0..68usize {
+                if unsafe { *vtable.add(i) } == xbl_slot_default as *const () as usize {
+                    slot_index = Some(i);
+                    break;
+                }
+            }
+        }
+    }
+    eprintln!(
+        "[netherite] GDK Xbl interface (B09D803C) slot {:?} (0x{:x}) called — not implemented",
+        slot_index,
+        slot_index.map(|i| i * 8).unwrap_or(0)
+    );
     E_NOTIMPL
 }
 
@@ -1307,11 +1697,24 @@ unsafe extern "win64" fn store_release(_this: *mut c_void) -> u32 {
     0
 }
 
-unsafe extern "win64" fn store_slot_default(
-    _this: *mut c_void,
-    _a: *mut c_void,
-    _b: *mut c_void,
-) -> i32 {
+unsafe extern "win64" fn store_slot_default(this: *mut c_void) -> i32 {
+    let mut slot_index: Option<usize> = None;
+    if !this.is_null() {
+        let vtable = unsafe { *(this as *const *const usize) };
+        if !vtable.is_null() {
+            for i in 0..68usize {
+                if unsafe { *vtable.add(i) } == store_slot_default as *const () as usize {
+                    slot_index = Some(i);
+                    break;
+                }
+            }
+        }
+    }
+    eprintln!(
+        "[netherite] GDK XStore interface (0DD112AC) slot {:?} (0x{:x}) called — not implemented",
+        slot_index,
+        slot_index.map(|i| i * 8).unwrap_or(0)
+    );
     E_NOTIMPL
 }
 
@@ -1700,6 +2103,109 @@ unsafe extern "win64" fn store_void_0x210(
     S_OK
 }
 
+// XStore missing-slot helpers (honest minimal implementations).
+unsafe extern "win64" fn store_async_generic(
+    _this: *mut c_void,
+    _a: *mut c_void,
+    _b: *mut c_void,
+    _c: *mut c_void,
+    _d: *mut c_void,
+    _e: *mut c_void,
+    _f: *mut c_void,
+    async_block: *mut c_void,
+) -> i32 {
+    if !async_block.is_null() {
+        let cb: Option<unsafe extern "system" fn(*mut c_void)> = unsafe {
+            let slot = async_block.add(0x18) as *const usize;
+            let raw = *slot;
+            if raw == 0 {
+                None
+            } else {
+                Some(std::mem::transmute::<
+                    usize,
+                    unsafe extern "system" fn(*mut c_void),
+                >(raw))
+            }
+        };
+        if let Some(callback) = cb {
+            let port = task_queue::create_dispatch_port();
+            let ab = async_block as usize;
+            let _ = task_queue::submit_to_port(&port, move || {
+                unsafe { callback(ab as *mut c_void) };
+            });
+            let _ = task_queue::dispatch_port(&port, std::time::Duration::from_millis(10), 1);
+        }
+    }
+    S_OK
+}
+
+unsafe extern "win64" fn store_res_null_generic(
+    _this: *mut c_void,
+    async_block: *mut c_void,
+    out: *mut *mut c_void,
+) -> i32 {
+    if !out.is_null() {
+        unsafe { *out = std::ptr::null_mut() };
+    }
+    let _ = async_block;
+    S_OK
+}
+
+unsafe extern "win64" fn store_res_count0_generic(
+    _this: *mut c_void,
+    async_block: *mut c_void,
+    out_count: *mut u32,
+) -> i32 {
+    if !out_count.is_null() {
+        unsafe { *out_count = 0 };
+    }
+    let _ = async_block;
+    S_OK
+}
+
+unsafe extern "win64" fn store_res_sok_generic(
+    _this: *mut c_void,
+    async_block: *mut c_void,
+) -> i32 {
+    let _ = async_block;
+    S_OK
+}
+
+unsafe extern "win64" fn store_padding(_this: *mut c_void) -> i32 {
+    S_OK
+}
+
+unsafe extern "win64" fn store_query_pkg_id(
+    _this: *mut c_void,
+    _store_id: *const u8,
+    size: usize,
+    out: *mut u8,
+) -> i32 {
+    if out.is_null() || size == 0 {
+        return E_POINTER;
+    }
+    unsafe { *out = 0 };
+    S_OK
+}
+
+unsafe extern "win64" fn store_is_license_valid(
+    _this: *mut c_void,
+    license_handle: *mut c_void,
+) -> u8 {
+    // Honest local check: a license handle is considered valid only when an
+    // account is active in GAME_DIR (mirrors XStoreQueryGameLicenseResult).
+    // No remote Microsoft Store call is made; absence of account => invalid.
+    if license_handle.is_null() {
+        return 0;
+    }
+    let (xuid, _, _) = load_account();
+    if xuid == 0 {
+        0
+    } else {
+        1
+    }
+}
+
 fn build_store_vtable() -> *const c_void {
     let size = 68;
     let mut v: Vec<usize> = vec![store_slot_default as *const () as usize; size];
@@ -1723,8 +2229,23 @@ fn build_store_vtable() -> *const c_void {
     v[17] = store_async_0x88 as *const () as usize; // 0x88
     v[18] = store_res_0x90 as *const () as usize; // 0x90
     v[19] = store_void_0x98 as *const () as usize; // 0x98
+    v[20] = store_async_generic as *const () as usize; // 0xa0 AcquireLicenseForPackageAsync
+    v[21] = store_res_null_generic as *const () as usize; // 0xa8 AcquireLicenseForPackageResult
+    v[22] = store_is_license_valid as *const () as usize; // 0xb0 IsLicenseValid
+    v[23] = store_void_0x98 as *const () as usize; // 0xb8 CloseLicenseHandle
+    v[24] = store_async_generic as *const () as usize; // 0xc0 CanAcquireLicenseForStoreIdAsync
+    v[25] = store_res_null_generic as *const () as usize; // 0xc8 CanAcquireLicenseForStoreIdResult
+    v[26] = store_async_generic as *const () as usize; // 0xd0 CanAcquireLicenseForPackageAsync
+    v[27] = store_res_null_generic as *const () as usize; // 0xd8 CanAcquireLicenseForPackageResult
     v[28] = store_slot_0xe0 as *const () as usize; // 0xe0
     v[29] = store_slot_0xe8 as *const () as usize; // 0xe8
+    v[30] = store_async_generic as *const () as usize; // 0xf0 QueryAddOnLicensesAsync
+    v[31] = store_res_count0_generic as *const () as usize; // 0xf8 QueryAddOnLicensesResultCount
+    v[32] = store_res_null_generic as *const () as usize; // 0x100 QueryAddOnLicensesResult
+    v[33] = store_async_generic as *const () as usize; // 0x108 QueryConsumableBalanceRemainingAsync
+    v[34] = store_res_null_generic as *const () as usize; // 0x110 QueryConsumableBalanceRemainingResult
+    v[35] = store_async_generic as *const () as usize; // 0x118 ReportConsumableFulfillmentAsync
+    v[36] = store_res_null_generic as *const () as usize; // 0x120 ReportConsumableFulfillmentResult
     v[37] = store_async_0x128 as *const () as usize; // 0x128
     v[38] = store_res_0x130 as *const () as usize; // 0x130
     v[39] = store_res_0x138 as *const () as usize; // 0x138
@@ -1734,10 +2255,26 @@ fn build_store_vtable() -> *const c_void {
     v[43] = store_async_0x158 as *const () as usize; // 0x158
     v[44] = store_res_0x160 as *const () as usize; // 0x160
     v[45] = store_res_0x168 as *const () as usize; // 0x168
+    v[46] = store_padding as *const () as usize; // 0x170 __PADDING__
+    v[47] = store_padding as *const () as usize; // 0x178 __PADDING_2__
+    v[48] = store_padding as *const () as usize; // 0x180 __PADDING_3__
     v[49] = store_async_0x188 as *const () as usize; // 0x188
     v[50] = store_res_0x190 as *const () as usize; // 0x190
     v[51] = store_async_0x198 as *const () as usize; // 0x198
     v[52] = store_res_0x1a0 as *const () as usize; // 0x1a0
+    v[53] = store_async_generic as *const () as usize; // 0x1a8 ShowRedeemTokenUIAsync
+    v[54] = store_res_sok_generic as *const () as usize; // 0x1b0 ShowRedeemTokenUIResult
+    v[55] = store_async_generic as *const () as usize; // 0x1b8 QueryGameAndDlcPackageUpdatesAsync
+    v[56] = store_res_count0_generic as *const () as usize; // 0x1c0 ...ResultCount
+    v[57] = store_res_null_generic as *const () as usize; // 0x1c8 ...Result
+    v[58] = store_async_generic as *const () as usize; // 0x1d0 DownloadPackageUpdatesAsync
+    v[59] = store_res_sok_generic as *const () as usize; // 0x1d8 ...Result
+    v[60] = store_async_generic as *const () as usize; // 0x1e0 DownloadAndInstallPackageUpdatesAsync
+    v[61] = store_res_sok_generic as *const () as usize; // 0x1e8 ...Result
+    v[62] = store_async_generic as *const () as usize; // 0x1f0 DownloadAndInstallPackagesAsync
+    v[63] = store_res_count0_generic as *const () as usize; // 0x1f8 ...ResultCount
+    v[64] = store_res_null_generic as *const () as usize; // 0x200 ...Result
+    v[65] = store_query_pkg_id as *const () as usize; // 0x208 QueryPackageIdentifier
     v[66] = store_void_0x210 as *const () as usize; // 0x210
     v[67] = store_bool_0x218 as *const () as usize; // 0x218
     Box::leak(v.into_boxed_slice()).as_ptr() as *const c_void

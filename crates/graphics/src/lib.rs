@@ -1998,7 +1998,6 @@ impl GraphicsContext {
         Ok(())
     }
 
-    #[allow(clippy::too_many_arguments)]
     /// Renderiza um frame indexado usando o pipeline (vert, frag).
     #[allow(clippy::too_many_arguments)]
     pub fn draw_indexed_frame(

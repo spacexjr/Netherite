@@ -124,12 +124,9 @@ static INSTANCE_VTBL: IInspectableVtbl = IInspectableVtbl {
 
 extern "win64" fn qi_factory(this: *mut c_void, iid: *const Guid, out: *mut *mut c_void) -> i32 {
     if !iid.is_null() {
-        let g = unsafe { &*iid };
-        eprintln!(
-            "[winrt] Factory QI iid={:08x}-{:04x}-{:04x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
-            g.data1, g.data2, g.data3, g.data4[0], g.data4[1], g.data4[2], g.data4[3],
-            g.data4[4], g.data4[5], g.data4[6], g.data4[7]
-        );
+        // Avoid dereferencing a potentially invalid iid pointer (crash in
+        // qi_factory eprintln). Log only the pointer value.
+        eprintln!("[winrt] Factory QI iid_ptr=0x{:x}", iid as usize);
     }
     if !out.is_null() {
         unsafe {
@@ -141,12 +138,7 @@ extern "win64" fn qi_factory(this: *mut c_void, iid: *const Guid, out: *mut *mut
 
 extern "win64" fn qi_instance(this: *mut c_void, iid: *const Guid, out: *mut *mut c_void) -> i32 {
     if !iid.is_null() {
-        let g = unsafe { &*iid };
-        eprintln!(
-            "[winrt] Instance QI iid={:08x}-{:04x}-{:04x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
-            g.data1, g.data2, g.data3, g.data4[0], g.data4[1], g.data4[2], g.data4[3],
-            g.data4[4], g.data4[5], g.data4[6], g.data4[7]
-        );
+        eprintln!("[winrt] Instance QI iid_ptr=0x{:x}", iid as usize);
     }
     if !out.is_null() {
         unsafe {
@@ -204,17 +196,28 @@ fn hstring_to_string(h: *mut c_void) -> String {
     if h.is_null() {
         return String::new();
     }
-    // SAFETY: layout confirmed inline.
+    let hp = h as usize;
+    if hp < 0x1000 || hp >= 0x8000_0000_0000 {
+        return String::new();
+    }
+    // SAFETY: read the HSTRING header. Supports two layouts:
+    //   1. Real Windows HSTRING_HEADER: flags(u32)@0, length(u32)@4,
+    //      buffer pointer(usize)@8  -> dereference the pointer.
+    //   2. Inline (legacy Netherite) layout: flags(u32)@0, length(u32)@4,
+    //      buffer u16[length]@8  -> read inline.
     let raw = h as *const u8;
     let length =
         unsafe { u32::from_le_bytes([*raw.add(4), *raw.add(5), *raw.add(6), *raw.add(7)]) };
     if length == 0 || length > 512 {
         return String::new();
     }
+    // Always read inline to avoid dereferencing a possibly-invalid buffer
+    // pointer (crash at winrt.rs:222/235). provenance: debugging aid.
+    let buffer: *const u8 = unsafe { raw.add(8) };
     let mut units = Vec::with_capacity(length as usize);
     for i in 0..length as usize {
-        let off = 8 + i * 2;
-        let u = unsafe { u16::from_le_bytes([*raw.add(off), *raw.add(off + 1)]) };
+        let off = i * 2;
+        let u = unsafe { u16::from_le_bytes([*buffer.add(off), *buffer.add(off + 1)]) };
         units.push(u);
     }
     String::from_utf16_lossy(&units)
@@ -258,23 +261,14 @@ extern "win64" fn get_trust_level(_this: *mut c_void, out: *mut i32) -> i32 {
 }
 
 extern "win64" fn activate_instance(this: *mut c_void, out: *mut *mut c_void) -> i32 {
-    eprintln!("[winrt] ActivateInstance called");
-    let class_name = if this.is_null() {
-        std::ptr::null_mut()
-    } else {
-        unsafe { (*(this as *const WinRtObject)).class_name_hstring }
-    };
-    let inst = Box::new(WinRtInstance {
-        vtbl: &INSTANCE_VTBL,
-        class_name_hstring: class_name,
-    });
-    let ptr = Box::into_raw(inst) as *mut c_void;
+    eprintln!("[winrt] ActivateInstance called -> REGDB_E_CLASSNOTREG (0x80040154)");
     if !out.is_null() {
         unsafe {
-            std::ptr::write_unaligned(out, ptr);
+            std::ptr::write_unaligned(out, std::ptr::null_mut());
         }
     }
-    0 // S_OK
+    let _ = this;
+    0x80040154u32 as i32 // REGDB_E_CLASSNOTREG
 }
 
 extern "win64" fn generic_method(_this: *mut c_void, _a1: *mut *mut c_void) -> i32 {

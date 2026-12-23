@@ -741,6 +741,9 @@ pub fn vtable_for(iid: &Guid) -> Option<*const c_void> {
     if *iid == IID_B09D803C_2414_4A05_82C6_66DFDC9E9A44 {
         return Some(xbl_vtable_ptr());
     }
+    if *iid == IID_0DD112AC_7C24_448C_B92B_3960FB5BD30C {
+        return Some(xstore_vtable_ptr());
+    }
     IMPLEMENTED_VTABLES
         .iter()
         .find(|(known, _)| known == iid)
@@ -1459,6 +1462,72 @@ fn xbl_vtable_ptr() -> *const c_void {
     *XBL_VTABLE_PTR.get_or_init(|| build_xbl_vtable() as usize) as *const c_void
 }
 
+// ---------------------------------------------------------------------------
+// XStore interface (IID 0DD112AC… / API-set). Honest E_NOTIMPL vtable:
+// no slot pretends success; each logs and returns E_NOTIMPL.
+// provenance: reconstructed — evidence: analysis/reports/xstore-vtable-investigation.md
+// ---------------------------------------------------------------------------
+
+unsafe extern "system" fn xstore_query_interface(
+    _this: *mut c_void,
+    _riid: *const Guid,
+    ppv: *mut *mut c_void,
+) -> HRESULT {
+    if !ppv.is_null() {
+        unsafe { *ppv = std::ptr::null_mut() };
+    }
+    E_NOINTERFACE
+}
+
+unsafe extern "system" fn xstore_add_ref(_this: *mut c_void) -> u32 {
+    1
+}
+
+unsafe extern "system" fn xstore_release(_this: *mut c_void) -> u32 {
+    0
+}
+
+unsafe extern "system" fn xstore_slot_default(
+    _this: *mut c_void,
+    _a: *mut c_void,
+    _b: *mut c_void,
+) -> HRESULT {
+    E_NOTIMPL
+}
+
+fn build_xstore_vtable() -> *const c_void {
+    // Slots observed: 0x18,0x20,0x28,0x30,0x40,0x48 (6 user slots + 3 header).
+    let size = 0x50 / 8; // 10 entries covers up to 0x48
+    let mut v: Box<[usize]> = vec![0usize; size].into_boxed_slice();
+    v[0] = xstore_query_interface as *const () as usize;
+    v[1] = xstore_add_ref as *const () as usize;
+    v[2] = xstore_release as *const () as usize;
+    for i in 3..v.len() {
+        v[i] = xstore_slot_default as *const () as usize;
+    }
+    Box::leak(v).as_ptr() as *const c_void
+}
+
+static XSTORE_VTABLE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+static XSTORE_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+
+fn xstore_vtable_ptr() -> *const c_void {
+    *XSTORE_VTABLE_PTR.get_or_init(|| build_xstore_vtable() as usize) as *const c_void
+}
+
+fn xstore_instance_ptr() -> *mut c_void {
+    *XSTORE_INSTANCE_PTR.get_or_init(|| {
+        #[repr(C)]
+        struct XStoreInstance {
+            vtable: *const c_void,
+        }
+        let b = Box::new(XStoreInstance {
+            vtable: xstore_vtable_ptr(),
+        });
+        Box::leak(b) as *mut XStoreInstance as *mut c_void as usize
+    }) as *mut c_void
+}
+
 fn xbl_instance_ptr() -> *mut c_void {
     *XBL_INSTANCE_PTR.get_or_init(|| {
         let b = Box::new(XUserInstance {
@@ -1519,6 +1588,10 @@ pub unsafe extern "system" fn QueryApiImpl(
         || iid == IID_B09D803C_2414_4A05_82C6_66DFDC9E9A44
     {
         Some(xbl_instance_ptr())
+    } else if iid2 == IID_0DD112AC_7C24_448C_B92B_3960FB5BD30C
+        || iid == IID_0DD112AC_7C24_448C_B92B_3960FB5BD30C
+    {
+        Some(xstore_instance_ptr())
     } else {
         None
     };

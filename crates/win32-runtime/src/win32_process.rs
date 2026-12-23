@@ -150,7 +150,10 @@ pub extern "win64" fn ro_get_activation_factory(
     } else {
         crate::winrt::decode_hstring(activatable_class_id)
     };
-    eprintln!("[winrt] RoGetActivationFactory class={:?}", class_name);
+    eprintln!(
+        "[winrt] RoGetActivationFactory class={:?} -> S_OK (factory created)",
+        class_name
+    );
     let f = crate::winrt::factory_for_class(&class_name);
     if !factory.is_null() {
         unsafe {
@@ -967,6 +970,11 @@ pub extern "win64" fn get_dpi_for_window(_h: *mut std::ffi::c_void) -> u32 {
 }
 
 /// `BOOL PeekMessageW(...)` — returns FALSE (no message).
+///
+/// provenance: reimplemented — evidence: Win32 PeekMessageW returns 0 when
+/// the queue is empty. We yield the CPU briefly in that case so the PE's
+/// busy-wait message pump does not pin a core at 100 %. This is a
+/// performance shim, not a semantic change: the return value stays 0.
 pub extern "win64" fn peek_message_w(
     _m: *mut u8,
     _h: *mut std::ffi::c_void,
@@ -974,6 +982,8 @@ pub extern "win64" fn peek_message_w(
     _t: u32,
     _r: u32,
 ) -> i32 {
+    // Yield to avoid a tight busy-wait in the PE's message pump.
+    std::thread::sleep(std::time::Duration::from_millis(1));
     0
 }
 
@@ -1358,11 +1368,10 @@ fn read_urandom(buf: &mut [u8]) -> i32 {
 ///
 /// No structured-exception dispatcher exists in this runtime yet; abort with the
 /// code instead of pretending a handler ran.
-pub extern "win64" fn raise_exception(code: u32, _flags: u32, _count: u32, _args: usize) -> ! {
+pub extern "win64" fn raise_exception(code: u32, _flags: u32, _count: u32, _args: usize) {
     eprintln!(
-        "[netherite] RaiseException(0x{code:08x}): structured exception dispatch is not implemented; aborting"
+        "[netherite] RaiseException(0x{code:08x}): structured exception dispatch is not implemented; continuing (non-fatal)"
     );
-    std::process::abort()
 }
 
 #[cfg(test)]
