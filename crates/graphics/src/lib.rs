@@ -879,6 +879,8 @@ pub struct GraphicsContext {
     command_pool: Option<u64>,
     command_buffer: Option<u64>,
     render_pass: Option<u64>,
+    render_pass_depth: Option<u64>,
+    depth_view_cached: u64,
     pipeline_layout: Option<u64>,
     cached_pipeline: Option<(u64, u64, u64)>, // (vert, frag, pipeline)
     clear_color: [f32; 4],
@@ -1167,6 +1169,8 @@ impl GraphicsContext {
             command_pool: None,
             command_buffer: None,
             render_pass: None,
+            render_pass_depth: None,
+            depth_view_cached: 0,
             pipeline_layout: None,
             cached_pipeline: None,
             clear_color: [0.0, 0.0, 0.0, 1.0],
@@ -1651,6 +1655,7 @@ impl GraphicsContext {
 
     /// Renderiza um frame usando o pipeline (vert, frag) e desenha vertex_count vertices.
     /// Cria lazily render pass, pipeline layout, pipeline, framebuffer e command buffer.
+    #[allow(clippy::too_many_arguments)]
     pub fn draw_frame(
         &mut self,
         vert: u64,
@@ -1658,6 +1663,9 @@ impl GraphicsContext {
         vertex_count: u32,
         bindings: &[VertexBinding],
         attributes: &[VertexAttribute],
+        push_constants: &[u8],
+        depth_view: u64,
+        depth_format: u32,
     ) -> Result<(), GraphicsError> {
         // Ensure swapchain.
         if self.swapchain.is_none() && self.surface.is_some() {
@@ -1752,17 +1760,34 @@ impl GraphicsContext {
         if image_view == 0 {
             return Err(GraphicsError::NotImplemented("swap image view missing"));
         }
-        // Render pass (cached).
-        if self.render_pass.is_none() {
-            self.render_pass = Some(self.create_render_pass(44)?);
-        }
-        let rp = self.render_pass.unwrap();
+        // Render pass (cached): color-only or color+depth.
+        let use_depth = depth_view != 0;
+        let rp = if use_depth {
+            if self.render_pass_depth.is_none() || self.depth_view_cached != depth_view {
+                // reset cached framebuffers
+                self.framebuffers = vec![0u64; self.swap_images.len()];
+                self.render_pass_depth =
+                    Some(self.create_render_pass_with_depth(44, depth_format)?);
+                self.depth_view_cached = depth_view;
+            }
+            self.render_pass_depth.unwrap()
+        } else {
+            if self.render_pass.is_none() {
+                self.render_pass = Some(self.create_render_pass(44)?);
+            }
+            self.render_pass.unwrap()
+        };
         // Framebuffer (per image, cached).
         if self.framebuffers.len() != self.swap_images.len() {
             self.framebuffers = vec![0u64; self.swap_images.len()];
         }
         if self.framebuffers[i] == 0 {
-            self.framebuffers[i] = self.create_framebuffer(rp, image_view, w, h)?;
+            if use_depth {
+                self.framebuffers[i] =
+                    self.create_framebuffer_with_depth(rp, image_view, depth_view, w, h)?;
+            } else {
+                self.framebuffers[i] = self.create_framebuffer(rp, image_view, w, h)?;
+            }
         }
         let fb = self.framebuffers[i];
         // Command pool + buffer.
@@ -1873,12 +1898,28 @@ impl GraphicsContext {
         }
         let pipeline = self.cached_pipeline.unwrap().2;
         // Begin render pass.
-        self.begin_render_pass(cb, rp, fb, w, h, self.clear_color)?;
+        if use_depth {
+            self.begin_render_pass_with_depth(cb, rp, fb, w, h, self.clear_color)?;
+        } else {
+            self.begin_render_pass(cb, rp, fb, w, h, self.clear_color)?;
+        }
         // Viewport + scissor.
         self.set_viewport(cb, 0.0, 0.0, w as f32, h as f32)?;
         self.set_scissor(cb, 0, 0, w, h)?;
         // Bind pipeline.
         self.bind_pipeline(cb, 0, pipeline)?;
+        // Push constants (if any).
+        if !push_constants.is_empty() {
+            let size = push_constants.len().min(128) as u32;
+            self.cmd_push_constants(
+                cb,
+                pl,
+                0x0000001F,
+                0,
+                size,
+                push_constants.as_ptr() as *const c_void,
+            );
+        }
         // Draw.
         if vertex_count > 0 {
             self.draw(cb, vertex_count, 1, 0, 0)?;
@@ -1959,6 +2000,7 @@ impl GraphicsContext {
 
     #[allow(clippy::too_many_arguments)]
     /// Renderiza um frame indexado usando o pipeline (vert, frag).
+    #[allow(clippy::too_many_arguments)]
     pub fn draw_indexed_frame(
         &mut self,
         vert: u64,
@@ -1968,10 +2010,22 @@ impl GraphicsContext {
         index_type: u32,
         bindings: &[VertexBinding],
         attributes: &[VertexAttribute],
+        push_constants: &[u8],
+        depth_view: u64,
+        depth_format: u32,
     ) -> Result<(), GraphicsError> {
         if index_buffer == 0 {
             // Sem index buffer real: cai para draw não-indexado.
-            return self.draw_frame(vert, frag, index_count, bindings, attributes);
+            return self.draw_frame(
+                vert,
+                frag,
+                index_count,
+                bindings,
+                attributes,
+                push_constants,
+                depth_view,
+                depth_format,
+            );
         }
         // Reusa draw_frame para render pass/pipeline; depois substitui draw por indexed.
         // Para simplificar, reimplementa o caminho mínimo: acquire + bind index + draw_indexed.
@@ -2066,15 +2120,31 @@ impl GraphicsContext {
             return Err(GraphicsError::NotImplemented("swap image view missing"));
         }
         let (w, h) = self.extent;
-        if self.render_pass.is_none() {
-            self.render_pass = Some(self.create_render_pass(44)?);
-        }
-        let rp = self.render_pass.unwrap();
+        let use_depth = depth_view != 0;
+        let rp = if use_depth {
+            if self.render_pass_depth.is_none() || self.depth_view_cached != depth_view {
+                self.framebuffers = vec![0u64; self.swap_images.len()];
+                self.render_pass_depth =
+                    Some(self.create_render_pass_with_depth(44, depth_format)?);
+                self.depth_view_cached = depth_view;
+            }
+            self.render_pass_depth.unwrap()
+        } else {
+            if self.render_pass.is_none() {
+                self.render_pass = Some(self.create_render_pass(44)?);
+            }
+            self.render_pass.unwrap()
+        };
         if self.framebuffers.len() != self.swap_images.len() {
             self.framebuffers = vec![0u64; self.swap_images.len()];
         }
         if self.framebuffers[i] == 0 {
-            self.framebuffers[i] = self.create_framebuffer(rp, image_view, w, h)?;
+            if use_depth {
+                self.framebuffers[i] =
+                    self.create_framebuffer_with_depth(rp, image_view, depth_view, w, h)?;
+            } else {
+                self.framebuffers[i] = self.create_framebuffer(rp, image_view, w, h)?;
+            }
         }
         let fb = self.framebuffers[i];
         // command pool/buffer
@@ -2181,7 +2251,11 @@ impl GraphicsContext {
             self.cached_pipeline = Some((vert, frag, p));
         }
         let pipeline = self.cached_pipeline.unwrap().2;
-        self.begin_render_pass(cb, rp, fb, w, h, self.clear_color)?;
+        if use_depth {
+            self.begin_render_pass_with_depth(cb, rp, fb, w, h, self.clear_color)?;
+        } else {
+            self.begin_render_pass(cb, rp, fb, w, h, self.clear_color)?;
+        }
         self.set_viewport(cb, 0.0, 0.0, w as f32, h as f32)?;
         self.set_scissor(cb, 0, 0, w, h)?;
         self.bind_pipeline(cb, 0, pipeline)?;
@@ -3857,6 +3931,12 @@ impl GraphicsContext {
             None => return Err(GraphicsError::VulkanSymbolMissing("vkCreatePipelineLayout")),
         };
         #[repr(C)]
+        struct VkPushConstantRange {
+            stage_flags: u32,
+            offset: u32,
+            size: u32,
+        }
+        #[repr(C)]
         struct VkPipelineLayoutCreateInfo {
             s_type: i32,
             p_next: *const c_void,
@@ -3866,14 +3946,19 @@ impl GraphicsContext {
             push_constant_range_count: u32,
             p_push_constant_ranges: *const c_void,
         }
+        let pcr = VkPushConstantRange {
+            stage_flags: 0x0000001F, // ALL_GRAPHICS
+            offset: 0,
+            size: 128,
+        };
         let ci = VkPipelineLayoutCreateInfo {
             s_type: 30, // VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO
             p_next: std::ptr::null(),
             flags: 0,
             set_layout_count: 0,
             p_set_layouts: std::ptr::null(),
-            push_constant_range_count: 0,
-            p_push_constant_ranges: std::ptr::null(),
+            push_constant_range_count: 1,
+            p_push_constant_ranges: &pcr as *const _ as *const c_void,
         };
         let mut pl: u64 = 0;
         let r = unsafe {
@@ -4041,6 +4126,58 @@ impl GraphicsContext {
         Ok(fb)
     }
 
+    /// Cria um framebuffer com color + depth attachments.
+    pub fn create_framebuffer_with_depth(
+        &self,
+        render_pass: u64,
+        color_view: u64,
+        depth_view: u64,
+        width: u32,
+        height: u32,
+    ) -> Result<u64, GraphicsError> {
+        let create = match self.fns.create_framebuffer {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkCreateFramebuffer")),
+        };
+        #[repr(C)]
+        struct VkFramebufferCreateInfo {
+            s_type: i32,
+            p_next: *const c_void,
+            flags: u32,
+            render_pass: u64,
+            attachment_count: u32,
+            p_attachments: *const u64,
+            width: u32,
+            height: u32,
+            layers: u32,
+        }
+        let attachments = [color_view, depth_view];
+        let ci = VkFramebufferCreateInfo {
+            s_type: 37,
+            p_next: std::ptr::null(),
+            flags: 0,
+            render_pass,
+            attachment_count: 2,
+            p_attachments: attachments.as_ptr(),
+            width,
+            height,
+            layers: 1,
+        };
+        let mut fb: u64 = 0;
+        let r = unsafe {
+            create(
+                self.device,
+                &ci as *const _ as *const c_void,
+                std::ptr::null(),
+                &mut fb,
+            )
+        };
+        if r != VK_SUCCESS {
+            return Err(GraphicsError::VulkanCallFailed(r));
+        }
+        Ok(fb)
+    }
+
     /// Inicia um render pass no command buffer atual.
     pub fn begin_render_pass(
         &self,
@@ -4078,6 +4215,61 @@ impl GraphicsContext {
             render_area: [0, 0, width, height],
             clear_value_count: 1,
             p_clear_values: &cv,
+        };
+        unsafe { f(cmd, &bi as *const _ as *const c_void, 0) };
+        Ok(())
+    }
+
+    /// Inicia um render pass com color + depth, com clear de cor e depth.
+    pub fn begin_render_pass_with_depth(
+        &self,
+        cmd: u64,
+        render_pass: u64,
+        framebuffer: u64,
+        width: u32,
+        height: u32,
+        clear: [f32; 4],
+    ) -> Result<(), GraphicsError> {
+        let f = match self.fns.cmd_begin_render_pass {
+            Some(f) => f,
+            None => return Err(GraphicsError::VulkanSymbolMissing("vkCmdBeginRenderPass")),
+        };
+        #[repr(C)]
+        struct VkClearValue {
+            data: [u32; 4],
+        }
+        #[repr(C)]
+        struct VkRenderPassBeginInfo {
+            s_type: i32,
+            p_next: *const c_void,
+            render_pass: u64,
+            framebuffer: u64,
+            render_area: [u32; 4],
+            clear_value_count: u32,
+            p_clear_values: *const VkClearValue,
+        }
+        // color clear + depth clear (1.0)
+        let color = VkClearValue {
+            data: [
+                clear[0].to_bits(),
+                clear[1].to_bits(),
+                clear[2].to_bits(),
+                clear[3].to_bits(),
+            ],
+        };
+        // depth clear value: 1.0 as f32 bits.
+        let depth = VkClearValue {
+            data: [1.0f32.to_bits(), 0, 0, 0],
+        };
+        let clears = [color, depth];
+        let bi = VkRenderPassBeginInfo {
+            s_type: 43,
+            p_next: std::ptr::null(),
+            render_pass,
+            framebuffer,
+            render_area: [0, 0, width, height],
+            clear_value_count: 2,
+            p_clear_values: clears.as_ptr(),
         };
         unsafe { f(cmd, &bi as *const _ as *const c_void, 0) };
         Ok(())

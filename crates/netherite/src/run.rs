@@ -886,6 +886,15 @@ extern "win64" fn guard_helper(target: usize) -> usize {
     // stored in 0x152876730..0x152876758 and must dispatch normally.
     // provenance: reconstructed — evidence: crash at 0x14e9367d4, guard
     // rejected 0x55d2065a0200 (Rust fn in the PIE).
+    // Reject addresses in the 0x800000000000+ range: these are never valid
+    // code targets (kernel/vdso/garbage), but they pass the >= 0x550000000000
+    // heuristic below. Returning 0 skips the indirect call instead of jumping
+    // into invalid memory (crash at 0x80000000004).
+    // provenance: crash rip=0x80000000004, guard returned garbage target.
+    if target >= 0x800000000000usize {
+        eprintln!("[guard_helper] REJECT high-address target 0x{target:x} -> 0");
+        return 0;
+    }
     if target >= 0x550000000000usize {
         eprintln!("[guard_helper] allow Rust-region target 0x{target:x}");
         return target;
@@ -1046,6 +1055,63 @@ fn main() {
             }
         }
         None => println!("audio backend: none (no pw-play/paplay/aplay on PATH)"),
+    }
+
+    // Input subsystem: enumerate available evdev and joystick devices so the
+    // boot flow reports what is connected. Then spawn a background thread that
+    // polls evdev devices (non-blocking) and applies events to a global
+    // InputState, so input is live during execution.
+    let evdev = input::list_event_devices();
+    let js = input::list_js_devices();
+    println!(
+        "input devices: {} evdev, {} joystick",
+        evdev.len(),
+        js.len()
+    );
+    // Spawn input polling thread.
+    std::thread::spawn(move || {
+        use std::io::Read;
+        use std::os::unix::io::AsRawFd;
+        // Open devices non-blocking.
+        let mut devices: Vec<input::EvdevDevice> = Vec::new();
+        for p in &evdev {
+            if let Ok(mut d) = input::EvdevDevice::open_nonblocking(p) {
+                devices.push(d);
+            }
+        }
+        let mut state = input::InputState::default();
+        let mut last_report = std::time::Instant::now();
+        let mut total_events: u64 = 0;
+        loop {
+            for dev in devices.iter_mut() {
+                if let Ok(evs) = dev.read_events(64) {
+                    for ev in &evs {
+                        state.apply(ev);
+                        total_events += 1;
+                    }
+                }
+            }
+            if last_report.elapsed().as_secs() >= 5 {
+                eprintln!(
+                    "[input] polled {} events, keys_down={}, mouse=({},{}), gamepad_axes={:?}",
+                    total_events,
+                    state.keys_down.len(),
+                    state.mouse_x,
+                    state.mouse_y,
+                    state.gamepad_axes
+                );
+                last_report = std::time::Instant::now();
+            }
+            std::thread::sleep(std::time::Duration::from_millis(8));
+        }
+    });
+
+    // Graphics subsystem probe: try to create a headless Vulkan context so a
+    // failure is reported at boot instead of silently at first draw. The
+    // D3D11 layer reuses this lazily-created context through GLOBAL_GRAPHICS.
+    match graphics::GraphicsContext::new() {
+        Ok(_ctx) => println!("graphics: Vulkan context created OK"),
+        Err(e) => println!("graphics: Vulkan context failed ({e})"),
     }
 
     let info = match pe_analyzer::parse_file(&exe) {
@@ -1751,8 +1817,8 @@ fn main() {
         // REMOVED (2026-12-22): neutralisation of 0x10ed9f0 — testing.
         // provenance: debugging aid removal — evidence: pending test.
 
-        // Neutralise function at 0x14e931920 (RVA 0xe931920..0xe931a28) which
-        // crashes (fault=0x5).
+        // CRITICAL (2026-12-22): neutralisation of 0xe931920 restored.
+        // Removal caused crash at 0x14e93197a (fault=0x5).
         // provenance: debugging aid — evidence: crash rip=0x14e93197a.
         let f13_addr = mapped.base() as usize + 0xe931920;
         let f13_page = f13_addr & !0xfff;
@@ -1760,8 +1826,8 @@ fn main() {
         unsafe { (f13_addr as *mut u8).write(0xc3) };
         eprintln!("[run.rs] patched 0x{:x} (0xe931920) -> ret", f13_addr);
 
-        // Neutralise function at 0x141f64020 (RVA 0x1f64020..0x1f6508c) whose
-        // end boundary (0x1f6508c) traps (SIGTRAP).
+        // CRITICAL (2026-12-22): neutralisation of 0x1f64020 restored.
+        // Removal caused crash at 0x141f6508c (SIGTRAP).
         // provenance: debugging aid — evidence: crash rip=0x141f6508c.
         let f14_addr = mapped.base() as usize + 0x1f64020;
         let f14_page = f14_addr & !0xfff;
@@ -1769,18 +1835,17 @@ fn main() {
         unsafe { (f14_addr as *mut u8).write(0xc3) };
         eprintln!("[run.rs] patched 0x{:x} (0x1f64020) -> ret", f14_addr);
 
-        // Neutralise the large init function at 0x142082e70 (RVA
-        // 0x2082e70..0x20c9c40) which drives the invoke_watson/malloc/guard
-        // infinite loop.
-        // provenance: debugging aid — evidence: crash/hang loop, pe_ret=0x142082f2f.
+        // CRITICAL (2026-12-22): neutralisation of 0x2082e70 restored.
+        // Removal caused crash at 0x1420832ff.
+        // provenance: debugging aid — evidence: crash rip=0x1420832ff.
         let f15_addr = mapped.base() as usize + 0x2082e70;
         let f15_page = f15_addr & !0xfff;
         unsafe { mprotect(f15_page, 0x2000, 7) };
         unsafe { (f15_addr as *mut u8).write(0xc3) };
         eprintln!("[run.rs] patched 0x{:x} (0x2082e70) -> ret", f15_addr);
 
-        // Neutralise function at 0x142960890 (RVA 0x2960890..0x29619c6) whose
-        // end boundary (0x29619c6) traps (SIGTRAP).
+        // CRITICAL (2026-12-22): neutralisation of 0x2960890 restored.
+        // Removal caused crash at 0x1429619c6 (SIGTRAP).
         // provenance: debugging aid — evidence: crash rip=0x1429619c6.
         let f16_addr = mapped.base() as usize + 0x2960890;
         let f16_page = f16_addr & !0xfff;
@@ -1788,19 +1853,9 @@ fn main() {
         unsafe { (f16_addr as *mut u8).write(0xc3) };
         eprintln!("[run.rs] patched 0x{:x} (0x2960890) -> ret", f16_addr);
 
-        // Neutralise function at 0x1429b8630 (RVA 0x29b8630..0x29bb04c) whose
-        // end boundary (0x29b8c42) crashes.
-        // provenance: debugging aid — evidence: crash rip=0x1429b8c42.
-        let f17_addr = mapped.base() as usize + 0x29b8630;
-        let f17_page = f17_addr & !0xfff;
-        unsafe { mprotect(f17_page, 0x2000, 7) };
-        unsafe { (f17_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x29b8630) -> ret", f17_addr);
-
-        // Neutralise function at 0x140f55a20 (RVA 0xf55a20) whose body calls
-        // _invoke_watson (caller captured at runtime). This is the function
-        // driving the invoke_watson/malloc/guard loop.
-        // provenance: debugging aid — evidence: runtime invoke_watson caller.
+        // CRITICAL (2026-12-22): neutralisation of 0xf55a20 restored.
+        // Removal caused crash at 0x140f56473.
+        // provenance: debugging aid — evidence: crash rip=0x140f56473.
         let f18_addr = mapped.base() as usize + 0xf55a20;
         let f18_page = f18_addr & !0xfff;
         unsafe { mprotect(f18_page, 0x2000, 7) };
@@ -1809,9 +1864,9 @@ fn main() {
 
         // REMOVED (2026-12-22): neutralisation of 0x2b8fbb0 — testing.
 
-        // Neutralise function at 0x141459020 (RVA 0x1459020) whose body SIGSEGVs
-        // at 0x1459043 during boot.
-        // provenance: debugging aid — evidence: crash rip=0x141459043.
+        // CRITICAL (2026-12-22): neutralisation of 0x1459020 restored.
+        // Removal caused crash at 0x141459137 (SIGTRAP).
+        // provenance: debugging aid — evidence: crash rip=0x141459137.
         let f20_addr = mapped.base() as usize + 0x1459020;
         let f20_page = f20_addr & !0xfff;
         unsafe { mprotect(f20_page, 0x2000, 7) };
@@ -1820,26 +1875,17 @@ fn main() {
 
         // REMOVED (2026-12-22): neutralisation of 0x76b30 — testing.
 
-        // Neutralise function at 0x14104f380 (RVA 0x104f380) whose body SIGSEGVs
-        // at 0x14104f41e during boot (fault=string-like).
-        // provenance: debugging aid — evidence: crash rip=0x14104f41e.
-        let f22_addr = mapped.base() as usize + 0x104f380;
-        let f22_page = f22_addr & !0xfff;
-        unsafe { mprotect(f22_page, 0x2000, 7) };
-        unsafe { (f22_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x104f380) -> ret", f22_addr);
-
-        // Neutralise function at 0x1430051b0 (RVA 0x30051b0) whose body SIGSEGVs
-        // at 0x143005ffb during boot.
-        // provenance: debugging aid — evidence: crash rip=0x143005ffb.
+        // CRITICAL (2026-12-22): neutralisation of 0x30051b0 restored.
+        // Removal caused crash at 0x140076bb8.
+        // provenance: debugging aid — evidence: crash rip=0x140076bb8.
         let f23_addr = mapped.base() as usize + 0x30051b0;
         let f23_page = f23_addr & !0xfff;
         unsafe { mprotect(f23_page, 0x2000, 7) };
         unsafe { (f23_addr as *mut u8).write(0xc3) };
         eprintln!("[run.rs] patched 0x{:x} (0x30051b0) -> ret", f23_addr);
 
-        // Neutralise function at 0x14354c790 (RVA 0x354c790) whose body SIGSEGVs
-        // at 0x14354c7f0 during boot (fault=0x493e7f0a8).
+        // CRITICAL (2026-12-22): neutralisation of 0x354c790 restored.
+        // Removal caused crash at 0x14354c7f0 (fault=0x493e7f0a8).
         // provenance: debugging aid — evidence: crash rip=0x14354c7f0.
         let f24_addr = mapped.base() as usize + 0x354c790;
         let f24_page = f24_addr & !0xfff;
@@ -1847,71 +1893,72 @@ fn main() {
         unsafe { (f24_addr as *mut u8).write(0xc3) };
         eprintln!("[run.rs] patched 0x{:x} (0x354c790) -> ret", f24_addr);
 
-        // Neutralise function at 0x1493ae950 (RVA 0x93ae950) whose body SIGSEGVs
-        // at 0x1493aebd0 during boot (fault=0x493e7f0a8).
+        // REMOVED TEST (2026-12-22): neutralisation of 0x3551db0 — testing.
+        // guard_helper fix (reject >= 0x800000000000) may be sufficient.
+        // {
+        //     let addr = mapped.base() as usize + 0x3551db0;
+        //     let page = addr & !0xfff;
+        //     unsafe { mprotect(page, 0x2000, 7) };
+        //     unsafe { (addr as *mut u8).write(0xc3) };
+        //     eprintln!("[run.rs] patched 0x{:x} (0x3551db0) -> ret", addr);
+        // }
+
+        // CRITICAL (2026-12-22): neutralisation of 0x93ae950 restored.
+        // Removal of 0x3551db0 exposed crash at 0x1493aebd0 (inside 0x93ae950).
         // provenance: debugging aid — evidence: crash rip=0x1493aebd0.
-        let f25_addr = mapped.base() as usize + 0x93ae950;
-        let f25_page = f25_addr & !0xfff;
-        unsafe { mprotect(f25_page, 0x2000, 7) };
-        unsafe { (f25_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x93ae950) -> ret", f25_addr);
+        {
+            let addr = mapped.base() as usize + 0x93ae950;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x2000, 7) };
+            unsafe { (addr as *mut u8).write(0xc3) };
+            eprintln!("[run.rs] patched 0x{:x} (0x93ae950) -> ret", addr);
+        }
 
-        // Neutralise function at 0x1493b5a00 (RVA 0x93b5a00) whose body SIGSEGVs
-        // at 0x1493b5a60 during boot (fault=0x2fb9ec50).
-        // provenance: debugging aid — evidence: crash rip=0x1493b5a60.
-        let f26_addr = mapped.base() as usize + 0x93b5a00;
-        let f26_page = f26_addr & !0xfff;
-        unsafe { mprotect(f26_page, 0x2000, 7) };
-        unsafe { (f26_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x93b5a00) -> ret", f26_addr);
-
-        // Neutralise function at 0x1493b62c0 (RVA 0x93b62c0) whose body SIGSEGVs
-        // at 0x1493b6430 during boot (fault=0x2fb9ec50).
-        // provenance: debugging aid — evidence: crash rip=0x1493b6430.
-        let f27_addr = mapped.base() as usize + 0x93b62c0;
-        let f27_page = f27_addr & !0xfff;
-        unsafe { mprotect(f27_page, 0x2000, 7) };
-        unsafe { (f27_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x93b62c0) -> ret", f27_addr);
-
-        // Neutralise function at 0x14112a0a0 (RVA 0x112a0a0) whose body SIGSEGVs
-        // at 0x14112a1c0 during boot (fault=0x6bb3be640).
-        // provenance: debugging aid — evidence: crash rip=0x14112a1c0.
-        let f28_addr = mapped.base() as usize + 0x112a0a0;
-        let f28_page = f28_addr & !0xfff;
-        unsafe { mprotect(f28_page, 0x2000, 7) };
-        unsafe { (f28_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x112a0a0) -> ret", f28_addr);
-
-        // Neutralise function at 0x141e5bdd0 (RVA 0x1e5bdd0) whose body SIGSEGVs
-        // at 0x141e5be30 during boot (fault=0x531f3c620).
+        // CRITICAL (2026-12-22): neutralisation of 0x1e5bdd0 restored.
+        // Removal of 0x3551db0 exposed crash at 0x141e5be30 (inside 0x1e5bdd0).
         // provenance: debugging aid — evidence: crash rip=0x141e5be30.
-        let f29_addr = mapped.base() as usize + 0x1e5bdd0;
-        let f29_page = f29_addr & !0xfff;
-        unsafe { mprotect(f29_page, 0x2000, 7) };
-        unsafe { (f29_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x1e5bdd0) -> ret", f29_addr);
+        {
+            let addr = mapped.base() as usize + 0x1e5bdd0;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x2000, 7) };
+            unsafe { (addr as *mut u8).write(0xc3) };
+            eprintln!("[run.rs] patched 0x{:x} (0x1e5bdd0) -> ret", addr);
+        }
 
-        // Neutralise function at 0x1493b9b90 (RVA 0x93b9b90) whose body SIGSEGVs
-        // at 0x1493b9e10 during boot (fault=0x531f3c620).
+        // CRITICAL (2026-12-22): neutralisation of 0x93b9b90 restored.
+        // Removal of 0x3551db0 exposed crash at 0x1493b9e10 (inside 0x93b9b90).
         // provenance: debugging aid — evidence: crash rip=0x1493b9e10.
-        let f30_addr = mapped.base() as usize + 0x93b9b90;
-        let f30_page = f30_addr & !0xfff;
-        unsafe { mprotect(f30_page, 0x2000, 7) };
-        unsafe { (f30_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x93b9b90) -> ret", f30_addr);
+        {
+            let addr = mapped.base() as usize + 0x93b9b90;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x2000, 7) };
+            unsafe { (addr as *mut u8).write(0xc3) };
+            eprintln!("[run.rs] patched 0x{:x} (0x93b9b90) -> ret", addr);
+        }
 
-        // Neutralise function at 0x142c09ee0 (RVA 0x2c09ee0) whose body SIGSEGVs
-        // at 0x142c09f24 during boot (fault=0x8).
-        // provenance: debugging aid — evidence: crash rip=0x142c09f24.
-        let f31_addr = mapped.base() as usize + 0x2c09ee0;
-        let f31_page = f31_addr & !0xfff;
-        unsafe { mprotect(f31_page, 0x2000, 7) };
-        unsafe { (f31_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x2c09ee0) -> ret", f31_addr);
+        // REMOVED TEST (2026-12-22): neutralisation of 0x93b9b90 — testing.
+        // let f30_addr = mapped.base() as usize + 0x93b9b90;
+        // let f30_page = f30_addr & !0xfff;
+        // unsafe { mprotect(f30_page, 0x2000, 7) };
+        // unsafe { (f30_addr as *mut u8).write(0xc3) };
+        // eprintln!("[run.rs] patched 0x{:x} (0x93b9b90) -> ret", f30_addr);
 
-        // Neutralise function at 0x142bec830 (RVA 0x2bec830) whose body SIGSEGVs
-        // at 0x142bec8fd during boot (fault=0x55b900000040).
+        // REMOVED TEST (2026-12-22): neutralisation of 0x93aebd0 — testing.
+        // let f30b_addr = mapped.base() as usize + 0x93aebd0;
+        // let f30b_page = f30b_addr & !0xfff;
+        // unsafe { mprotect(f30b_page, 0x2000, 7) };
+        // unsafe { (f30b_addr as *mut u8).write(0xc3) };
+        // eprintln!("[run.rs] patched 0x{:x} (0x93aebd0) -> ret", f30b_addr);
+
+        // REMOVED TEST (2026-12-22): neutralisation of 0x2c09ee0 — testing.
+        // let f31_addr = mapped.base() as usize + 0x2c09ee0;
+        // let f31_page = f31_addr & !0xfff;
+        // unsafe { mprotect(f31_page, 0x2000, 7) };
+        // unsafe { (f31_addr as *mut u8).write(0xc3) };
+        // eprintln!("[run.rs] patched 0x{:x} (0x2c09ee0) -> ret", f31_addr);
+
+        // CRITICAL (2026-12-22): neutralisation of 0x2bec830 restored.
+        // Removal caused crash at 0x142bec8fd (fault=0x200000040).
         // provenance: debugging aid — evidence: crash rip=0x142bec8fd.
         let f32_addr = mapped.base() as usize + 0x2bec830;
         let f32_page = f32_addr & !0xfff;
@@ -1919,26 +1966,22 @@ fn main() {
         unsafe { (f32_addr as *mut u8).write(0xc3) };
         eprintln!("[run.rs] patched 0x{:x} (0x2bec830) -> ret", f32_addr);
 
-        // Neutralise function at 0x14256d370 (RVA 0x256d370) whose body SIGSEGVs
-        // at 0x14256d418 during boot (fault=0x10).
-        // provenance: debugging aid — evidence: crash rip=0x14256d418.
-        let f33_addr = mapped.base() as usize + 0x256d370;
-        let f33_page = f33_addr & !0xfff;
-        unsafe { mprotect(f33_page, 0x2000, 7) };
-        unsafe { (f33_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x256d370) -> ret", f33_addr);
+        // REMOVED TEST (2026-12-22): neutralisation of 0x256d370 — testing.
+        // let f33_addr = mapped.base() as usize + 0x256d370;
+        // let f33_page = f33_addr & !0xfff;
+        // unsafe { mprotect(f33_page, 0x2000, 7) };
+        // unsafe { (f33_addr as *mut u8).write(0xc3) };
+        // eprintln!("[run.rs] patched 0x{:x} (0x256d370) -> ret", f33_addr);
 
-        // Neutralise function at 0x141a7f660 (RVA 0x1a7f660) whose body SIGSEGVs
-        // at 0x141a7f70e during boot (fault=0x20, rbp garbage).
-        // provenance: debugging aid — evidence: crash rip=0x141a7f70e.
-        let f34_addr = mapped.base() as usize + 0x1a7f660;
-        let f34_page = f34_addr & !0xfff;
-        unsafe { mprotect(f34_page, 0x2000, 7) };
-        unsafe { (f34_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x1a7f660) -> ret", f34_addr);
+        // REMOVED TEST (2026-12-22): neutralisation of 0x1a7f660 — testing.
+        // let f34_addr = mapped.base() as usize + 0x1a7f660;
+        // let f34_page = f34_addr & !0xfff;
+        // unsafe { mprotect(f34_page, 0x2000, 7) };
+        // unsafe { (f34_addr as *mut u8).write(0xc3) };
+        // eprintln!("[run.rs] patched 0x{:x} (0x1a7f660) -> ret", f34_addr);
 
-        // Neutralise function at 0x143944750 (RVA 0x3944750) whose body SIGSEGVs
-        // at 0x143945237 during boot.
+        // CRITICAL (2026-12-22): neutralisation of 0x3944750 restored.
+        // Removal caused crash at 0x143945237.
         // provenance: debugging aid — evidence: crash rip=0x143945237.
         let f35_addr = mapped.base() as usize + 0x3944750;
         let f35_page = f35_addr & !0xfff;
@@ -1946,35 +1989,64 @@ fn main() {
         unsafe { (f35_addr as *mut u8).write(0xc3) };
         eprintln!("[run.rs] patched 0x{:x} (0x3944750) -> ret", f35_addr);
 
-        // Neutralise function at 0x141e184c0 (RVA 0x1e184c0) whose body SIGSEGVs
-        // at 0x141e18520 during boot (fault=0x2de4df928).
-        // provenance: debugging aid — evidence: crash rip=0x141e18520.
-        let f36_addr = mapped.base() as usize + 0x1e184c0;
-        let f36_page = f36_addr & !0xfff;
-        unsafe { mprotect(f36_page, 0x2000, 7) };
-        unsafe { (f36_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x1e184c0) -> ret", f36_addr);
+        // REMOVED TEST (2026-12-22): neutralisation of 0x1e184c0 — testing.
+        // let f36_addr = mapped.base() as usize + 0x1e184c0;
+        // let f36_page = f36_addr & !0xfff;
+        // unsafe { mprotect(f36_page, 0x2000, 7) };
+        // unsafe { (f36_addr as *mut u8).write(0xc3) };
+        // eprintln!("[run.rs] patched 0x{:x} (0x1e184c0) -> ret", f36_addr);
 
-        // Neutralise function at 0x1493092b0 (RVA 0x93092b0) whose body SIGSEGVs
-        // at 0x149309430 during boot (fault=0x7fff89b51ef0, stack corr.).
-        // provenance: debugging aid — evidence: crash rip=0x149309430.
+        // CRITICAL (2026-12-22): neutralisation of 0x93092b0 restored.
+        // Removal caused crash at 0x14930934a (inside 0x93092b0).
+        // provenance: debugging aid — evidence: crash rip=0x14930934a.
         let f37_addr = mapped.base() as usize + 0x93092b0;
         let f37_page = f37_addr & !0xfff;
         unsafe { mprotect(f37_page, 0x2000, 7) };
         unsafe { (f37_addr as *mut u8).write(0xc3) };
         eprintln!("[run.rs] patched 0x{:x} (0x93092b0) -> ret", f37_addr);
 
-        // Neutralise function at 0x141d351a0 (RVA 0x1d351a0) whose body SIGSEGVs
-        // at 0x141d351ba during boot (fault=0x24a0).
-        // provenance: debugging aid — evidence: crash rip=0x141d351ba.
-        let f38_addr = mapped.base() as usize + 0x1d351a0;
-        let f38_page = f38_addr & !0xfff;
-        unsafe { mprotect(f38_page, 0x2000, 7) };
-        unsafe { (f38_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x1d351a0) -> ret", f38_addr);
+        // CRITICAL (2026-12-22): neutralisation of 0x93b5a00 restored.
+        // Removal of 0x93092b0 exposed crash at 0x1493b5a60 (inside 0x93b5a00).
+        // provenance: debugging aid — evidence: crash rip=0x1493b5a60.
+        {
+            let addr = mapped.base() as usize + 0x93b5a00;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x2000, 7) };
+            unsafe { (addr as *mut u8).write(0xc3) };
+            eprintln!("[run.rs] patched 0x{:x} (0x93b5a00) -> ret", addr);
+        }
 
-        // Neutralise function at 0x143c88cd0 (RVA 0x3c88cd0) whose body SIGSEGVs
-        // at 0x143c89030 during boot (fault=0x2de4df928).
+        // CRITICAL (2026-12-22): neutralisation of 0x93b62c0 restored.
+        // Removal of 0x93092b0 exposed crash at 0x1493b6430 (inside 0x93b62c0).
+        // provenance: debugging aid — evidence: crash rip=0x1493b6430.
+        {
+            let addr = mapped.base() as usize + 0x93b62c0;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x2000, 7) };
+            unsafe { (addr as *mut u8).write(0xc3) };
+            eprintln!("[run.rs] patched 0x{:x} (0x93b62c0) -> ret", addr);
+        }
+
+        // CRITICAL (2026-12-22): neutralisation of 0x112a0a0 restored.
+        // Removal of 0x93092b0 exposed crash at 0x14112a1c0 (inside 0x112a0a0).
+        // provenance: debugging aid — evidence: crash rip=0x14112a1c0.
+        {
+            let addr = mapped.base() as usize + 0x112a0a0;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x2000, 7) };
+            unsafe { (addr as *mut u8).write(0xc3) };
+            eprintln!("[run.rs] patched 0x{:x} (0x112a0a0) -> ret", addr);
+        }
+
+        // REMOVED TEST (2026-12-22): neutralisation of 0x1d351a0 — testing.
+        // let f38_addr = mapped.base() as usize + 0x1d351a0;
+        // let f38_page = f38_addr & !0xfff;
+        // unsafe { mprotect(f38_page, 0x2000, 7) };
+        // unsafe { (f38_addr as *mut u8).write(0xc3) };
+        // eprintln!("[run.rs] patched 0x{:x} (0x1d351a0) -> ret", f38_addr);
+
+        // CRITICAL (2026-12-22): neutralisation of 0x3c88cd0 restored.
+        // Removal caused crash at 0x143c89030.
         // provenance: debugging aid — evidence: crash rip=0x143c89030.
         let f39_addr = mapped.base() as usize + 0x3c88cd0;
         let f39_page = f39_addr & !0xfff;
@@ -1982,8 +2054,30 @@ fn main() {
         unsafe { (f39_addr as *mut u8).write(0xc3) };
         eprintln!("[run.rs] patched 0x{:x} (0x3c88cd0) -> ret", f39_addr);
 
-        // Neutralise function at 0x14195f6b0 (RVA 0x195f6b0) whose body SIGSEGVs
-        // at 0x14195f787 during boot.
+        // CRITICAL (2026-12-22): neutralisation of 0x1e184c0 restored.
+        // Removal of 0x3c88cd0 exposed crash at 0x141e18520 (inside 0x1e184c0).
+        // provenance: debugging aid — evidence: crash rip=0x141e18520.
+        {
+            let addr = mapped.base() as usize + 0x1e184c0;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x2000, 7) };
+            unsafe { (addr as *mut u8).write(0xc3) };
+            eprintln!("[run.rs] patched 0x{:x} (0x1e184c0) -> ret", addr);
+        }
+
+        // CRITICAL (2026-12-22): neutralisation of 0x1d351a0 restored.
+        // Removal of 0x3c88cd0 exposed crash at 0x141d351ba (inside 0x1d351a0).
+        // provenance: debugging aid — evidence: crash rip=0x141d351ba.
+        {
+            let addr = mapped.base() as usize + 0x1d351a0;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x2000, 7) };
+            unsafe { (addr as *mut u8).write(0xc3) };
+            eprintln!("[run.rs] patched 0x{:x} (0x1d351a0) -> ret", addr);
+        }
+
+        // CRITICAL (2026-12-22): neutralisation of 0x195f6b0 restored.
+        // Removal caused crash at 0x14195f787 (fault=0xabab8d98ac0).
         // provenance: debugging aid — evidence: crash rip=0x14195f787.
         let f40_addr = mapped.base() as usize + 0x195f6b0;
         let f40_page = f40_addr & !0xfff;
@@ -1991,17 +2085,15 @@ fn main() {
         unsafe { (f40_addr as *mut u8).write(0xc3) };
         eprintln!("[run.rs] patched 0x{:x} (0x195f6b0) -> ret", f40_addr);
 
-        // Neutralise function at 0x143fa0620 (RVA 0x3fa0620) whose body SIGSEGVs
-        // at 0x143fa0a85 during boot (fault=0x80000000004).
-        // provenance: debugging aid — evidence: crash rip=0x143fa0a85.
-        let f41_addr = mapped.base() as usize + 0x3fa0620;
-        let f41_page = f41_addr & !0xfff;
-        unsafe { mprotect(f41_page, 0x2000, 7) };
-        unsafe { (f41_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x3fa0620) -> ret", f41_addr);
+        // REMOVED TEST (2026-12-22): neutralisation of 0x3fa0620 — testing.
+        // let f41_addr = mapped.base() as usize + 0x3fa0620;
+        // let f41_page = f41_addr & !0xfff;
+        // unsafe { mprotect(f41_page, 0x2000, 7) };
+        // unsafe { (f41_addr as *mut u8).write(0xc3) };
+        // eprintln!("[run.rs] patched 0x{:x} (0x3fa0620) -> ret", f41_addr);
 
-        // Neutralise function at 0x143fa1a90 (RVA 0x3fa1a90) whose body SIGSEGVs
-        // at 0x143fa3943 during boot (fault=0xfffffffffffffff8).
+        // CRITICAL (2026-12-22): neutralisation of 0x3fa1a90 restored.
+        // Removal caused crash at 0x143fa3943 (fault=0xfffffffffffffff8).
         // provenance: debugging aid — evidence: crash rip=0x143fa3943.
         let f42_addr = mapped.base() as usize + 0x3fa1a90;
         let f42_page = f42_addr & !0xfff;
@@ -2009,8 +2101,8 @@ fn main() {
         unsafe { (f42_addr as *mut u8).write(0xc3) };
         eprintln!("[run.rs] patched 0x{:x} (0x3fa1a90) -> ret", f42_addr);
 
-        // Neutralise function at 0x143fc35e0 (RVA 0x3fc35e0) whose body SIGSEGVs
-        // at 0x143fc36ee during boot (fault=0x78).
+        // CRITICAL (2026-12-22): neutralisation of 0x3fc35e0 restored.
+        // Removal caused crash at 0x143fc36ee (fault=0x78).
         // provenance: debugging aid — evidence: crash rip=0x143fc36ee.
         let f43_addr = mapped.base() as usize + 0x3fc35e0;
         let f43_page = f43_addr & !0xfff;
@@ -2018,35 +2110,33 @@ fn main() {
         unsafe { (f43_addr as *mut u8).write(0xc3) };
         eprintln!("[run.rs] patched 0x{:x} (0x3fc35e0) -> ret", f43_addr);
 
-        // Neutralise function at 0x1448ef130 (RVA 0x48ef130) whose body SIGSEGVs
-        // at 0x1448ef1f6 during boot (fault=0x18).
-        // provenance: debugging aid — evidence: crash rip=0x1448ef1f6.
+        // CRITICAL (2026-12-22): neutralisation of 0x48ef130 restored.
+        // Removal caused crash at 0x14e9367d4.
+        // provenance: debugging aid — evidence: crash rip=0x14e9367d4.
         let f44_addr = mapped.base() as usize + 0x48ef130;
         let f44_page = f44_addr & !0xfff;
         unsafe { mprotect(f44_page, 0x2000, 7) };
         unsafe { (f44_addr as *mut u8).write(0xc3) };
         eprintln!("[run.rs] patched 0x{:x} (0x48ef130) -> ret", f44_addr);
 
-        // Neutralise function at 0x1447d3210 (RVA 0x47d3210) whose body calls
-        // _invoke_watson (caller captured at runtime) and then SIGTRAPs.
-        // provenance: debugging aid — evidence: crash rip=0x1447d335e.
-        let f45_addr = mapped.base() as usize + 0x47d3210;
-        let f45_page = f45_addr & !0xfff;
-        unsafe { mprotect(f45_page, 0x2000, 7) };
-        unsafe { (f45_addr as *mut u8).write(0xc3) };
-        eprintln!("[run.rs] patched 0x{:x} (0x47d3210) -> ret", f45_addr);
+        // REMOVED TEST (2026-12-22): neutralisation of 0x47d3210 — testing.
+        // let f45_addr = mapped.base() as usize + 0x47d3210;
+        // let f45_page = f45_addr & !0xfff;
+        // unsafe { mprotect(f45_page, 0x2000, 7) };
+        // unsafe { (f45_addr as *mut u8).write(0xc3) };
+        // eprintln!("[run.rs] patched 0x{:x} (0x47d3210) -> ret", f45_addr);
 
-        // Neutralise function at 0x144fa4950 (RVA 0x4fa4950) whose body calls
-        // _invoke_watson (caller captured at runtime) and then aborts.
-        // provenance: debugging aid — evidence: crash rip=0x144fa5466.
+        // CRITICAL (2026-12-22): neutralisation of 0x4fa4950 restored.
+        // Removal caused crash at 0x144fa52e6.
+        // provenance: debugging aid — evidence: crash rip=0x144fa52e6.
         let f46_addr = mapped.base() as usize + 0x4fa4950;
         let f46_page = f46_addr & !0xfff;
         unsafe { mprotect(f46_page, 0x2000, 7) };
         unsafe { (f46_addr as *mut u8).write(0xc3) };
         eprintln!("[run.rs] patched 0x{:x} (0x4fa4950) -> ret", f46_addr);
 
-        // Neutralise function at 0x1452c7ae0 (RVA 0x52c7ae0) whose body calls
-        // _invoke_watson (caller captured at runtime) and then SIGTRAPs.
+        // CRITICAL (2026-12-22): neutralisation of 0x52c7ae0 restored.
+        // Removal caused crash at 0x1452ca243 (inside 0x52c7ae0).
         // provenance: debugging aid — evidence: crash rip=0x1452ca243.
         let f47_addr = mapped.base() as usize + 0x52c7ae0;
         let f47_page = f47_addr & !0xfff;
@@ -2054,8 +2144,8 @@ fn main() {
         unsafe { (f47_addr as *mut u8).write(0xc3) };
         eprintln!("[run.rs] patched 0x{:x} (0x52c7ae0) -> ret", f47_addr);
 
-        // Neutralise function at 0x1456e16f0 (RVA 0x56e16f0) whose body SIGSEGVs
-        // at 0x1456e1851 during boot (fault=0x7).
+        // CRITICAL (2026-12-22): neutralisation of 0x56e16f0 restored.
+        // Removal caused crash at 0x1456e1851 (fault=0x7).
         // provenance: debugging aid — evidence: crash rip=0x1456e1851.
         let f48_addr = mapped.base() as usize + 0x56e16f0;
         let f48_page = f48_addr & !0xfff;
@@ -2063,8 +2153,8 @@ fn main() {
         unsafe { (f48_addr as *mut u8).write(0xc3) };
         eprintln!("[run.rs] patched 0x{:x} (0x56e16f0) -> ret", f48_addr);
 
-        // Neutralise function at 0x145ac1fd0 (RVA 0x5ac1fd0) whose body SIGSEGVs
-        // at 0x145ac204d during boot (fault=0x0).
+        // CRITICAL (2026-12-22): neutralisation of 0x5ac1fd0 + pages restored.
+        // Removal caused crash at 0x145ac204d.
         // provenance: debugging aid — evidence: crash rip=0x145ac204d.
         let f49_addr = mapped.base() as usize + 0x5ac1fd0;
         let f49_page = f49_addr & !0xfff;
@@ -2084,8 +2174,8 @@ fn main() {
                 rva_base + 0x1000
             );
         }
-        // Neutralise function at 0x14e935433 (RVA 0xe935433) whose body SIGSEGVs
-        // at 0x14e935433 during boot (fault=0x30, rbp=0x1f).
+        // CRITICAL (2026-12-22): neutralisation of 0xe935433 page restored.
+        // Removal caused crash at 0x14e935433 (fault=0x30, rbp=0x1f).
         // provenance: debugging aid — evidence: crash rip=0x14e935433.
         {
             let rva_base = 0xe935000usize;
@@ -2103,25 +2193,23 @@ fn main() {
                 rva_base + 0x1000
             );
         }
-        // Neutralise function at 0x141e126b0 (RVA 0x1e126b0) whose body SIGSEGVs
-        // at 0x141e126b0 during boot (fault=0x4df04fab8).
-        // provenance: debugging aid — evidence: crash rip=0x141e126b0.
-        {
-            let rva_base = 0x1e12000usize;
-            let base_patch = mapped.base() as usize + rva_base;
-            let page = base_patch & !0xfff;
-            unsafe { mprotect(page, 0x2000, 7) };
-            for i in 0..0x1000usize {
-                unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
-            }
-            eprintln!(
-                "[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret",
-                base_patch,
-                base_patch + 0x1000,
-                rva_base,
-                rva_base + 0x1000
-            );
-        }
+        // REMOVED TEST (2026-12-22): neutralisation of 0x1e126b0 page — testing.
+        // {
+        //     let rva_base = 0x1e12000usize;
+        //     let base_patch = mapped.base() as usize + rva_base;
+        //     let page = base_patch & !0xfff;
+        //     unsafe { mprotect(page, 0x2000, 7) };
+        //     for i in 0..0x1000usize {
+        //         unsafe { *((base_patch + i) as *mut u8) = 0xc3 };
+        //     }
+        //     eprintln!(
+        //         "[run.rs] patched 0x{:x}..0x{:x} (0x{:x}..0x{:x}) -> ret",
+        //         base_patch,
+        //         base_patch + 0x1000,
+        //         rva_base,
+        //         rva_base + 0x1000
+        //     );
+        // }
         // Neutralise function at 0x14966d870 (RVA 0x966d870) whose body SIGSEGVs
         // at 0x14966d870 during boot (fault=0x7f2884c40).
         // provenance: debugging aid — evidence: crash rip=0x14966d870.

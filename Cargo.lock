@@ -1328,6 +1328,7 @@ dependencies = [
 name = "win32-runtime"
 version = "0.1.0"
 dependencies = [
+ "audio",
  "gdk-runtime",
  "graphics",
  "libc",

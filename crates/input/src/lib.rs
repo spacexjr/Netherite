@@ -222,11 +222,27 @@ impl EvdevDevice {
         Ok(Self { path, file })
     }
 
+    /// Abre um dispositivo evdev em modo não-bloqueante (O_NONBLOCK).
+    pub fn open_nonblocking(path: impl AsRef<std::path::Path>) -> Result<Self, InputError> {
+        use std::fs::OpenOptions;
+        use std::os::unix::fs::OpenOptionsExt;
+        let path = path.as_ref().to_path_buf();
+        let file = OpenOptions::new()
+            .read(true)
+            .custom_flags(0x800) // O_NONBLOCK
+            .open(&path)?;
+        Ok(Self { path, file })
+    }
+
     /// Lê até `max` eventos disponíveis (não bloqueante se O_NONBLOCK).
     pub fn read_events(&mut self, max: usize) -> Result<Vec<InputEvent>, InputError> {
         use std::io::Read;
         let mut buf = vec![0u8; InputEvent::SIZE * max];
-        let n = self.file.read(&mut buf)?;
+        let n = match self.file.read(&mut buf) {
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return Ok(Vec::new()),
+            Err(e) => return Err(InputError::Io(e)),
+        };
         let mut out = Vec::new();
         let mut off = 0;
         while off + InputEvent::SIZE <= n {

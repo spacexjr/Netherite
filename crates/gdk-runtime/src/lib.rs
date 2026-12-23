@@ -1038,10 +1038,7 @@ unsafe extern "system" fn xuser_slot_0x60(
 
 // slot 0x30 — XUserGetMaxUsers (from xgameruntime-docs IXUserImpl layout).
 // Returns the maximum number of simultaneous users (constant, not fake data).
-unsafe extern "system" fn xuser_get_max_users(
-    _this: *mut c_void,
-    out_max: *mut u32,
-) -> HRESULT {
+unsafe extern "system" fn xuser_get_max_users(_this: *mut c_void, out_max: *mut u32) -> HRESULT {
     if out_max.is_null() {
         return E_INVALIDARG;
     }

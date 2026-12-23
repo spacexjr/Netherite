@@ -54,6 +54,7 @@ pub mod env;
 pub mod errors;
 pub mod exception;
 pub mod fibers;
+pub mod fmod;
 pub mod format;
 pub mod gdkruntime;
 pub mod heap;
@@ -1468,6 +1469,74 @@ const SYMBOLS: &[&str] = &[
     "CoGetApartmentType",
     "GetCurrentPackageFamilyName",
     "TrySubmitThreadpoolCallback",
+    // D3D11 / DXGI / D3D12 — graphics (Vulkan) translation layer.
+    "D3D11CreateDevice",
+    "CreateDXGIFactory",
+    "CreateDXGIFactory1",
+    "D3D12CreateDevice",
+    // FMOD (audio) — reimplemented via audio crate.
+    "FMOD_Memory_GetStats",
+    "FMOD_Memory_Initialize",
+    "FMOD_System_Create",
+    "?addFadePoint@ChannelControl@FMOD@@QEAA?AW4FMOD_RESULT@@_KM@Z",
+    "?addGroup@ChannelGroup@FMOD@@QEAA?AW4FMOD_RESULT@@PEAV12@_NPEAPEAVDSPConnection@2@@Z",
+    "?createChannelGroup@System@FMOD@@QEAA?AW4FMOD_RESULT@@PEBDPEAPEAVChannelGroup@2@@Z",
+    "?createSound@System@FMOD@@QEAA?AW4FMOD_RESULT@@PEBDIPEAUFMOD_CREATESOUNDEXINFO@@PEAPEAVSound@2@@Z",
+    "?createStream@System@FMOD@@QEAA?AW4FMOD_RESULT@@PEBDIPEAUFMOD_CREATESOUNDEXINFO@@PEAPEAVSound@2@@Z",
+    "?get3DMinMaxDistance@ChannelControl@FMOD@@QEAA?AW4FMOD_RESULT@@PEAM0@Z",
+    "?getCPUUsage@System@FMOD@@QEAA?AW4FMOD_RESULT@@PEAUFMOD_CPU_USAGE@@@Z",
+    "?getChannelGroup@Channel@FMOD@@QEAA?AW4FMOD_RESULT@@PEAPEAVChannelGroup@2@@Z",
+    "?getChannelsPlaying@System@FMOD@@QEAA?AW4FMOD_RESULT@@PEAH0@Z",
+    "?getDSPClock@ChannelControl@FMOD@@QEAA?AW4FMOD_RESULT@@PEA_K0@Z",
+    "?getDriverInfo@System@FMOD@@QEAA?AW4FMOD_RESULT@@HPEADHPEAUFMOD_GUID@@PEAHPEAW4FMOD_SPEAKERMODE@@2@Z",
+    "?getFadePoints@ChannelControl@FMOD@@QEAA?AW4FMOD_RESULT@@PEAIPEA_KPEAM@Z",
+    "?getFileUsage@System@FMOD@@QEAA?AW4FMOD_RESULT@@PEA_J00@Z",
+    "?getFormat@Sound@FMOD@@QEAA?AW4FMOD_RESULT@@PEAW4FMOD_SOUND_TYPE@@PEAW4FMOD_SOUND_FORMAT@@PEAH2@Z",
+    "?getMasterChannelGroup@System@FMOD@@QEAA?AW4FMOD_RESULT@@PEAPEAVChannelGroup@2@@Z",
+    "?getMode@ChannelControl@FMOD@@QEAA?AW4FMOD_RESULT@@PEAI@Z",
+    "?getMode@Sound@FMOD@@QEAA?AW4FMOD_RESULT@@PEAI@Z",
+    "?getMute@ChannelControl@FMOD@@QEAA?AW4FMOD_RESULT@@PEA_N@Z",
+    "?getNumDrivers@System@FMOD@@QEAA?AW4FMOD_RESULT@@PEAH@Z",
+    "?getNumSubSounds@Sound@FMOD@@QEAA?AW4FMOD_RESULT@@PEAH@Z",
+    "?getPaused@ChannelControl@FMOD@@QEAA?AW4FMOD_RESULT@@PEA_N@Z",
+    "?getPitch@ChannelControl@FMOD@@QEAA?AW4FMOD_RESULT@@PEAM@Z",
+    "?getPosition@Channel@FMOD@@QEAA?AW4FMOD_RESULT@@PEAII@Z",
+    "?getSoftwareFormat@System@FMOD@@QEAA?AW4FMOD_RESULT@@PEAHPEAW4FMOD_SPEAKERMODE@@0@Z",
+    "?getSubSound@Sound@FMOD@@QEAA?AW4FMOD_RESULT@@HPEAPEAV12@@Z",
+    "?getUserData@Sound@FMOD@@QEAA?AW4FMOD_RESULT@@PEAPEAX@Z",
+    "?getVersion@System@FMOD@@QEAA?AW4FMOD_RESULT@@PEAI@Z",
+    "?getVolume@ChannelControl@FMOD@@QEAA?AW4FMOD_RESULT@@PEAM@Z",
+    "?init@System@FMOD@@QEAA?AW4FMOD_RESULT@@HIPEAX@Z",
+    "?isPlaying@ChannelControl@FMOD@@QEAA?AW4FMOD_RESULT@@PEA_N@Z",
+    "?mixerResume@System@FMOD@@QEAA?AW4FMOD_RESULT@@XZ",
+    "?mixerSuspend@System@FMOD@@QEAA?AW4FMOD_RESULT@@XZ",
+    "?playSound@System@FMOD@@QEAA?AW4FMOD_RESULT@@PEAVSound@2@PEAVChannelGroup@2@_NPEAPEAVChannel@2@@Z",
+    "?release@Sound@FMOD@@QEAA?AW4FMOD_RESULT@@XZ",
+    "?release@System@FMOD@@QEAA?AW4FMOD_RESULT@@XZ",
+    "?removeFadePoints@ChannelControl@FMOD@@QEAA?AW4FMOD_RESULT@@_K0@Z",
+    "?set3DAttributes@ChannelControl@FMOD@@QEAA?AW4FMOD_RESULT@@PEBUFMOD_VECTOR@@0@Z",
+    "?set3DListenerAttributes@System@FMOD@@QEAA?AW4FMOD_RESULT@@HPEBUFMOD_VECTOR@@000@Z",
+    "?set3DMinMaxDistance@Sound@FMOD@@QEAA?AW4FMOD_RESULT@@MM@Z",
+    "?set3DNumListeners@System@FMOD@@QEAA?AW4FMOD_RESULT@@H@Z",
+    "?set3DSettings@System@FMOD@@QEAA?AW4FMOD_RESULT@@MMM@Z",
+    "?setCallback@System@FMOD@@QEAA?AW4FMOD_RESULT@@P6A?AW43@PEAUFMOD_SYSTEM@@IPEAX11@ZI@Z",
+    "?setDelay@ChannelControl@FMOD@@QEAA?AW4FMOD_RESULT@@_K0_N@Z",
+    "?setDriver@System@FMOD@@QEAA?AW4FMOD_RESULT@@H@Z",
+    "?setFileSystem@System@FMOD@@QEAA?AW4FMOD_RESULT@@P6A?AW43@PEBDPEAIPEAPEAXPEAX@ZP6A?AW43@33@ZP6A?AW43@33I13@ZP6A?AW43@3I3@ZP6A?AW43@PEAUFMOD_ASYNCREADINFO@@3@Z9H@Z",
+    "?setLoopCount@Channel@FMOD@@QEAA?AW4FMOD_RESULT@@H@Z",
+    "?setMode@Sound@FMOD@@QEAA?AW4FMOD_RESULT@@I@Z",
+    "?setMute@ChannelControl@FMOD@@QEAA?AW4FMOD_RESULT@@_N@Z",
+    "?setOutput@System@FMOD@@QEAA?AW4FMOD_RESULT@@W4FMOD_OUTPUTTYPE@@@Z",
+    "?setPaused@ChannelControl@FMOD@@QEAA?AW4FMOD_RESULT@@_N@Z",
+    "?setPitch@ChannelControl@FMOD@@QEAA?AW4FMOD_RESULT@@M@Z",
+    "?setPosition@Channel@FMOD@@QEAA?AW4FMOD_RESULT@@II@Z",
+    "?setPriority@Channel@FMOD@@QEAA?AW4FMOD_RESULT@@H@Z",
+    "?setUserData@Sound@FMOD@@QEAA?AW4FMOD_RESULT@@PEAX@Z",
+    "?setUserData@System@FMOD@@QEAA?AW4FMOD_RESULT@@PEAX@Z",
+    "?setVolume@ChannelControl@FMOD@@QEAA?AW4FMOD_RESULT@@M@Z",
+    "?setVolumeRamp@ChannelControl@FMOD@@QEAA?AW4FMOD_RESULT@@_N@Z",
+    "?stop@ChannelControl@FMOD@@QEAA?AW4FMOD_RESULT@@XZ",
+    "?update@System@FMOD@@QEAA?AW4FMOD_RESULT@@XZ",
 ];
 
 /// Address of a real implementation, or `None`.
@@ -1996,6 +2065,74 @@ pub fn implementation_address(symbol: &str) -> Option<u64> {
         "GetCurrentPackageFamilyName" => address_of!(crate::win32_process::get_current_package_family_name),
         "TrySubmitThreadpoolCallback" => address_of!(crate::win32_process::try_submit_threadpool_callback),
         "initWERHandler" => address_of!(crate::errors::init_wer_handler),
+        // D3D11 / DXGI / D3D12 — graphics (Vulkan) translation layer.
+        "D3D11CreateDevice" => address_of!(crate::d3d11::D3D11CreateDevice),
+        "CreateDXGIFactory" => address_of!(crate::d3d11::CreateDXGIFactory),
+        "CreateDXGIFactory1" => address_of!(crate::d3d11::CreateDXGIFactory1),
+        "D3D12CreateDevice" => address_of!(crate::d3d11::D3D12CreateDevice),
+        // FMOD (audio)
+        "FMOD_Memory_GetStats" => address_of!(crate::fmod::FMOD_Memory_GetStats),
+        "FMOD_Memory_Initialize" => address_of!(crate::fmod::FMOD_Memory_Initialize),
+        "FMOD_System_Create" => address_of!(crate::fmod::FMOD_System_Create),
+        "?addFadePoint@ChannelControl@FMOD@@QEAA?AW4FMOD_RESULT@@_KM@Z" => address_of!(crate::fmod::fmod_channelcontrol_add_fade_point),
+        "?addGroup@ChannelGroup@FMOD@@QEAA?AW4FMOD_RESULT@@PEAV12@_NPEAPEAVDSPConnection@2@@Z" => address_of!(crate::fmod::fmod_channelgroup_add_group),
+        "?createChannelGroup@System@FMOD@@QEAA?AW4FMOD_RESULT@@PEBDPEAPEAVChannelGroup@2@@Z" => address_of!(crate::fmod::fmod_system_create_channel_group),
+        "?createSound@System@FMOD@@QEAA?AW4FMOD_RESULT@@PEBDIPEAUFMOD_CREATESOUNDEXINFO@@PEAPEAVSound@2@@Z" => address_of!(crate::fmod::fmod_system_create_sound),
+        "?createStream@System@FMOD@@QEAA?AW4FMOD_RESULT@@PEBDIPEAUFMOD_CREATESOUNDEXINFO@@PEAPEAVSound@2@@Z" => address_of!(crate::fmod::fmod_system_create_stream),
+        "?get3DMinMaxDistance@ChannelControl@FMOD@@QEAA?AW4FMOD_RESULT@@PEAM0@Z" => address_of!(crate::fmod::fmod_channelcontrol_get_3d_min_max_distance),
+        "?getCPUUsage@System@FMOD@@QEAA?AW4FMOD_RESULT@@PEAUFMOD_CPU_USAGE@@@Z" => address_of!(crate::fmod::fmod_system_get_cpu_usage),
+        "?getChannelGroup@Channel@FMOD@@QEAA?AW4FMOD_RESULT@@PEAPEAVChannelGroup@2@@Z" => address_of!(crate::fmod::fmod_channel_get_channel_group),
+        "?getChannelsPlaying@System@FMOD@@QEAA?AW4FMOD_RESULT@@PEAH0@Z" => address_of!(crate::fmod::fmod_system_get_channels_playing),
+        "?getDSPClock@ChannelControl@FMOD@@QEAA?AW4FMOD_RESULT@@PEA_K0@Z" => address_of!(crate::fmod::fmod_channelcontrol_get_dsp_clock),
+        "?getDriverInfo@System@FMOD@@QEAA?AW4FMOD_RESULT@@HPEADHPEAUFMOD_GUID@@PEAHPEAW4FMOD_SPEAKERMODE@@2@Z" => address_of!(crate::fmod::fmod_system_get_driver_info),
+        "?getFadePoints@ChannelControl@FMOD@@QEAA?AW4FMOD_RESULT@@PEAIPEA_KPEAM@Z" => address_of!(crate::fmod::fmod_channelcontrol_get_fade_points),
+        "?getFileUsage@System@FMOD@@QEAA?AW4FMOD_RESULT@@PEA_J00@Z" => address_of!(crate::fmod::fmod_system_get_file_usage),
+        "?getFormat@Sound@FMOD@@QEAA?AW4FMOD_RESULT@@PEAW4FMOD_SOUND_TYPE@@PEAW4FMOD_SOUND_FORMAT@@PEAH2@Z" => address_of!(crate::fmod::fmod_sound_get_format),
+        "?getMasterChannelGroup@System@FMOD@@QEAA?AW4FMOD_RESULT@@PEAPEAVChannelGroup@2@@Z" => address_of!(crate::fmod::fmod_system_get_master_channel_group),
+        "?getMode@ChannelControl@FMOD@@QEAA?AW4FMOD_RESULT@@PEAI@Z" => address_of!(crate::fmod::fmod_channelcontrol_get_mode),
+        "?getMode@Sound@FMOD@@QEAA?AW4FMOD_RESULT@@PEAI@Z" => address_of!(crate::fmod::fmod_sound_get_mode),
+        "?getMute@ChannelControl@FMOD@@QEAA?AW4FMOD_RESULT@@PEA_N@Z" => address_of!(crate::fmod::fmod_channelcontrol_get_mute),
+        "?getNumDrivers@System@FMOD@@QEAA?AW4FMOD_RESULT@@PEAH@Z" => address_of!(crate::fmod::fmod_system_get_num_drivers),
+        "?getNumSubSounds@Sound@FMOD@@QEAA?AW4FMOD_RESULT@@PEAH@Z" => address_of!(crate::fmod::fmod_sound_get_num_subsounds),
+        "?getPaused@ChannelControl@FMOD@@QEAA?AW4FMOD_RESULT@@PEA_N@Z" => address_of!(crate::fmod::fmod_channelcontrol_get_paused),
+        "?getPitch@ChannelControl@FMOD@@QEAA?AW4FMOD_RESULT@@PEAM@Z" => address_of!(crate::fmod::fmod_channelcontrol_get_pitch),
+        "?getPosition@Channel@FMOD@@QEAA?AW4FMOD_RESULT@@PEAII@Z" => address_of!(crate::fmod::fmod_channel_get_position),
+        "?getSoftwareFormat@System@FMOD@@QEAA?AW4FMOD_RESULT@@PEAHPEAW4FMOD_SPEAKERMODE@@0@Z" => address_of!(crate::fmod::fmod_system_get_software_format),
+        "?getSubSound@Sound@FMOD@@QEAA?AW4FMOD_RESULT@@HPEAPEAV12@@Z" => address_of!(crate::fmod::fmod_sound_get_subsound),
+        "?getUserData@Sound@FMOD@@QEAA?AW4FMOD_RESULT@@PEAPEAX@Z" => address_of!(crate::fmod::fmod_sound_get_user_data),
+        "?getVersion@System@FMOD@@QEAA?AW4FMOD_RESULT@@PEAI@Z" => address_of!(crate::fmod::fmod_system_get_version),
+        "?getVolume@ChannelControl@FMOD@@QEAA?AW4FMOD_RESULT@@PEAM@Z" => address_of!(crate::fmod::fmod_channelcontrol_get_volume),
+        "?init@System@FMOD@@QEAA?AW4FMOD_RESULT@@HIPEAX@Z" => address_of!(crate::fmod::fmod_system_init),
+        "?isPlaying@ChannelControl@FMOD@@QEAA?AW4FMOD_RESULT@@PEA_N@Z" => address_of!(crate::fmod::fmod_channelcontrol_is_playing),
+        "?mixerResume@System@FMOD@@QEAA?AW4FMOD_RESULT@@XZ" => address_of!(crate::fmod::fmod_system_mixer_resume),
+        "?mixerSuspend@System@FMOD@@QEAA?AW4FMOD_RESULT@@XZ" => address_of!(crate::fmod::fmod_system_mixer_suspend),
+        "?playSound@System@FMOD@@QEAA?AW4FMOD_RESULT@@PEAVSound@2@PEAVChannelGroup@2@_NPEAPEAVChannel@2@@Z" => address_of!(crate::fmod::fmod_system_play_sound),
+        "?release@Sound@FMOD@@QEAA?AW4FMOD_RESULT@@XZ" => address_of!(crate::fmod::fmod_sound_release),
+        "?release@System@FMOD@@QEAA?AW4FMOD_RESULT@@XZ" => address_of!(crate::fmod::fmod_system_release),
+        "?removeFadePoints@ChannelControl@FMOD@@QEAA?AW4FMOD_RESULT@@_K0@Z" => address_of!(crate::fmod::fmod_channelcontrol_remove_fade_points),
+        "?set3DAttributes@ChannelControl@FMOD@@QEAA?AW4FMOD_RESULT@@PEBUFMOD_VECTOR@@0@Z" => address_of!(crate::fmod::fmod_channelcontrol_set_3d_attributes),
+        "?set3DListenerAttributes@System@FMOD@@QEAA?AW4FMOD_RESULT@@HPEBUFMOD_VECTOR@@000@Z" => address_of!(crate::fmod::fmod_system_set_3d_listener_attributes),
+        "?set3DMinMaxDistance@Sound@FMOD@@QEAA?AW4FMOD_RESULT@@MM@Z" => address_of!(crate::fmod::fmod_sound_set_3d_min_max_distance),
+        "?set3DNumListeners@System@FMOD@@QEAA?AW4FMOD_RESULT@@H@Z" => address_of!(crate::fmod::fmod_system_set_3d_num_listeners),
+        "?set3DSettings@System@FMOD@@QEAA?AW4FMOD_RESULT@@MMM@Z" => address_of!(crate::fmod::fmod_system_set_3d_settings),
+        "?setCallback@System@FMOD@@QEAA?AW4FMOD_RESULT@@P6A?AW43@PEAUFMOD_SYSTEM@@IPEAX11@ZI@Z" => address_of!(crate::fmod::fmod_system_set_callback),
+        "?setDelay@ChannelControl@FMOD@@QEAA?AW4FMOD_RESULT@@_K0_N@Z" => address_of!(crate::fmod::fmod_channelcontrol_set_delay),
+        "?setDriver@System@FMOD@@QEAA?AW4FMOD_RESULT@@H@Z" => address_of!(crate::fmod::fmod_system_set_driver),
+        "?setFileSystem@System@FMOD@@QEAA?AW4FMOD_RESULT@@P6A?AW43@PEBDPEAIPEAPEAXPEAX@ZP6A?AW43@33@ZP6A?AW43@33I13@ZP6A?AW43@3I3@ZP6A?AW43@PEAUFMOD_ASYNCREADINFO@@3@Z9H@Z" => address_of!(crate::fmod::fmod_system_set_file_system),
+        "?setLoopCount@Channel@FMOD@@QEAA?AW4FMOD_RESULT@@H@Z" => address_of!(crate::fmod::fmod_channel_set_loop_count),
+        "?setMode@Sound@FMOD@@QEAA?AW4FMOD_RESULT@@I@Z" => address_of!(crate::fmod::fmod_sound_set_mode),
+        "?setMute@ChannelControl@FMOD@@QEAA?AW4FMOD_RESULT@@_N@Z" => address_of!(crate::fmod::fmod_channelcontrol_set_mute),
+        "?setOutput@System@FMOD@@QEAA?AW4FMOD_RESULT@@W4FMOD_OUTPUTTYPE@@@Z" => address_of!(crate::fmod::fmod_system_set_output),
+        "?setPaused@ChannelControl@FMOD@@QEAA?AW4FMOD_RESULT@@_N@Z" => address_of!(crate::fmod::fmod_channelcontrol_set_paused),
+        "?setPitch@ChannelControl@FMOD@@QEAA?AW4FMOD_RESULT@@M@Z" => address_of!(crate::fmod::fmod_channelcontrol_set_pitch),
+        "?setPosition@Channel@FMOD@@QEAA?AW4FMOD_RESULT@@II@Z" => address_of!(crate::fmod::fmod_channel_set_position),
+        "?setPriority@Channel@FMOD@@QEAA?AW4FMOD_RESULT@@H@Z" => address_of!(crate::fmod::fmod_channel_set_priority),
+        "?setUserData@Sound@FMOD@@QEAA?AW4FMOD_RESULT@@PEAX@Z" => address_of!(crate::fmod::fmod_sound_set_user_data),
+        "?setUserData@System@FMOD@@QEAA?AW4FMOD_RESULT@@PEAX@Z" => address_of!(crate::fmod::fmod_system_set_user_data),
+        "?setVolume@ChannelControl@FMOD@@QEAA?AW4FMOD_RESULT@@M@Z" => address_of!(crate::fmod::fmod_channelcontrol_set_volume),
+        "?setVolumeRamp@ChannelControl@FMOD@@QEAA?AW4FMOD_RESULT@@_N@Z" => address_of!(crate::fmod::fmod_channelcontrol_set_volume_ramp),
+        "?stop@ChannelControl@FMOD@@QEAA?AW4FMOD_RESULT@@XZ" => address_of!(crate::fmod::fmod_channelcontrol_stop),
+        "?update@System@FMOD@@QEAA?AW4FMOD_RESULT@@XZ" => address_of!(crate::fmod::fmod_system_update),
         "GetCommandLineW" => address_of!(crate::win32_process::get_command_line_w),
         "CommandLineToArgvW" => address_of!(crate::argv::command_line_to_argv_w),
         "SetCurrentDirectoryA" => address_of!(crate::win32_process::set_current_directory_a),
@@ -2554,7 +2691,6 @@ impl NativeImports {
         if lib_lower.starts_with("microsoft.xbox.services.c.thunks")
             || lib_lower.starts_with("libhttpclient")
             || lib_lower.starts_with("playfabmultiplayergdk")
-            || lib_lower.starts_with("fmod")
             || lib_lower.starts_with("cohtml")
         {
             return Some(crate::win32_process::generic_stub as *const () as usize as u64);
@@ -2569,6 +2705,19 @@ impl NativeImports {
                 .to_ascii_lowercase()
                 .starts_with("microsoft.windowsappruntime.bootstrap")
         {
+            implementation_address(symbol)
+        } else if lib_lower.starts_with("d3d11")
+            || lib_lower.starts_with("d3d12")
+            || lib_lower.starts_with("dxgi")
+        {
+            // Only answer the graphics symbols this crate actually implements;
+            // everything else stays an explicit failure (no silent success).
+            match symbol {
+                "D3D11CreateDevice" | "CreateDXGIFactory" | "CreateDXGIFactory1"
+                | "D3D12CreateDevice" => implementation_address(symbol),
+                _ => None,
+            }
+        } else if lib_lower.starts_with("fmod") {
             implementation_address(symbol)
         } else {
             None

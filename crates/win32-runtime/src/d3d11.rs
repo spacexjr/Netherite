@@ -67,6 +67,7 @@ unsafe extern "system" fn dev_create_buffer(
     eprintln!("[netherite] D3D11 CreateBuffer");
     // Translate D3D11_BUFFER_DESC -> Vulkan VkBuffer when a graphics context exists.
     let mut vk_handle: u64 = 0;
+    let mut vk_mem: u64 = 0;
     if !desc.is_null() {
         unsafe {
             let byte_width = *(desc as *const u32);
@@ -76,8 +77,17 @@ unsafe extern "system" fn dev_create_buffer(
                 let g = &*GLOBAL_GRAPHICS;
                 if let Ok(h) = g.create_buffer(byte_width as u64, usage) {
                     vk_handle = h;
+                    // Back the buffer with host-visible memory so UpdateSubresource / push constants work.
+                    if let Ok(m) = g.allocate_memory(byte_width as u64, 0) {
+                        if g.bind_buffer_memory(h, m, 0).is_ok() {
+                            vk_mem = m;
+                        } else {
+                            g.free_memory(m);
+                        }
+                    }
                 }
             }
+            let _ = usage;
         }
     }
     let obj = Box::new(ComInstance {
@@ -87,6 +97,13 @@ unsafe extern "system" fn dev_create_buffer(
     if vk_handle != 0 {
         unsafe {
             D3D_RESOURCE_VK.insert(ptr as usize, vk_handle);
+            if vk_mem != 0 {
+                D3D_BUFFER_MEMORY.insert(ptr as usize, vk_mem);
+            }
+            if !desc.is_null() {
+                let bw = unsafe { *(desc as *const u32) };
+                D3D_BUFFER_SIZE.insert(ptr as usize, bw as u64);
+            }
         }
     }
     if !pp_buf.is_null() {
@@ -224,11 +241,52 @@ unsafe extern "system" fn dev_create_rtv(
 }
 unsafe extern "system" fn dev_create_dsv(
     _this: *mut c_void,
-    _a: *mut c_void,
-    _b: *const c_void,
-    _c: *mut *mut c_void,
+    resource: *mut c_void,
+    desc: *const c_void,
+    pp_dsv: *mut *mut c_void,
 ) -> HRESULT {
-    E_NOTIMPL
+    eprintln!("[netherite] D3D11 CreateDepthStencilView");
+    let mut vk_img: u64 = 0;
+    let mut vk_view: u64 = 0;
+    // Determine dimensions/format from resource if available, else defaults.
+    let mut width: u32 = 640;
+    let mut height: u32 = 480;
+    let mut format: u32 = 126; // D32_SFLOAT
+    if !desc.is_null() {
+        unsafe {
+            // D3D11_DEPTH_STENCIL_VIEW_DESC: format at offset 0
+            format = *(desc as *const u32);
+            if format == 0 {
+                format = 126;
+            }
+        }
+    }
+    if !GLOBAL_GRAPHICS.is_null() {
+        let g = &*GLOBAL_GRAPHICS;
+        if let Ok(h) = g.create_depth_image(width, height, format) {
+            vk_img = h;
+            if let Ok(v) = g.create_image_view(h, format, 1) {
+                vk_view = v;
+            }
+        }
+    }
+    let _ = resource;
+    let obj = Box::new(ComInstance {
+        vtable: std::ptr::null(),
+    });
+    let ptr = Box::leak(obj) as *mut ComInstance as *mut c_void;
+    if vk_img != 0 {
+        unsafe {
+            D3D_RESOURCE_VK.insert(ptr as usize, vk_img);
+            if vk_view != 0 {
+                D3D_DEPTH_VIEW.insert(ptr as usize, vk_view);
+            }
+        }
+    }
+    if !pp_dsv.is_null() {
+        unsafe { *pp_dsv = ptr };
+    }
+    S_OK
 }
 unsafe extern "system" fn dev_create_input_layout(
     _this: *mut c_void,
@@ -820,11 +878,27 @@ unsafe extern "system" fn ctx_set_private_data_interface(
 
 unsafe extern "system" fn ctx_v_s_set_constant_buffers(
     _this: *mut c_void,
-    _a0: u32,
-    _a1: u32,
-    _a2: *const *mut c_void,
+    start_slot: u32,
+    count: u32,
+    pp_buffers: *const *mut c_void,
 ) {
-    // no-op
+    eprintln!(
+        "[netherite] D3D11 VSSetConstantBuffers: slot {} count {}",
+        start_slot, count
+    );
+    if pp_buffers.is_null() {
+        return;
+    }
+    unsafe {
+        for i in 0..count as usize {
+            let slot = start_slot as usize + i;
+            if slot >= CURRENT_VS_CBS.len() {
+                break;
+            }
+            let buf = *pp_buffers.add(i);
+            CURRENT_VS_CBS[slot] = buf;
+        }
+    }
 }
 
 unsafe extern "system" fn ctx_p_s_set_shader_resources(
@@ -838,11 +912,27 @@ unsafe extern "system" fn ctx_p_s_set_shader_resources(
 
 unsafe extern "system" fn ctx_p_s_set_constant_buffers(
     _this: *mut c_void,
-    _a0: u32,
-    _a1: u32,
-    _a2: *const *mut c_void,
+    start_slot: u32,
+    count: u32,
+    pp_buffers: *const *mut c_void,
 ) {
-    // no-op
+    eprintln!(
+        "[netherite] D3D11 PSSetConstantBuffers: slot {} count {}",
+        start_slot, count
+    );
+    if pp_buffers.is_null() {
+        return;
+    }
+    unsafe {
+        for i in 0..count as usize {
+            let slot = start_slot as usize + i;
+            if slot >= CURRENT_PS_CBS.len() {
+                break;
+            }
+            let buf = *pp_buffers.add(i);
+            CURRENT_PS_CBS[slot] = buf;
+        }
+    }
 }
 
 unsafe extern "system" fn ctx_i_a_set_input_layout(_this: *mut c_void, layout: *mut c_void) {
@@ -947,8 +1037,32 @@ unsafe extern "system" fn ctx_draw(_this: *mut c_void, vertex_count: u32, start_
                     D3D_SHADER_VK.get(&(ps as usize)),
                 ) {
                     let g = &mut *GLOBAL_GRAPHICS;
+                    // Read VS constant buffer slot 0 into a push-constant payload (up to 128 bytes).
+                    let mut push = Vec::new();
+                    unsafe {
+                        let cb = CURRENT_VS_CBS[0];
+                        if !cb.is_null() {
+                            if let (Some(&mem), Some(&sz)) = (
+                                D3D_BUFFER_MEMORY.get(&(cb as usize)),
+                                D3D_BUFFER_SIZE.get(&(cb as usize)),
+                            ) {
+                                let push_size = sz.min(128) as usize;
+                                if push_size > 0 {
+                                    if let Ok(ptr) = g.map_memory(mem, 0, push_size as u64) {
+                                        push.resize(push_size, 0u8);
+                                        std::ptr::copy_nonoverlapping(
+                                            ptr as *const u8,
+                                            push.as_mut_ptr(),
+                                            push_size,
+                                        );
+                                        g.unmap_memory(mem);
+                                    }
+                                }
+                            }
+                        }
+                    }
                     let (bindings, attributes) = build_vertex_input();
-                    match g.draw_frame(vh, ph, vertex_count, &bindings, &attributes) {
+                    match g.draw_frame(vh, ph, vertex_count, &bindings, &attributes, &push, 0, 0) {
                         Ok(()) => {}
                         Err(e) => eprintln!("[netherite] D3D11 Draw: draw_frame failed: {}", e),
                     }
@@ -988,6 +1102,30 @@ unsafe extern "system" fn ctx_draw_indexed(
                         _ => 0,
                     };
                     let g = &mut *GLOBAL_GRAPHICS;
+                    // Read VS constant buffer slot 0 into push-constant payload.
+                    let mut push = Vec::new();
+                    unsafe {
+                        let cb = CURRENT_VS_CBS[0];
+                        if !cb.is_null() {
+                            if let (Some(&mem), Some(&sz)) = (
+                                D3D_BUFFER_MEMORY.get(&(cb as usize)),
+                                D3D_BUFFER_SIZE.get(&(cb as usize)),
+                            ) {
+                                let push_size = sz.min(128) as usize;
+                                if push_size > 0 {
+                                    if let Ok(ptr) = g.map_memory(mem, 0, push_size as u64) {
+                                        push.resize(push_size, 0u8);
+                                        std::ptr::copy_nonoverlapping(
+                                            ptr as *const u8,
+                                            push.as_mut_ptr(),
+                                            push_size,
+                                        );
+                                        g.unmap_memory(mem);
+                                    }
+                                }
+                            }
+                        }
+                    }
                     let (bindings, attributes) = build_vertex_input();
                     match g.draw_indexed_frame(
                         vh,
@@ -997,6 +1135,9 @@ unsafe extern "system" fn ctx_draw_indexed(
                         index_type,
                         &bindings,
                         &attributes,
+                        &push,
+                        0,
+                        0,
                     ) {
                         Ok(()) => {}
                         Err(e) => eprintln!(
@@ -1083,14 +1224,34 @@ unsafe extern "system" fn ctx_copy_resource(
 
 unsafe extern "system" fn ctx_update_subresource(
     _this: *mut c_void,
-    _a0: *mut c_void,
-    _a1: u32,
-    _a2: *const c_void,
-    _a3: *const c_void,
-    _a4: u32,
-    _a5: u32,
+    dst: *mut c_void,
+    _subresource: u32,
+    _dst_box: *const c_void,
+    src: *const c_void,
+    _row_pitch: u32,
+    _depth_pitch: u32,
 ) {
-    // no-op
+    if dst.is_null() || src.is_null() {
+        return;
+    }
+    eprintln!("[netherite] D3D11 UpdateSubresource");
+    unsafe {
+        if let Some(&mem) = D3D_BUFFER_MEMORY.get(&(dst as usize)) {
+            if let Some(&size) = D3D_BUFFER_SIZE.get(&(dst as usize)) {
+                if !GLOBAL_GRAPHICS.is_null() && size > 0 {
+                    let g = &*GLOBAL_GRAPHICS;
+                    if let Ok(ptr) = g.map_memory(mem, 0, size) {
+                        std::ptr::copy_nonoverlapping(
+                            src as *const u8,
+                            ptr as *mut u8,
+                            size as usize,
+                        );
+                        g.unmap_memory(mem);
+                    }
+                }
+            }
+        }
+    }
 }
 
 unsafe extern "system" fn ctx_copy_structure_count(
@@ -2043,6 +2204,20 @@ static mut CURRENT_INDEX_FORMAT: u32 = 0;
 
 // Bound input layout (D3D11 input layout object pointer).
 static mut CURRENT_INPUT_LAYOUT: *mut std::ffi::c_void = std::ptr::null_mut();
+
+// Side table: D3D11 buffer ptr -> Vulkan memory handle (host-visible, for UpdateSubresource/push constants).
+static mut D3D_BUFFER_MEMORY: std::collections::BTreeMap<usize, u64> =
+    std::collections::BTreeMap::new();
+// Side table: D3D11 buffer ptr -> size in bytes.
+static mut D3D_BUFFER_SIZE: std::collections::BTreeMap<usize, u64> =
+    std::collections::BTreeMap::new();
+// Side table: D3D11 DSV ptr -> Vulkan depth image view handle.
+static mut D3D_DEPTH_VIEW: std::collections::BTreeMap<usize, u64> =
+    std::collections::BTreeMap::new();
+
+// Bound constant buffers (D3D11 buffer object pointers) for VS/PS.
+static mut CURRENT_VS_CBS: [*mut std::ffi::c_void; 14] = [std::ptr::null_mut(); 14];
+static mut CURRENT_PS_CBS: [*mut std::ffi::c_void; 14] = [std::ptr::null_mut(); 14];
 
 static mut FACTORY_VTABLE: [*const (); 20] = [
     factory_qi as *const (),

@@ -210,24 +210,63 @@ unsafe extern "win64" fn hidden_0x18(
 
 // E349BD1A interface (IXSystemImpl5).
 // slot 0x18 — XSystemGetConsoleId: (size, buf, used).
-unsafe extern "win64" fn e349_0x18(_this: *mut c_void, size: i32, buf: *mut u8, used: *mut usize) -> i32 {
-    if buf.is_null() || size <= 0 { return E_POINTER; }
-    unsafe { *buf = 0; }
-    if !used.is_null() { unsafe { *used = 1; } }
+unsafe extern "win64" fn e349_0x18(
+    _this: *mut c_void,
+    size: i32,
+    buf: *mut u8,
+    used: *mut usize,
+) -> i32 {
+    if buf.is_null() || size <= 0 {
+        return E_POINTER;
+    }
+    unsafe {
+        *buf = 0;
+    }
+    if !used.is_null() {
+        unsafe {
+            *used = 1;
+        }
+    }
     S_OK
 }
 // slot 0x20 — XSystemGetXboxLiveSandboxId: (size, buf, used).
-unsafe extern "win64" fn e349_0x20(_this: *mut c_void, size: i32, buf: *mut u8, used: *mut usize) -> i32 {
-    if buf.is_null() || size <= 0 { return E_POINTER; }
-    unsafe { *buf = 0; }
-    if !used.is_null() { unsafe { *used = 1; } }
+unsafe extern "win64" fn e349_0x20(
+    _this: *mut c_void,
+    size: i32,
+    buf: *mut u8,
+    used: *mut usize,
+) -> i32 {
+    if buf.is_null() || size <= 0 {
+        return E_POINTER;
+    }
+    unsafe {
+        *buf = 0;
+    }
+    if !used.is_null() {
+        unsafe {
+            *used = 1;
+        }
+    }
     S_OK
 }
 // slot 0x28 — XSystemGetAppSpecificDeviceId: (size, buf, used).
-unsafe extern "win64" fn e349_0x28(_this: *mut c_void, size: i32, buf: *mut u8, used: *mut usize) -> i32 {
-    if buf.is_null() || size <= 0 { return E_POINTER; }
-    unsafe { *buf = 0; }
-    if !used.is_null() { unsafe { *used = 1; } }
+unsafe extern "win64" fn e349_0x28(
+    _this: *mut c_void,
+    size: i32,
+    buf: *mut u8,
+    used: *mut usize,
+) -> i32 {
+    if buf.is_null() || size <= 0 {
+        return E_POINTER;
+    }
+    unsafe {
+        *buf = 0;
+    }
+    if !used.is_null() {
+        unsafe {
+            *used = 1;
+        }
+    }
     S_OK
 }
 
@@ -306,7 +345,13 @@ unsafe extern "win64" fn slot_0x28(_this: *mut c_void, a: *mut c_void, b: *mut c
         eprintln!("[netherite] GDK XUserCompare: handle without xuid — returning E_NOTIMPL");
         return E_NOTIMPL;
     }
-    if xuid_a == xuid_b { 0 } else if xuid_a < xuid_b { -1 } else { 1 }
+    if xuid_a == xuid_b {
+        0
+    } else if xuid_a < xuid_b {
+        -1
+    } else {
+        1
+    }
 }
 // slot 0x30 — XUserGetMaxUsers: HRESULT(out_max).
 unsafe extern "win64" fn xuser_get_max_users(_this: *mut c_void, out_max: *mut u32) -> i32 {
@@ -318,7 +363,11 @@ unsafe extern "win64" fn xuser_get_max_users(_this: *mut c_void, out_max: *mut u
 }
 
 // slot 0x50 — XUserFindUserByLocalId: HRESULT(local_id, out_handle).
-unsafe extern "win64" fn xuser_find_user_by_local_id(_this: *mut c_void, local_id: u64, out_handle: *mut *mut c_void) -> i32 {
+unsafe extern "win64" fn xuser_find_user_by_local_id(
+    _this: *mut c_void,
+    local_id: u64,
+    out_handle: *mut *mut c_void,
+) -> i32 {
     if out_handle.is_null() {
         return E_POINTER;
     }
@@ -333,7 +382,11 @@ unsafe extern "win64" fn xuser_find_user_by_local_id(_this: *mut c_void, local_i
 }
 
 // slot 0x70 — XUserGetState: HRESULT(handle, out_state).
-unsafe extern "win64" fn xuser_get_state(_this: *mut c_void, handle: *mut c_void, out_state: *mut u32) -> i32 {
+unsafe extern "win64" fn xuser_get_state(
+    _this: *mut c_void,
+    handle: *mut c_void,
+    out_state: *mut u32,
+) -> i32 {
     if handle.is_null() || out_state.is_null() {
         return E_POINTER;
     }
@@ -343,7 +396,11 @@ unsafe extern "win64" fn xuser_get_state(_this: *mut c_void, handle: *mut c_void
 
 // slot 0x48 — XUserGetLocalId: HRESULT(handle, out_local_id).
 // Returns the xuid as the local id.
-unsafe extern "win64" fn slot_0x48(_this: *mut c_void, handle: *mut c_void, out_local_id: *mut u64) -> i32 {
+unsafe extern "win64" fn slot_0x48(
+    _this: *mut c_void,
+    handle: *mut c_void,
+    out_local_id: *mut u64,
+) -> i32 {
     if handle.is_null() || out_local_id.is_null() {
         return E_POINTER;
     }
@@ -356,7 +413,11 @@ unsafe extern "win64" fn slot_0x48(_this: *mut c_void, handle: *mut c_void, out_
     S_OK
 }
 // slot 0x58 — XUserGetId: HRESULT(handle, out_xuid).
-unsafe extern "win64" fn slot_0x58(_this: *mut c_void, handle: *mut c_void, out_xuid: *mut u64) -> i32 {
+unsafe extern "win64" fn slot_0x58(
+    _this: *mut c_void,
+    handle: *mut c_void,
+    out_xuid: *mut u64,
+) -> i32 {
     if handle.is_null() || out_xuid.is_null() {
         return E_POINTER;
     }
@@ -376,21 +437,32 @@ unsafe extern "win64" fn slot_0x58(_this: *mut c_void, handle: *mut c_void, out_
     S_OK
 }
 // slot 0x60 — XUserFindUserById: HRESULT(xuid, out_handle).
-unsafe extern "win64" fn slot_0x60(_this: *mut c_void, xuid: u64, out_handle: *mut *mut c_void) -> i32 {
+unsafe extern "win64" fn slot_0x60(
+    _this: *mut c_void,
+    xuid: u64,
+    out_handle: *mut *mut c_void,
+) -> i32 {
     if out_handle.is_null() {
         return E_POINTER;
     }
     let gi = xuser_instance_ptr();
     let gx = unsafe { (gi as *const XUserInstance).read_unaligned().xuid };
     if gx == 0 || (xuid != 0 && xuid != gx) {
-        eprintln!("[netherite] GDK XUserFindUserById: xuid {} not found — E_NOTIMPL", xuid);
+        eprintln!(
+            "[netherite] GDK XUserFindUserById: xuid {} not found — E_NOTIMPL",
+            xuid
+        );
         return E_NOTIMPL;
     }
     unsafe { *out_handle = gi };
     S_OK
 }
 // slot 0x68 — XUserGetIsGuest: HRESULT(handle, out_is_guest).
-unsafe extern "win64" fn slot_0x68(_this: *mut c_void, handle: *mut c_void, out_is_guest: *mut u8) -> i32 {
+unsafe extern "win64" fn slot_0x68(
+    _this: *mut c_void,
+    handle: *mut c_void,
+    out_is_guest: *mut u8,
+) -> i32 {
     if handle.is_null() || out_is_guest.is_null() {
         return E_POINTER;
     }
@@ -398,9 +470,17 @@ unsafe extern "win64" fn slot_0x68(_this: *mut c_void, handle: *mut c_void, out_
     S_OK
 }
 // slot 0x98 — XUserGetAgeGroup: (user, out_age_group). Return Unknown (0).
-unsafe extern "win64" fn slot_0x98(_this: *mut c_void, _user: *mut c_void, out_age_group: *mut u32) -> i32 {
-    if out_age_group.is_null() { return E_POINTER; }
-    unsafe { *out_age_group = 0; } // 0 = Unknown
+unsafe extern "win64" fn slot_0x98(
+    _this: *mut c_void,
+    _user: *mut c_void,
+    out_age_group: *mut u32,
+) -> i32 {
+    if out_age_group.is_null() {
+        return E_POINTER;
+    }
+    unsafe {
+        *out_age_group = 0;
+    } // 0 = Unknown
     S_OK
 }
 // slot 0xa0 — XUserGetTokenAndSignatureResult (async, bufferSize, buffer, ptrToBuffer, bufferUsed).
@@ -447,7 +527,9 @@ unsafe extern "win64" fn slot_0xa0(
         // token pointer (points into the buffer after the struct)
         let token_dest = buffer.add(data_size);
         if buffer_size < data_size + token_len + 1 {
-            eprintln!("[netherite] GDK XUserGetTokenAndSignatureResult: buffer too small for token");
+            eprintln!(
+                "[netherite] GDK XUserGetTokenAndSignatureResult: buffer too small for token"
+            );
             return E_INVALIDARG;
         }
         std::ptr::copy_nonoverlapping(token_ptr, token_dest, token_len);
@@ -481,8 +563,13 @@ unsafe extern "win64" fn slot_0xb8(
         let cb: Option<unsafe extern "system" fn(*mut c_void)> = unsafe {
             let slot = async_block.add(0x18) as *const usize;
             let raw = *slot;
-            if raw == 0 { None } else {
-                Some(std::mem::transmute::<usize, unsafe extern "system" fn(*mut c_void)>(raw))
+            if raw == 0 {
+                None
+            } else {
+                Some(std::mem::transmute::<
+                    usize,
+                    unsafe extern "system" fn(*mut c_void),
+                >(raw))
             }
         };
         if let Some(callback) = cb {
@@ -497,7 +584,11 @@ unsafe extern "win64" fn slot_0xb8(
     S_OK
 }
 // slot 0xc0 — XUserGetTokenAndSignatureResultSize: (async, out_size).
-unsafe extern "win64" fn slot_0xc0(_this: *mut c_void, async_block: *mut c_void, out_size: *mut usize) -> i32 {
+unsafe extern "win64" fn slot_0xc0(
+    _this: *mut c_void,
+    async_block: *mut c_void,
+    out_size: *mut usize,
+) -> i32 {
     if out_size.is_null() {
         return E_POINTER;
     }
@@ -552,7 +643,11 @@ unsafe extern "win64" fn slot_0x108(
     _callback: *mut c_void,
     out_token: *mut u64,
 ) -> i32 {
-    if !out_token.is_null() { unsafe { *out_token = 0; } }
+    if !out_token.is_null() {
+        unsafe {
+            *out_token = 0;
+        }
+    }
     S_OK
 }
 // slot 0x110 — XUserUnregisterForChangeEvent: (token, wait) -> BOOLEAN.
@@ -1031,17 +1126,37 @@ fn xpackage_instance_ptr() -> *mut c_void {
 }
 
 // Xbl interface (B09D803C) vtable + instance.
-unsafe extern "win64" fn xbl_qi(_this: *mut c_void, _riid: *const Guid, ppv: *mut *mut c_void) -> i32 {
-    if !ppv.is_null() { unsafe { *ppv = std::ptr::null_mut() }; }
+unsafe extern "win64" fn xbl_qi(
+    _this: *mut c_void,
+    _riid: *const Guid,
+    ppv: *mut *mut c_void,
+) -> i32 {
+    if !ppv.is_null() {
+        unsafe { *ppv = std::ptr::null_mut() };
+    }
     E_NOINTERFACE
 }
-unsafe extern "win64" fn xbl_add_ref(_this: *mut c_void) -> u32 { 1 }
-unsafe extern "win64" fn xbl_release(_this: *mut c_void) -> u32 { 0 }
+unsafe extern "win64" fn xbl_add_ref(_this: *mut c_void) -> u32 {
+    1
+}
+unsafe extern "win64" fn xbl_release(_this: *mut c_void) -> u32 {
+    0
+}
 
-unsafe extern "win64" fn xbl_slot_0x18(_this: *mut c_void, in_ctx: *mut XblContextHandle, out_ctx: *mut *mut XblContextHandle) -> i32 {
-    if out_ctx.is_null() { return E_POINTER; }
-    if in_ctx.is_null() { return E_INVALIDARG; }
-    let dup = Box::new(XblContextHandle { xuid: unsafe { (*in_ctx).xuid } });
+unsafe extern "win64" fn xbl_slot_0x18(
+    _this: *mut c_void,
+    in_ctx: *mut XblContextHandle,
+    out_ctx: *mut *mut XblContextHandle,
+) -> i32 {
+    if out_ctx.is_null() {
+        return E_POINTER;
+    }
+    if in_ctx.is_null() {
+        return E_INVALIDARG;
+    }
+    let dup = Box::new(XblContextHandle {
+        xuid: unsafe { (*in_ctx).xuid },
+    });
     unsafe { *out_ctx = Box::leak(dup) };
     S_OK
 }
@@ -1052,8 +1167,14 @@ unsafe extern "win64" fn xbl_slot_0x20(_this: *mut c_void, ctx: *mut XblContextH
     }
 }
 
-unsafe extern "win64" fn xbl_slot_0x40(_this: *mut c_void, user_handle: *mut c_void, out_ctx: *mut *mut XblContextHandle) -> i32 {
-    if out_ctx.is_null() { return E_POINTER; }
+unsafe extern "win64" fn xbl_slot_0x40(
+    _this: *mut c_void,
+    user_handle: *mut c_void,
+    out_ctx: *mut *mut XblContextHandle,
+) -> i32 {
+    if out_ctx.is_null() {
+        return E_POINTER;
+    }
     let xuid = if !user_handle.is_null() {
         unsafe { (user_handle as *const XUserInstance).read_unaligned().xuid }
     } else {
@@ -1069,7 +1190,11 @@ unsafe extern "win64" fn xbl_slot_0x40(_this: *mut c_void, user_handle: *mut c_v
     S_OK
 }
 
-unsafe extern "win64" fn xbl_slot_default(_this: *mut c_void, _a: *mut c_void, _b: *mut c_void) -> i32 {
+unsafe extern "win64" fn xbl_slot_default(
+    _this: *mut c_void,
+    _a: *mut c_void,
+    _b: *mut c_void,
+) -> i32 {
     E_NOTIMPL
 }
 
@@ -1079,9 +1204,15 @@ fn build_xbl_vtable() -> *const c_void {
     v[0] = xbl_qi as *const () as usize;
     v[1] = xbl_add_ref as *const () as usize;
     v[2] = xbl_release as *const () as usize;
-    if 3 < v.len() { v[3] = xbl_slot_0x18 as *const () as usize; } // 0x18
-    if 4 < v.len() { v[4] = xbl_slot_0x20 as *const () as usize; } // 0x20
-    if 8 < v.len() { v[8] = xbl_slot_0x40 as *const () as usize; } // 0x40
+    if 3 < v.len() {
+        v[3] = xbl_slot_0x18 as *const () as usize;
+    } // 0x18
+    if 4 < v.len() {
+        v[4] = xbl_slot_0x20 as *const () as usize;
+    } // 0x20
+    if 8 < v.len() {
+        v[8] = xbl_slot_0x40 as *const () as usize;
+    } // 0x40
     Box::leak(v.into_boxed_slice()).as_ptr() as *const c_void
 }
 
@@ -1091,35 +1222,57 @@ fn xbl_vtable_ptr() -> *const c_void {
 
 fn xbl_instance_ptr() -> *mut c_void {
     *XBL_INSTANCE_PTR.get_or_init(|| {
-        let b = Box::new(XblInstance { vtable: xbl_vtable_ptr() });
+        let b = Box::new(XblInstance {
+            vtable: xbl_vtable_ptr(),
+        });
         Box::leak(b) as *mut XblInstance as *mut c_void as usize
     }) as *mut c_void
 }
 
-unsafe extern "win64" fn xpackage_qi(_this: *mut c_void, _riid: *const Guid, ppv: *mut *mut c_void) -> i32 {
+unsafe extern "win64" fn xpackage_qi(
+    _this: *mut c_void,
+    _riid: *const Guid,
+    ppv: *mut *mut c_void,
+) -> i32 {
     if !ppv.is_null() {
         unsafe { *ppv = std::ptr::null_mut() };
     }
     E_NOINTERFACE
 }
 
-unsafe extern "win64" fn xpackage_add_ref(_this: *mut c_void) -> u32 { 1 }
-unsafe extern "win64" fn xpackage_release(_this: *mut c_void) -> u32 { 0 }
+unsafe extern "win64" fn xpackage_add_ref(_this: *mut c_void) -> u32 {
+    1
+}
+unsafe extern "win64" fn xpackage_release(_this: *mut c_void) -> u32 {
+    0
+}
 
-unsafe extern "win64" fn xpackage_slot_default(_this: *mut c_void, _a: *mut c_void, _b: *mut c_void) -> i32 {
+unsafe extern "win64" fn xpackage_slot_default(
+    _this: *mut c_void,
+    _a: *mut c_void,
+    _b: *mut c_void,
+) -> i32 {
     E_NOTIMPL
 }
 
-unsafe extern "win64" fn xpackage_slot_0x58(_this: *mut c_void, locale_size: usize, locale: *mut u8) -> i32 {
+unsafe extern "win64" fn xpackage_slot_0x58(
+    _this: *mut c_void,
+    locale_size: usize,
+    locale: *mut u8,
+) -> i32 {
     // XPackageGetUserLocale(localeSize, locale).
     if locale.is_null() || locale_size == 0 {
         return E_POINTER;
     }
     let val = b"en-US\0";
     let n = val.len().min(locale_size);
-    unsafe { std::ptr::copy_nonoverlapping(val.as_ptr(), locale, n); }
+    unsafe {
+        std::ptr::copy_nonoverlapping(val.as_ptr(), locale, n);
+    }
     if n < locale_size {
-        unsafe { *locale.add(n) = 0; }
+        unsafe {
+            *locale.add(n) = 0;
+        }
     }
     S_OK
 }
@@ -1130,21 +1283,35 @@ fn build_xpackage_vtable() -> *const c_void {
     v[0] = xpackage_qi as *const () as usize;
     v[1] = xpackage_add_ref as *const () as usize;
     v[2] = xpackage_release as *const () as usize;
-    if 11 < v.len() { v[11] = xpackage_slot_0x58 as *const () as usize; } // 0x58
+    if 11 < v.len() {
+        v[11] = xpackage_slot_0x58 as *const () as usize;
+    } // 0x58
     Box::leak(v.into_boxed_slice()).as_ptr() as *const c_void
 }
 
-unsafe extern "win64" fn store_qi(_this: *mut c_void, _riid: *const Guid, ppv: *mut *mut c_void) -> i32 {
+unsafe extern "win64" fn store_qi(
+    _this: *mut c_void,
+    _riid: *const Guid,
+    ppv: *mut *mut c_void,
+) -> i32 {
     if !ppv.is_null() {
         unsafe { *ppv = std::ptr::null_mut() };
     }
     E_NOINTERFACE
 }
 
-unsafe extern "win64" fn store_add_ref(_this: *mut c_void) -> u32 { 1 }
-unsafe extern "win64" fn store_release(_this: *mut c_void) -> u32 { 0 }
+unsafe extern "win64" fn store_add_ref(_this: *mut c_void) -> u32 {
+    1
+}
+unsafe extern "win64" fn store_release(_this: *mut c_void) -> u32 {
+    0
+}
 
-unsafe extern "win64" fn store_slot_default(_this: *mut c_void, _a: *mut c_void, _b: *mut c_void) -> i32 {
+unsafe extern "win64" fn store_slot_default(
+    _this: *mut c_void,
+    _a: *mut c_void,
+    _b: *mut c_void,
+) -> i32 {
     E_NOTIMPL
 }
 
@@ -1198,8 +1365,13 @@ unsafe extern "win64" fn store_slot_async(
         let cb: Option<unsafe extern "system" fn(*mut c_void)> = unsafe {
             let slot = async_block.add(0x18) as *const usize;
             let raw = *slot;
-            if raw == 0 { None } else {
-                Some(std::mem::transmute::<usize, unsafe extern "system" fn(*mut c_void)>(raw))
+            if raw == 0 {
+                None
+            } else {
+                Some(std::mem::transmute::<
+                    usize,
+                    unsafe extern "system" fn(*mut c_void),
+                >(raw))
             }
         };
         if let Some(callback) = cb {
@@ -1224,8 +1396,13 @@ unsafe extern "win64" fn store_slot_0xe0(
         let cb: Option<unsafe extern "system" fn(*mut c_void)> = unsafe {
             let slot = async_block.add(0x18) as *const usize;
             let raw = *slot;
-            if raw == 0 { None } else {
-                Some(std::mem::transmute::<usize, unsafe extern "system" fn(*mut c_void)>(raw))
+            if raw == 0 {
+                None
+            } else {
+                Some(std::mem::transmute::<
+                    usize,
+                    unsafe extern "system" fn(*mut c_void),
+                >(raw))
             }
         };
         if let Some(callback) = cb {
@@ -1254,13 +1431,17 @@ unsafe extern "win64" fn store_slot_0xe8(
     unsafe {
         let l = &mut *license;
         // skuStoreId: leave empty (zeros)
-        for b in l.sku_store_id.iter_mut() { *b = 0; }
+        for b in l.sku_store_id.iter_mut() {
+            *b = 0;
+        }
         l.is_active = if owned { 1 } else { 0 };
         l.is_trial_owned_by_this_user = 0;
         l.is_disc_license = 0;
         l.is_trial = 0;
         l.trial_time_remaining_in_seconds = 0;
-        for b in l.trial_unique_id.iter_mut() { *b = 0; }
+        for b in l.trial_unique_id.iter_mut() {
+            *b = 0;
+        }
         l.expiration_date = 0;
     }
     S_OK
@@ -1272,8 +1453,13 @@ unsafe fn schedule_store_async(async_block: *mut c_void) -> i32 {
         let cb: Option<unsafe extern "system" fn(*mut c_void)> = unsafe {
             let slot = async_block.add(0x18) as *const usize;
             let raw = *slot;
-            if raw == 0 { None } else {
-                Some(std::mem::transmute::<usize, unsafe extern "system" fn(*mut c_void)>(raw))
+            if raw == 0 {
+                None
+            } else {
+                Some(std::mem::transmute::<
+                    usize,
+                    unsafe extern "system" fn(*mut c_void),
+                >(raw))
             }
         };
         if let Some(callback) = cb {
@@ -1289,59 +1475,230 @@ unsafe fn schedule_store_async(async_block: *mut c_void) -> i32 {
 }
 
 // Async slots (schedule callback, return S_OK)
-unsafe extern "win64" fn store_async_0x28(_this: *mut c_void, _ctx: *mut c_void, _pk: u32, _max: u32, async_block: *mut c_void) -> i32 { unsafe { schedule_store_async(async_block) } }
-unsafe extern "win64" fn store_async_0x48(_this: *mut c_void, _ctx: *mut c_void, _pk: u32, _max: u32, async_block: *mut c_void) -> i32 { unsafe { schedule_store_async(async_block) } }
-unsafe extern "win64" fn store_async_0x88(_this: *mut c_void, _h: *mut c_void, async_block: *mut c_void) -> i32 { unsafe { schedule_store_async(async_block) } }
-unsafe extern "win64" fn store_async_0x128(_this: *mut c_void, _ctx: *mut c_void, _a: *const u8, _b: *const u8, async_block: *mut c_void) -> i32 { unsafe { schedule_store_async(async_block) } }
-unsafe extern "win64" fn store_async_0x140(_this: *mut c_void, _ctx: *mut c_void, _a: *const u8, _b: *const u8, async_block: *mut c_void) -> i32 { unsafe { schedule_store_async(async_block) } }
-unsafe extern "win64" fn store_async_0x158(_this: *mut c_void, _ctx: *mut c_void, _ids: *const *const u8, _n: usize, _s: *const u8, async_block: *mut c_void) -> i32 { unsafe { schedule_store_async(async_block) } }
-unsafe extern "win64" fn store_async_0x188(_this: *mut c_void, _ctx: *mut c_void, _id: *const u8, async_block: *mut c_void) -> i32 { unsafe { schedule_store_async(async_block) } }
-unsafe extern "win64" fn store_async_0x198(_this: *mut c_void, _ctx: *mut c_void, _id: *const u8, async_block: *mut c_void) -> i32 { unsafe { schedule_store_async(async_block) } }
+unsafe extern "win64" fn store_async_0x28(
+    _this: *mut c_void,
+    _ctx: *mut c_void,
+    _pk: u32,
+    _max: u32,
+    async_block: *mut c_void,
+) -> i32 {
+    unsafe { schedule_store_async(async_block) }
+}
+unsafe extern "win64" fn store_async_0x48(
+    _this: *mut c_void,
+    _ctx: *mut c_void,
+    _pk: u32,
+    _max: u32,
+    async_block: *mut c_void,
+) -> i32 {
+    unsafe { schedule_store_async(async_block) }
+}
+unsafe extern "win64" fn store_async_0x88(
+    _this: *mut c_void,
+    _h: *mut c_void,
+    async_block: *mut c_void,
+) -> i32 {
+    unsafe { schedule_store_async(async_block) }
+}
+unsafe extern "win64" fn store_async_0x128(
+    _this: *mut c_void,
+    _ctx: *mut c_void,
+    _a: *const u8,
+    _b: *const u8,
+    async_block: *mut c_void,
+) -> i32 {
+    unsafe { schedule_store_async(async_block) }
+}
+unsafe extern "win64" fn store_async_0x140(
+    _this: *mut c_void,
+    _ctx: *mut c_void,
+    _a: *const u8,
+    _b: *const u8,
+    async_block: *mut c_void,
+) -> i32 {
+    unsafe { schedule_store_async(async_block) }
+}
+unsafe extern "win64" fn store_async_0x158(
+    _this: *mut c_void,
+    _ctx: *mut c_void,
+    _ids: *const *const u8,
+    _n: usize,
+    _s: *const u8,
+    async_block: *mut c_void,
+) -> i32 {
+    unsafe { schedule_store_async(async_block) }
+}
+unsafe extern "win64" fn store_async_0x188(
+    _this: *mut c_void,
+    _ctx: *mut c_void,
+    _id: *const u8,
+    async_block: *mut c_void,
+) -> i32 {
+    unsafe { schedule_store_async(async_block) }
+}
+unsafe extern "win64" fn store_async_0x198(
+    _this: *mut c_void,
+    _ctx: *mut c_void,
+    _id: *const u8,
+    async_block: *mut c_void,
+) -> i32 {
+    unsafe { schedule_store_async(async_block) }
+}
 
 // Result/void/boolean slots (honest minimal)
-unsafe extern "win64" fn store_res_0x30(_this: *mut c_void, async_block: *mut c_void, out: *mut *mut c_void) -> i32 {
-    if !out.is_null() { unsafe { *out = std::ptr::null_mut(); } }
+unsafe extern "win64" fn store_res_0x30(
+    _this: *mut c_void,
+    async_block: *mut c_void,
+    out: *mut *mut c_void,
+) -> i32 {
+    if !out.is_null() {
+        unsafe {
+            *out = std::ptr::null_mut();
+        }
+    }
     S_OK
 }
-unsafe extern "win64" fn store_res_0x40(_this: *mut c_void, async_block: *mut c_void, out: *mut *mut c_void) -> i32 {
-    if !out.is_null() { unsafe { *out = std::ptr::null_mut(); } }
+unsafe extern "win64" fn store_res_0x40(
+    _this: *mut c_void,
+    async_block: *mut c_void,
+    out: *mut *mut c_void,
+) -> i32 {
+    if !out.is_null() {
+        unsafe {
+            *out = std::ptr::null_mut();
+        }
+    }
     S_OK
 }
-unsafe extern "win64" fn store_res_0x90(_this: *mut c_void, async_block: *mut c_void, out: *mut *mut c_void) -> i32 {
-    if !out.is_null() { unsafe { *out = std::ptr::null_mut(); } }
+unsafe extern "win64" fn store_res_0x90(
+    _this: *mut c_void,
+    async_block: *mut c_void,
+    out: *mut *mut c_void,
+) -> i32 {
+    if !out.is_null() {
+        unsafe {
+            *out = std::ptr::null_mut();
+        }
+    }
     S_OK
 }
-unsafe extern "win64" fn store_void_0x98(_this: *mut c_void, _h: *mut c_void) { /* no-op */ }
-unsafe extern "win64" fn store_bool_0x80(_this: *mut c_void, _h: *mut c_void) -> u8 { 0 } // no more pages
-unsafe extern "win64" fn store_res_0x130(_this: *mut c_void, async_block: *mut c_void, out: *mut usize) -> i32 {
-    if !out.is_null() { unsafe { *out = 0; } }
+unsafe extern "win64" fn store_void_0x98(_this: *mut c_void, _h: *mut c_void) { /* no-op */
+}
+unsafe extern "win64" fn store_bool_0x80(_this: *mut c_void, _h: *mut c_void) -> u8 {
+    0
+} // no more pages
+unsafe extern "win64" fn store_res_0x130(
+    _this: *mut c_void,
+    async_block: *mut c_void,
+    out: *mut usize,
+) -> i32 {
+    if !out.is_null() {
+        unsafe {
+            *out = 0;
+        }
+    }
     S_OK
 }
-unsafe extern "win64" fn store_res_0x138(_this: *mut c_void, async_block: *mut c_void, _size: usize, out: *mut *mut u8, _used: *mut usize) -> i32 {
-    if !out.is_null() { unsafe { *out = std::ptr::null_mut(); } }
+unsafe extern "win64" fn store_res_0x138(
+    _this: *mut c_void,
+    async_block: *mut c_void,
+    _size: usize,
+    out: *mut *mut u8,
+    _used: *mut usize,
+) -> i32 {
+    if !out.is_null() {
+        unsafe {
+            *out = std::ptr::null_mut();
+        }
+    }
     S_OK
 }
-unsafe extern "win64" fn store_res_0x148(_this: *mut c_void, async_block: *mut c_void, out: *mut usize) -> i32 {
-    if !out.is_null() { unsafe { *out = 0; } }
+unsafe extern "win64" fn store_res_0x148(
+    _this: *mut c_void,
+    async_block: *mut c_void,
+    out: *mut usize,
+) -> i32 {
+    if !out.is_null() {
+        unsafe {
+            *out = 0;
+        }
+    }
     S_OK
 }
-unsafe extern "win64" fn store_res_0x150(_this: *mut c_void, async_block: *mut c_void, _size: usize, out: *mut *mut u8, _used: *mut usize) -> i32 {
-    if !out.is_null() { unsafe { *out = std::ptr::null_mut(); } }
+unsafe extern "win64" fn store_res_0x150(
+    _this: *mut c_void,
+    async_block: *mut c_void,
+    _size: usize,
+    out: *mut *mut u8,
+    _used: *mut usize,
+) -> i32 {
+    if !out.is_null() {
+        unsafe {
+            *out = std::ptr::null_mut();
+        }
+    }
     S_OK
 }
-unsafe extern "win64" fn store_res_0x160(_this: *mut c_void, async_block: *mut c_void, out: *mut usize) -> i32 {
-    if !out.is_null() { unsafe { *out = 0; } }
+unsafe extern "win64" fn store_res_0x160(
+    _this: *mut c_void,
+    async_block: *mut c_void,
+    out: *mut usize,
+) -> i32 {
+    if !out.is_null() {
+        unsafe {
+            *out = 0;
+        }
+    }
     S_OK
 }
-unsafe extern "win64" fn store_res_0x168(_this: *mut c_void, async_block: *mut c_void, _size: usize, out: *mut *mut u8, _used: *mut usize) -> i32 {
-    if !out.is_null() { unsafe { *out = std::ptr::null_mut(); } }
+unsafe extern "win64" fn store_res_0x168(
+    _this: *mut c_void,
+    async_block: *mut c_void,
+    _size: usize,
+    out: *mut *mut u8,
+    _used: *mut usize,
+) -> i32 {
+    if !out.is_null() {
+        unsafe {
+            *out = std::ptr::null_mut();
+        }
+    }
     S_OK
 }
-unsafe extern "win64" fn store_res_0x190(_this: *mut c_void, async_block: *mut c_void) -> i32 { S_OK }
-unsafe extern "win64" fn store_res_0x1a0(_this: *mut c_void, async_block: *mut c_void, _out: *mut *mut c_void) -> i32 { S_OK }
-unsafe extern "win64" fn store_void_0x78(_this: *mut c_void, _h: *mut c_void, _ctx: *mut c_void, _cb: *mut c_void) { /* no-op */ }
-unsafe extern "win64" fn store_bool_0x218(_this: *mut c_void, _ctx: *mut c_void, _token: u64) -> u8 { 1 } // TRUE
-unsafe extern "win64" fn store_void_0x210(_this: *mut c_void, _ctx: *mut c_void, _q: *mut c_void, _c: *mut c_void, _cb: *mut c_void, _tok: *mut u64) -> i32 { S_OK }
+unsafe extern "win64" fn store_res_0x190(_this: *mut c_void, async_block: *mut c_void) -> i32 {
+    S_OK
+}
+unsafe extern "win64" fn store_res_0x1a0(
+    _this: *mut c_void,
+    async_block: *mut c_void,
+    _out: *mut *mut c_void,
+) -> i32 {
+    S_OK
+}
+unsafe extern "win64" fn store_void_0x78(
+    _this: *mut c_void,
+    _h: *mut c_void,
+    _ctx: *mut c_void,
+    _cb: *mut c_void,
+) { /* no-op */
+}
+unsafe extern "win64" fn store_bool_0x218(
+    _this: *mut c_void,
+    _ctx: *mut c_void,
+    _token: u64,
+) -> u8 {
+    1
+} // TRUE
+unsafe extern "win64" fn store_void_0x210(
+    _this: *mut c_void,
+    _ctx: *mut c_void,
+    _q: *mut c_void,
+    _c: *mut c_void,
+    _cb: *mut c_void,
+    _tok: *mut u64,
+) -> i32 {
+    S_OK
+}
 
 fn build_store_vtable() -> *const c_void {
     let size = 68;
@@ -1349,40 +1706,40 @@ fn build_store_vtable() -> *const c_void {
     v[0] = store_qi as *const () as usize;
     v[1] = store_add_ref as *const () as usize;
     v[2] = store_release as *const () as usize;
-    v[3] = store_slot_0x18 as *const () as usize;      // 0x18
-    v[4] = store_slot_0x20 as *const () as usize;      // 0x20
-    v[5] = store_async_0x28 as *const () as usize;     // 0x28
-    v[6] = store_res_0x30 as *const () as usize;      // 0x30
-    v[7] = store_slot_async as *const () as usize;     // 0x38
-    v[8] = store_res_0x40 as *const () as usize;      // 0x40
-    v[9] = store_async_0x48 as *const () as usize;     // 0x48
-    v[10] = store_res_0x30 as *const () as usize;     // 0x50
-    v[11] = store_slot_async as *const () as usize;   // 0x58
-    v[12] = store_res_0x30 as *const () as usize;     // 0x60
-    v[13] = store_slot_async as *const () as usize;   // 0x68
-    v[14] = store_res_0x30 as *const () as usize;     // 0x70
-    v[15] = store_void_0x78 as *const () as usize;    // 0x78
-    v[16] = store_bool_0x80 as *const () as usize;    // 0x80
-    v[17] = store_async_0x88 as *const () as usize;    // 0x88
-    v[18] = store_res_0x90 as *const () as usize;     // 0x90
-    v[19] = store_void_0x98 as *const () as usize;     // 0x98
-    v[28] = store_slot_0xe0 as *const () as usize;    // 0xe0
-    v[29] = store_slot_0xe8 as *const () as usize;    // 0xe8
-    v[37] = store_async_0x128 as *const () as usize;  // 0x128
-    v[38] = store_res_0x130 as *const () as usize;    // 0x130
-    v[39] = store_res_0x138 as *const () as usize;    // 0x138
-    v[40] = store_async_0x140 as *const () as usize;  // 0x140
-    v[41] = store_res_0x148 as *const () as usize;    // 0x148
-    v[42] = store_res_0x150 as *const () as usize;    // 0x150
-    v[43] = store_async_0x158 as *const () as usize;   // 0x158
-    v[44] = store_res_0x160 as *const () as usize;    // 0x160
-    v[45] = store_res_0x168 as *const () as usize;    // 0x168
-    v[49] = store_async_0x188 as *const () as usize;   // 0x188
-    v[50] = store_res_0x190 as *const () as usize;    // 0x190
-    v[51] = store_async_0x198 as *const () as usize;   // 0x198
-    v[52] = store_res_0x1a0 as *const () as usize;    // 0x1a0
-    v[66] = store_void_0x210 as *const () as usize;    // 0x210
-    v[67] = store_bool_0x218 as *const () as usize;   // 0x218
+    v[3] = store_slot_0x18 as *const () as usize; // 0x18
+    v[4] = store_slot_0x20 as *const () as usize; // 0x20
+    v[5] = store_async_0x28 as *const () as usize; // 0x28
+    v[6] = store_res_0x30 as *const () as usize; // 0x30
+    v[7] = store_slot_async as *const () as usize; // 0x38
+    v[8] = store_res_0x40 as *const () as usize; // 0x40
+    v[9] = store_async_0x48 as *const () as usize; // 0x48
+    v[10] = store_res_0x30 as *const () as usize; // 0x50
+    v[11] = store_slot_async as *const () as usize; // 0x58
+    v[12] = store_res_0x30 as *const () as usize; // 0x60
+    v[13] = store_slot_async as *const () as usize; // 0x68
+    v[14] = store_res_0x30 as *const () as usize; // 0x70
+    v[15] = store_void_0x78 as *const () as usize; // 0x78
+    v[16] = store_bool_0x80 as *const () as usize; // 0x80
+    v[17] = store_async_0x88 as *const () as usize; // 0x88
+    v[18] = store_res_0x90 as *const () as usize; // 0x90
+    v[19] = store_void_0x98 as *const () as usize; // 0x98
+    v[28] = store_slot_0xe0 as *const () as usize; // 0xe0
+    v[29] = store_slot_0xe8 as *const () as usize; // 0xe8
+    v[37] = store_async_0x128 as *const () as usize; // 0x128
+    v[38] = store_res_0x130 as *const () as usize; // 0x130
+    v[39] = store_res_0x138 as *const () as usize; // 0x138
+    v[40] = store_async_0x140 as *const () as usize; // 0x140
+    v[41] = store_res_0x148 as *const () as usize; // 0x148
+    v[42] = store_res_0x150 as *const () as usize; // 0x150
+    v[43] = store_async_0x158 as *const () as usize; // 0x158
+    v[44] = store_res_0x160 as *const () as usize; // 0x160
+    v[45] = store_res_0x168 as *const () as usize; // 0x168
+    v[49] = store_async_0x188 as *const () as usize; // 0x188
+    v[50] = store_res_0x190 as *const () as usize; // 0x190
+    v[51] = store_async_0x198 as *const () as usize; // 0x198
+    v[52] = store_res_0x1a0 as *const () as usize; // 0x1a0
+    v[66] = store_void_0x210 as *const () as usize; // 0x210
+    v[67] = store_bool_0x218 as *const () as usize; // 0x218
     Box::leak(v.into_boxed_slice()).as_ptr() as *const c_void
 }
 
