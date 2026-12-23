@@ -16,6 +16,7 @@ members = [
     "crates/audio",
     "crates/elf-builder",
     "crates/ghidra-bridge",
+    "crates/discord-rpc",
 ]
 
 [workspace.package]
@@ -39,6 +40,7 @@ input = { path = "crates/input" }
 audio = { path = "crates/audio" }
 elf-builder = { path = "crates/elf-builder" }
 ghidra-bridge = { path = "crates/ghidra-bridge" }
+discord-rpc = { path = "crates/discord-rpc" }
 
 [profile.release]
 lto = "thin"

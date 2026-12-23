@@ -1,0 +1,47 @@
+{
+  "namespace": "start",
+
+  "version@common.empty_panel": {
+    "size": ["100%c", "100%c"],
+    "controls": [
+      {
+        "version_stack": {
+          "type": "stack_panel",
+          "orientation": "horizontal",
+          "size": ["100%c", "100%cm"],
+          "controls": [
+            {
+              "prefix_text": {
+                "type": "label",
+                "text": "Minecraft ",
+                "color": [1.0, 1.0, 1.0],
+                "shadow": true
+              }
+            },
+            {
+              "dynamic_version": {
+                "type": "label",
+                "text": "#version",
+                "color": [1.0, 1.0, 1.0],
+                "shadow": true,
+                "bindings": [
+                  {
+                    "binding_name": "#version"
+                  }
+                ]
+              }
+            },
+            {
+              "suffix_text": {
+                "type": "label",
+                "text": " with Netherite v1.0.0",
+                "color": [1.0, 1.0, 1.0],
+                "shadow": true
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

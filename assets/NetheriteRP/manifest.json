@@ -1,0 +1,18 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "Netherite RP",
+    "description": "Personaliza o texto da versão na tela inicial para Netherite v1.0.0",
+    "uuid": "663fe60c-ec49-4e58-ba04-eea16e96bf09",
+    "version": [1, 0, 0],
+    "min_engine_version": [1, 21, 0]
+  },
+  "modules": [
+    {
+      "description": "Netherite UI",
+      "type": "resources",
+      "uuid": "70c2c989-9157-4013-b393-b5bf7ca37db6",
+      "version": [1, 0, 0]
+    }
+  ]
+}

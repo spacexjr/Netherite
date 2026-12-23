@@ -1,0 +1,15 @@
+[package]
+name = "discord-rpc-client"
+version = "0.1.0"
+edition = "2021"
+description = "Cliente leve de Discord Rich Presence (IPC) em Rust"
+license = "MIT"
+readme = "README.md"
+keywords = ["discord", "rpc", "presence", "ipc"]
+categories = ["api-bindings"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
+thiserror = "2"

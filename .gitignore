@@ -19,3 +19,6 @@
 # Microsoft / Xbox credentials (never commit account material).
 account.json
 account.json.bak-*
+
+# Nested Rust target dirs (any crate)
+target/
