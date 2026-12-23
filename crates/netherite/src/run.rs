@@ -165,7 +165,13 @@ extern "win64" fn hook_1409bb7e0_impl(rcx: usize, rdx: usize) -> usize {
     // Avoid heavy loops / tls reads that crashed (vec/mod.rs:4098).
     // Minimal: return a leaked heap block without touching tls/eprintln.
     // Use a static buffer to avoid allocator re-entry. Size capped.
-    let size = if rdx > 0x1000 { 0x1000 } else if rdx == 0 { 1 } else { rdx };
+    let size = if rdx > 0x1000 {
+        0x1000
+    } else if rdx == 0 {
+        1
+    } else {
+        rdx
+    };
     // Simple bump allocator over a large static buffer. No locks, no heap.
     static BUF: [u8; 0x04000000] = [0u8; 0x04000000];
     static OFF: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -817,7 +823,10 @@ extern "win64" fn guard_helper(target: usize) -> usize {
     let rax_entry = segv::LAST_GUARD_RAX_ENTRY.load(std::sync::atomic::Ordering::Relaxed);
     // Per-call logging removed to reduce spam; keep a periodic summary.
     if gd.is_multiple_of(5000) {
-        eprintln!("[guard_helper] calls={} last_target=0x{target:x} pe_ret=0x{pe_ret:x}", gd);
+        eprintln!(
+            "[guard_helper] calls={} last_target=0x{target:x} pe_ret=0x{pe_ret:x}",
+            gd
+        );
     }
     segv::LAST_GUARD_TARGET.store(target as u64, std::sync::atomic::Ordering::Relaxed);
     let base = unsafe { IMAGE_BASE };
@@ -1181,7 +1190,6 @@ fn main() {
             }
         }
         if let Some(symbol) = function.name.as_deref() {
-
             if let Some(address) = native.resolve(library, symbol) {
                 implemented += 1;
                 return Some(address);
@@ -1502,7 +1510,11 @@ fn main() {
         let je_addr = mapped.base() as usize + 0x9b35b;
         unsafe { *(je_addr as *mut u8) = 0x74 };
         unsafe { mprotect(page, 0x1000, 5) };
-        eprintln!("[run.rs] patched loop helper entry 0x{:x} -> ret (byte=0x{:02x})", entry_addr, unsafe { *(entry_addr as *const u8) });
+        eprintln!(
+            "[run.rs] patched loop helper entry 0x{:x} -> ret (byte=0x{:02x})",
+            entry_addr,
+            unsafe { *(entry_addr as *const u8) }
+        );
 
         // Neutralise the function at 0x1400a0c60 that crashes on a null store
         // (mov [rcx], eax with rcx=0, rip=0x1400a0c83). Patching the entry
@@ -1513,7 +1525,9 @@ fn main() {
         unsafe { mprotect(a0_page, 0x1000, 7) };
         unsafe { *(a0_addr as *mut u8) = 0xc3 };
         unsafe { mprotect(a0_page, 0x1000, 5) };
-        eprintln!("[run.rs] patched 0xa0c60 -> ret (byte=0x{:02x})", unsafe { *(a0_addr as *const u8) });
+        eprintln!("[run.rs] patched 0xa0c60 -> ret (byte=0x{:02x})", unsafe {
+            *(a0_addr as *const u8)
+        });
 
         // Execution still reaches 0xa0c83 (interior entry, rsp = caller's
         // return address). Patch it to `ret` (0xc3) so it returns to the
@@ -1524,7 +1538,10 @@ fn main() {
         unsafe { mprotect(mid_page, 0x1000, 7) };
         unsafe { *(mid_addr as *mut u8) = 0xc3 };
         unsafe { mprotect(mid_page, 0x1000, 5) };
-        eprintln!("[run.rs] patched interior entry 0xa0c83 -> ret (byte=0x{:02x})", unsafe { *(mid_addr as *const u8) });
+        eprintln!(
+            "[run.rs] patched interior entry 0xa0c83 -> ret (byte=0x{:02x})",
+            unsafe { *(mid_addr as *const u8) }
+        );
         // Neutralise the string-clear helper at 0x14009c3f0 that crashes on a
         // garbage `this` pointer (rcx). Returning immediately avoids the
         // SIGSEGV while leaving the (possibly stale) buffer in place.

@@ -7,7 +7,10 @@ fn update_presence(client: &mut Client, players: u32) {
     activity.set_details("Minecraft version: 26.63");
     activity.set_state(format!("Players Online: {players}/20"));
 
-    let start = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+    let start = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
     let mut timestamps = ActivityTimestamps::new();
     timestamps.set_start(start);
     activity.set_timestamps(timestamps);

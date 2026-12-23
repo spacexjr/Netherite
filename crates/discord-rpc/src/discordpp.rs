@@ -163,7 +163,11 @@ impl Client {
     }
 
     /// Atualiza a presença e chama o callback com o resultado.
-    pub fn update_rich_presence<F: FnOnce(ClientResult)>(&mut self, activity: Activity, callback: F) {
+    pub fn update_rich_presence<F: FnOnce(ClientResult)>(
+        &mut self,
+        activity: Activity,
+        callback: F,
+    ) {
         callback(self.inner.set_activity(activity).into());
     }
 

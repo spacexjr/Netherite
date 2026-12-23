@@ -2,7 +2,7 @@
 
 Estado real por componente. Cada item diz **o que existe**, **o que não
 existe** e **como a ausência falha** (nunca em silêncio). Última revisão:
-2026-12-10.
+2026-12-23.
 
 Regra de leitura: `[x]` no `TODO.md` só aparece quando há código + teste/
 evidência. "Arquivo criado" não conta como implementação (AGENTS.md §6).
@@ -25,8 +25,11 @@ evidência. "Arquivo criado" não conta como implementação (AGENTS.md §6).
 
 **Existe (atualizado)**
 
-- `QueryApiImpl` entrega vtables para três interfaces recuperadas: XUser
-  (`01ACD177…`), a oculta (`CEF4FAC0…`) e Xbl (`0DD112AC…`/`B09D803C…`).
+- `QueryApiImpl` entrega vtables para 9 interfaces recuperadas: XUser
+  (`01ACD177…`), a oculta (`CEF4FAC0…`), Xbl (`B09D803C…`), XStore
+  (`0DD112AC…`), XPackage (`AF406016…`), IXSystemImpl5 (`E349BD1A…`),
+  B884 (`B884675D…`) e mais 7 genéricas (3E241977, 37E56907, 7F0FE8B8,
+  7D824997, 8CA467F7, 8836FE87, 1B339674) com vtables honestas (E_NOTIMPL).
   Slots confirmados implementados; demais slots retornam `E_NOTIMPL` (sem
   sucesso silencioso). IIDs desconhecidos continuam retornando
   `REGDB_E_CLASSNOTREG`.
@@ -55,7 +58,7 @@ evidência. "Arquivo criado" não conta como implementação (AGENTS.md §6).
   os slots retornam `E_NOTIMPL` (sem backend de loja). API estática no EXE
   (sem DLL export). Requer hooking interno para funcionalidade real.
 - Multiplayer/conquistas/sessões GDK além do contexto Xbl.
-- IIDs adicionais além das duas recuperadas.
+- Os slots das 7 interfaces genéricas são todos `E_NOTIMPL` (sem ABI recuperada); as demais interfaces (3E241977, 37E56907, 7F0FE8B8, 7D824997, 8CA467F7, 8836FE87, 1B339674) não têm nomes nem aridade confirmados.
 
 **Localizado (evidência, ainda não implementado)**
 

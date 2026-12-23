@@ -13,7 +13,7 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 - [x] Fase 1 — Reconhecimento
 - [x] Fase 2 — Engenharia reversa concluída
 - [x] Fase 3 — Primeiro protótipo (workspace + parser + CLI funcionando)
-- [ ] Fase 4 — Portabilidade de APIs (**parcial**: 14 IIDs/82 thunks, `QueryApiImpl` e duas vtables XUser registradas; exports e interfaces restantes pendentes)
+- [ ] Fase 4 — Portabilidade de APIs (**parcial**: 14 IIDs/82 thunks, `QueryApiImpl` e 9 vtables registradas (XUser, oculta, Xbl, XStore, XPackage, IXSystemImpl5, B884 e 7 genéricas); exports e interfaces restantes pendentes)
 - [ ] Fase 5 — Xbox Live / autenticação (**backend Rust integrado ao CLI; validação com Client ID próprio pendente após HTTP 403 em Minecraft Services**)
 - [ ] Fase 6 — ELF nativo (**em andamento**: PE mapeado/relocado/protegido e `netherite-run` para no entry point)
 - [ ] Fase 7 — Validação final
@@ -23,6 +23,8 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 > Itens `[x]` exigem código real + teste/evidência; "arquivo criado" não conta (AGENTS.md §6).
 
 **Concluído:** análise completa do `Minecraft.Windows.exe` via REA/Ghidra (heap 8G, 19 analisadores desabilitados, ~20 min): **1.051.502 procedimentos**, **95.365 strings**, 10 segmentos em `analysis/reports/exe-overview.json`. Detalhes em `docs/phase2-analysis.md` §4.1.
+
+**2026-12-23 — Spin loop resolvido:** o loop infinito em `FUN_14009b320` (helper de iteração de coleção, RVA `0x9b320`) foi neutralizado (patch da entrada para `ret` `0xc3`). O patch anterior (em `0x9b2fa`) estava no endereço errado (meio de função). Crashes subsequentes em `0x1400a0c60` / `0x1400a0c83` neutralizados parcialmente (entrada + entrada interior → `ret`). Build e testes verdes: 266 testes `win32-runtime`, `cargo build --bin netherite-run` OK. Próximo bloqueador real: estado ausente do runtime (GDK/COM/WinRT), não mais o spin loop. Detalhes em `docs/boot-investigation-status.md`.
 
 **Concluído:** xrefs (`analysis/reports/exe-gdk-surface.tsv`) e descompilação das 19 funções + TLS (`analysis/reports/exe-gdk-decompilation.md`). GDK estático **confirmado** (ADR 0002). Loader shim estático com 6 exports de `xgameruntime.dll` + 13 IIDs identificados via `scripts/xbl-thunks.py`.
 
@@ -136,6 +138,7 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 - [x] Definir estratégia: interposição de símbolos no loader PE (`pe-loader`) com bibliotecas `libnetherite_*.so` resolvidas por `$ORIGIN`
 - [x] `crates/task-queue` — fila real com thread de trabalho, ordem preservada, `close` com join e falha explícita após fechamento — 6 testes comportamentais
 - [x] `crates/gdk-runtime` — tabela de 14 IIDs (`Guid` com layout Windows, incluindo o segundo GUID oculto), 82 thunks e slots de vtable + `find_iid`/`total_thunks` — 8 testes
+- [x] `win32-runtime::gdkruntime` — as 7 interfaces restantes do scan (3E241977, 37E56907, 7F0FE8B8, 7D824997, 8CA467F7, 8836FE87, 1B339674) agora recebem vtables honestas (E_NOTIMPL) via QueryApiImpl; IIDs desconhecidos continuam retornando REGDB_E_CLASSNOTREG
 - [x] `crates/gdk-runtime` — `QueryApiImpl` com ABI recuperada (3 argumentos, `extern "system"`), validação de ponteiros e entrega de vtables para as interfaces `01ACD177…` e `CEF4FAC0…`; IIDs desconhecidos retornam `REGDB_E_CLASSNOTREG`
 - [x] `crates/api-database` — catálogo com evidência obrigatória, parser estrito e `bundled_catalog()` integrado ao `netherite report` — 8 testes
 - [x] Integração mínima: `netherite report` imprime as 13 interfaces e o catálogo de APIs (crates deixaram de ser órfãos)
@@ -256,7 +259,7 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 | `pe-loader::stubs` — falha explícita por import (log + abort) | ✅ Concluído (teste de abort em filho) |
 | `win32-runtime` — TEB/PEB + `gs` base + TLS estática + runtime Win32/CRT (528 imports diretos no total do runtime) | Implementação em evolução; validar testes no estado atual |
 | Entry point + TLS callbacks executam até `LoadLibraryA` | ✅ Concluído (`analysis/reports/entry-execution.md`) |
-| `crates/gdk-runtime` — 14 IIDs, 82 thunks, `SLOT_ABI`/`KNOWN_METHODS`/`CANDIDATE_METHODS` e duas vtables XUser | Implementado; slots não confirmados retornam `E_NOTIMPL` |
+| `crates/gdk-runtime` — 14 IIDs, 82 thunks, `SLOT_ABI`/`KNOWN_METHODS`/`CANDIDATE_METHODS` e 9 vtables (XUser, oculta, Xbl, XStore, XPackage, IXSystemImpl5, B884 e 7 genéricas) | Implementado; slots não confirmados retornam `E_NOTIMPL` |
 | `crates/netherite` — CLI completa | ⚠️ comandos de auth ampliados; sem validação de build nesta execução |
 | `docs/adr/0002-0006` | ✅ Todas publicadas |
 | `saves.json` em `GAME_DIR/` com `--init`/`--create` | ✅ Concluído |

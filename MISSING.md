@@ -104,7 +104,7 @@ loader de DLLs de app (`GetProcAddress`) → inicialização GDK → boot**.
 | 4 | **Win32 núcleo** | Memória, arquivos, threads, sincronização, heaps, erros, bibliotecas e registro são pré-requisito de qualquer boot. | **Iniciado**: tempo, processo/thread, ambiente, FLS, `SYSTEM_INFO`, heap, sincronização, threads C11, `GetStartupInfoW`, `GetModuleFileName*`, `LoadLibraryEx*`/`GetModuleHandle*`. Faltam arquivos, registro e carregamento real de DLLs de app. |
 | 5 | **CRT / C++ runtime** | 416 imports: `MSVCP140` (174, C++ ABI), `VCRUNTIME140*` (25), `api-ms-win-crt-*` (199), `MallocRedirect` (18). Não dá para linkar `libstdc++` direto. | **CRT C**: 199/199 imports UCRT implementados, incluindo `_beginthreadex`. `MSVCP140`: 170 implementados, 4 parciais e 0 sem handler. `VCRUNTIME140*`: 25/25 imports implementados (15 em `exception`/`vcruntime` + 10 em `memory`: memchr, memcmp, memcpy, memmove, memset, strchr, strrchr, strstr, wcsrchr, wcsstr). EH (FH3/FH4/SEH), `std::exception`, `type_info`, setjmp/longjmp implementados. Pendentes: validação com fixtures MSVC e conversão de `this` para classes base no `catch`. |
 | 6 | **Exceções/unwind** | O alvo usa `.pdata`, `__C_specific_handler`, `__CxxFrameHandler3`/`4` e `RaiseException`; sem unwind, qualquer exceção C++ aborta. | **Execução pronta**: parser valida `.pdata`/`UNWIND_INFO`; `win32-runtime::unwind` registra function tables validadas, mantém `UNWIND_HISTORY_TABLE`, aceita tabelas dinâmicas, executa `RtlVirtualUnwind` transacional (opcodes, epilogues v1/v2, `PUSH_MACHFRAME`, chained), restaura o contexto completo e caminha frames em `RtlUnwindEx` chamando language handlers. Dispatcher SEH/C++ implementado em `win32-runtime::exception` (`RtlDispatchException`-style search pass, `__C_specific_handler`/`__CxxFrameHandler3/4`, cleanup pass via `RtlUnwindEx`); `_CxxThrowException` e os helpers `_X*`/`_Throw_Cpp_error` lançam via dispatcher. Falta `STATUS_LONGJUMP` e type matching de `catch` no FH3. |
-| 7 | **Shim GDK** | O jogo depende de interfaces XGame/XUser e de seus contratos COM. | Parcial: `QueryApiImpl` registra duas vtables XUser recuperadas; os slots não confirmados falham com `E_NOTIMPL`. Exports e interfaces restantes continuam pendentes. |
+| 7 | **Shim GDK** | O jogo depende de interfaces XGame/XUser e de seus contratos COM. | Parcial: `QueryApiImpl` registra 9 vtables (XUser, oculta, Xbl, XStore, XPackage, IXSystemImpl5, B884 e 7 genéricas); os slots não confirmados falham com `E_NOTIMPL`. Exports e interfaces restantes continuam pendentes. |
 | 8 | **Loader de DLLs** | `LoadLibraryA/W` e `LoadLibraryExW/A` já respondem, mas carregam só bibliotecas de sistema; as 88 DLLs do jogo precisam ser mapeadas, relocadas e resolvidas em ordem. | **Parcial**: `LoadLibraryExW(xgameruntime.dll)` retorna falha explícita; `GetProcAddress` ainda devolve `null`. Próximo bloqueio após a STL. |
 
 **Critério para fechar o Marco A:** um processo Linux executa
@@ -162,7 +162,7 @@ Tabela completa das 88 bibliotecas no [Apêndice A](#apêndice-a--imports-por-dl
 **Interfaces**
 
 - 14 IIDs, 82 thunks, 17 slots do API set XUser mapeados.
-- **2 vtables** entregues (`01ACD177…` e `CEF4FAC0…`). Slots sem ABI confirmada retornam `E_NOTIMPL`; IIDs ainda não registrados retornam `REGDB_E_CLASSNOTREG`. Não confundir essas duas interfaces com as 14 IIDs identificadas no total.
+- **9 vtables** entregues: `01ACD177…`, `CEF4FAC0…`, `B09D803C…` (Xbl), `0DD112AC…` (XStore), `AF406016…` (XPackage), `E349BD1A…` (IXSystemImpl5), `B884675D…` e mais **7 interfaces genéricas** (3E241977, 37E56907, 7F0FE8B8, 7D824997, 8CA467F7, 8836FE87, 1B339674) com vtables honestas (E_NOTIMPL). Slots sem ABI confirmada retornam `E_NOTIMPL`; IIDs verdadeiramente desconhecidos retornam `REGDB_E_CLASSNOTREG`.
 - API set XUser (`01ACD177…`): 16 slots; só 3 métodos confirmados
   (`XUserAddAsync` `0x38`, `XUserAddResult` `0x40`, `XUserCloseHandle`
   `0x20`), 6 candidatos inferidos e 7 slots sem nome.
@@ -212,7 +212,7 @@ Tabela completa das 88 bibliotecas no [Apêndice A](#apêndice-a--imports-por-dl
 - `jump_to_entry` sem TEB/PEB/stack Windows.
 
 ### `gdk-runtime`
-- 5 exports do shim ainda pendentes; 2 vtables registradas; slots ambíguos do XUser retornam `E_NOTIMPL`.
+- 5 exports do shim ainda pendentes; 9 vtables registradas (XUser, oculta, Xbl, XStore, XPackage, IXSystemImpl5, B884 e 7 genéricas); slots ambíguos do XUser retornam `E_NOTIMPL`.
 - Adicionar/expandir testes ABI das vtables (layout, offsets, aridade e retorno dos slots confirmados).
 
 ### `task-queue`

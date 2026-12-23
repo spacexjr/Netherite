@@ -30,7 +30,7 @@
 ---
 
 > [!IMPORTANT]
-> **This project is under active development.** The loader can map the PE executable and reach its entry point, but the complete Minecraft boot process does not work yet. Graphics, the GDK runtime, and several APIs are still being implemented.
+> **This project is under active development.** The loader maps the PE executable, runs the entry point past the old `cnd_wait` hang, and the spin loop in `FUN_14009b320` (RVA `0x9b320`) was neutralized on 2026-12-23. The current crash is in `0x1400a0c83` (`FUN_1400a0c60`, `*param_1 = *param_2` with null `param_1`). Graphics, the GDK runtime, and several APIs are still being implemented.
 
 ## Overview
 
@@ -236,7 +236,7 @@ The complete prioritized list is in [`MISSING.md`](MISSING.md). Also see [ADR 00
 
 - The complete game boot has not been achieved yet.
 - Vulkan graphics, audio, input, and the final distributable ELF are not ready.
-- `gdk-runtime` exposes `QueryApiImpl`, but does not yet implement interface vtables; queries return `REGDB_E_CLASSNOTREG`.
+- `gdk-runtime` exposes `QueryApiImpl` and hands out vtables for 9 interfaces (XUser, hidden, Xbl, XStore, XPackage, IXSystemImpl5, B884 and 7 generic); unimplemented slots return `E_NOTIMPL`. Unknown IIDs return `REGDB_E_CLASSNOTREG`.
 - `task-queue` has a queue and worker thread, but does not yet implement dispatch ports or `XTaskQueueDispatch`.
 - The `libHttpClient.GDK` PDB is unavailable, limiting symbol names and types.
 - The game version must be validated during boot; unknown versions must fail explicitly.

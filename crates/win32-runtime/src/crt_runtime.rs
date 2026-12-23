@@ -52,7 +52,15 @@ pub extern "win64" fn initialize_onexit_table(table: usize) -> i32 {
     }
     // Register the table in the global list (spinlock, no TLS dependency).
     unsafe {
-        while ONEXIT_LOCK.compare_exchange(false, true, std::sync::atomic::Ordering::Acquire, std::sync::atomic::Ordering::Relaxed).is_err() {
+        while ONEXIT_LOCK
+            .compare_exchange(
+                false,
+                true,
+                std::sync::atomic::Ordering::Acquire,
+                std::sync::atomic::Ordering::Relaxed,
+            )
+            .is_err()
+        {
             std::hint::spin_loop();
         }
         ONEXIT_TABLES.push((table, Vec::new()));
@@ -67,7 +75,15 @@ pub extern "win64" fn register_onexit_function(table: usize, function: usize) ->
         return -1;
     }
     unsafe {
-        while ONEXIT_LOCK.compare_exchange(false, true, std::sync::atomic::Ordering::Acquire, std::sync::atomic::Ordering::Relaxed).is_err() {
+        while ONEXIT_LOCK
+            .compare_exchange(
+                false,
+                true,
+                std::sync::atomic::Ordering::Acquire,
+                std::sync::atomic::Ordering::Relaxed,
+            )
+            .is_err()
+        {
             std::hint::spin_loop();
         }
         if let Some(entry) = ONEXIT_TABLES.iter_mut().find(|(t, _)| *t == table) {
@@ -90,7 +106,15 @@ pub extern "win64" fn register_thread_local_exe_atexit_callback(function: usize)
 fn run_onexit_tables() {
     // SAFETY: moved out under the spinlock; replaced with empty Vec.
     let tables: Vec<(usize, Vec<usize>)> = unsafe {
-        while ONEXIT_LOCK.compare_exchange(false, true, std::sync::atomic::Ordering::Acquire, std::sync::atomic::Ordering::Relaxed).is_err() {
+        while ONEXIT_LOCK
+            .compare_exchange(
+                false,
+                true,
+                std::sync::atomic::Ordering::Acquire,
+                std::sync::atomic::Ordering::Relaxed,
+            )
+            .is_err()
+        {
             std::hint::spin_loop();
         }
         let mut t = Vec::new();
@@ -183,7 +207,8 @@ pub extern "win64" fn abort() -> ! {
 
 type InvalidParameterHandler = extern "win64" fn(*const u16, *const u16, *const u16, u32, usize);
 
-static INVALID_PARAMETER_HANDLER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static INVALID_PARAMETER_HANDLER: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
 
 /// `_invalid_parameter_handler _set_invalid_parameter_handler(_invalid_parameter_handler handler)`
 pub extern "win64" fn set_invalid_parameter_handler(handler: usize) -> usize {
@@ -510,8 +535,14 @@ mod tests {
         let mut table = [0usize; 3];
         let address = table.as_mut_ptr() as usize;
         assert_eq!(initialize_onexit_table(address), 0);
-        assert_eq!(register_onexit_function(address, first as usize), 0);
-        assert_eq!(register_onexit_function(address, second as usize), 0);
+        assert_eq!(
+            register_onexit_function(address, first as *const () as usize),
+            0
+        );
+        assert_eq!(
+            register_onexit_function(address, second as *const () as usize),
+            0
+        );
         run_onexit_tables();
         // Reverse order: second (2) then first (1) => 21.
         assert_eq!(SUM.load(Ordering::SeqCst), 21);
@@ -525,13 +556,13 @@ mod tests {
         extern "win64" fn handler(signal: i32) {
             SEEN.store(signal, Ordering::SeqCst);
         }
-        let previous = signal(2, handler as usize);
+        let previous = signal(2, handler as *const () as usize);
         assert_eq!(previous, SIG_DFL);
         assert_eq!(raise(2), 0);
         assert_eq!(SEEN.load(Ordering::SeqCst), 2);
-        assert_eq!(signal(2, SIG_IGN), handler as usize);
+        assert_eq!(signal(2, SIG_IGN), handler as *const () as usize);
         assert_eq!(raise(2), 0);
-        assert_eq!(signal(999, handler as usize), SIG_ERR);
+        assert_eq!(signal(999, handler as *const () as usize), SIG_ERR);
     }
 
     #[test]
@@ -551,8 +582,8 @@ mod tests {
     #[test]
     fn terminate_handler_is_returned_and_restorable() {
         extern "win64" fn handler() {}
-        assert_eq!(set_terminate(handler as usize), 0);
-        assert_eq!(set_terminate(0), handler as usize);
+        assert_eq!(set_terminate(handler as *const () as usize), 0);
+        assert_eq!(set_terminate(0), handler as *const () as usize);
     }
 
     #[test]

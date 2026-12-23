@@ -710,7 +710,7 @@ mod tests {
 
     #[test]
     fn rejects_exception_table_crossing_unmapped_range() {
-        let mut b = vec![0u8; 32];
+        let b = vec![0u8; 32];
         let map = |rva: u32| match rva {
             0x2000..=0x2007 => Some((rva - 0x2000) as usize),
             0x2008..=0x200b => Some(16 + (rva - 0x2008) as usize),

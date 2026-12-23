@@ -144,7 +144,14 @@ mod tests {
     fn rejects_null_entry_and_suspended_threads() {
         assert_eq!(beginthreadex(0, 0, 0, 0, 0, std::ptr::null_mut()), 0);
         assert_eq!(
-            beginthreadex(0, 0, entry as usize, 0, 4, std::ptr::null_mut()),
+            beginthreadex(
+                0,
+                0,
+                entry as *const () as usize,
+                0,
+                4,
+                std::ptr::null_mut()
+            ),
             0
         );
     }
@@ -153,7 +160,7 @@ mod tests {
         crate::teb::install(0x1400_0000_0).expect("install test process TEB");
         VALUE.store(0, Ordering::SeqCst);
         let mut tid = 0;
-        let handle = beginthreadex(0, 0, entry as usize, 0x1234, 0, &mut tid);
+        let handle = beginthreadex(0, 0, entry as *const () as usize, 0x1234, 0, &mut tid);
         assert_ne!(handle, 0);
         assert_ne!(tid, 0);
         assert!(is_thread_handle(handle));

@@ -85,6 +85,52 @@ const IID_XBL: Guid = Guid {
     data3: 0x4A05,
     data4: [0x82, 0xC6, 0x66, 0xDF, 0xDC, 0x9E, 0x9A, 0x44],
 };
+// Additional interfaces recovered by the thunk scan but not yet registered.
+// They are exposed as honest E_NOTIMPL vtables so QueryApiImpl no longer
+// answers REGDB_E_CLASSNOTREG for them (the EXE can progress past the
+// "missing required dependencies" error path). No slot pretends success.
+const IID_3E241977: Guid = Guid {
+    data1: 0x3E24_1977,
+    data2: 0x6237,
+    data3: 0x41E9,
+    data4: [0x85, 0x59, 0x10, 0x2C, 0x2D, 0x99, 0x83, 0xF1],
+};
+const IID_37E56907: Guid = Guid {
+    data1: 0x37E5_6907,
+    data2: 0x2F10,
+    data3: 0x41E8,
+    data4: [0xB7, 0x2F, 0x36, 0xED, 0xB1, 0x85, 0x33, 0x1A],
+};
+const IID_7F0FE8B8: Guid = Guid {
+    data1: 0x7F0F_E8B8,
+    data2: 0xE075,
+    data3: 0x49AB,
+    data4: [0x9A, 0xA7, 0xA1, 0xE0, 0x65, 0x48, 0x9A, 0x9E],
+};
+const IID_7D824997: Guid = Guid {
+    data1: 0x7D82_4997,
+    data2: 0x10DC,
+    data3: 0x45AB,
+    data4: [0x86, 0xB7, 0x27, 0x37, 0x76, 0x7C, 0x0B, 0xF1],
+};
+const IID_8CA467F7: Guid = Guid {
+    data1: 0x8CA4_67F7,
+    data2: 0x22E8,
+    data3: 0x4096,
+    data4: [0x84, 0x56, 0xBB, 0x8A, 0xA1, 0x3F, 0x79, 0xD8],
+};
+const IID_8836FE87: Guid = Guid {
+    data1: 0x8836_FE87,
+    data2: 0xEDB9,
+    data3: 0x4FE3,
+    data4: [0x8D, 0xAD, 0x05, 0xF0, 0xD2, 0xCD, 0x5B, 0x40],
+};
+const IID_1B339674: Guid = Guid {
+    data1: 0x1B33_9674,
+    data2: 0x328D,
+    data3: 0x4283,
+    data4: [0xA2, 0x00, 0x31, 0x71, 0xF1, 0x8D, 0x36, 0x39],
+};
 
 fn guid_eq(a: &Guid, b: &Guid) -> bool {
     a.data1 == b.data1 && a.data2 == b.data2 && a.data3 == b.data3 && a.data4 == b.data4
@@ -1619,6 +1665,224 @@ fn xbl_instance_ptr() -> *mut c_void {
     }) as *mut c_void
 }
 
+// ---------------------------------------------------------------------------
+// Generic honest E_NOTIMPL vtables for the 7 additional recovered IIDs.
+// No slot pretends success; every slot logs and returns E_NOTIMPL.
+// ---------------------------------------------------------------------------
+
+unsafe extern "win64" fn generic_qi(
+    _this: *mut c_void,
+    _riid: *const Guid,
+    ppv: *mut *mut c_void,
+) -> i32 {
+    if !ppv.is_null() {
+        unsafe { *ppv = std::ptr::null_mut() };
+    }
+    E_NOINTERFACE
+}
+
+unsafe extern "win64" fn generic_add_ref(_this: *mut c_void) -> u32 {
+    1
+}
+
+unsafe extern "win64" fn generic_release(_this: *mut c_void) -> u32 {
+    0
+}
+
+unsafe extern "win64" fn generic_slot_default(this: *mut c_void) -> i32 {
+    let mut slot_index: Option<usize> = None;
+    if !this.is_null() {
+        let vtable = unsafe { *(this as *const *const usize) };
+        if !vtable.is_null() {
+            for i in 0..128usize {
+                if unsafe { *vtable.add(i) } == generic_slot_default as *const () as usize {
+                    slot_index = Some(i);
+                    break;
+                }
+            }
+        }
+    }
+    eprintln!(
+        "[netherite] GDK generic interface slot {:?} (0x{:x}) called — not implemented",
+        slot_index,
+        slot_index.map(|i| i * 8).unwrap_or(0)
+    );
+    E_NOTIMPL
+}
+
+#[repr(C)]
+struct GenericInstance {
+    vtable: *const c_void,
+}
+
+static GEN_3E24_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+static GEN_3E24_VTABLE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+
+fn build_gen_3e24_vtable() -> *const c_void {
+    let mut v: Vec<usize> = vec![generic_slot_default as *const () as usize; 14];
+    v[0] = generic_qi as *const () as usize;
+    v[1] = generic_add_ref as *const () as usize;
+    v[2] = generic_release as *const () as usize;
+    Box::leak(v.into_boxed_slice()).as_ptr() as *const c_void
+}
+
+fn gen_3e24_vtable_ptr() -> *const c_void {
+    *GEN_3E24_VTABLE_PTR.get_or_init(|| build_gen_3e24_vtable() as usize) as *const c_void
+}
+
+fn gen_3e24_instance_ptr() -> *mut c_void {
+    *GEN_3E24_INSTANCE_PTR.get_or_init(|| {
+        let b = Box::new(GenericInstance {
+            vtable: gen_3e24_vtable_ptr(),
+        });
+        Box::leak(b) as *mut GenericInstance as *mut c_void as usize
+    }) as *mut c_void
+}
+
+static GEN_37E5_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+static GEN_37E5_VTABLE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+
+fn build_gen_37e5_vtable() -> *const c_void {
+    let mut v: Vec<usize> = vec![generic_slot_default as *const () as usize; 18];
+    v[0] = generic_qi as *const () as usize;
+    v[1] = generic_add_ref as *const () as usize;
+    v[2] = generic_release as *const () as usize;
+    Box::leak(v.into_boxed_slice()).as_ptr() as *const c_void
+}
+
+fn gen_37e5_vtable_ptr() -> *const c_void {
+    *GEN_37E5_VTABLE_PTR.get_or_init(|| build_gen_37e5_vtable() as usize) as *const c_void
+}
+
+fn gen_37e5_instance_ptr() -> *mut c_void {
+    *GEN_37E5_INSTANCE_PTR.get_or_init(|| {
+        let b = Box::new(GenericInstance {
+            vtable: gen_37e5_vtable_ptr(),
+        });
+        Box::leak(b) as *mut GenericInstance as *mut c_void as usize
+    }) as *mut c_void
+}
+
+static GEN_7F0F_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+static GEN_7F0F_VTABLE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+
+fn build_gen_7f0f_vtable() -> *const c_void {
+    let mut v: Vec<usize> = vec![generic_slot_default as *const () as usize; 5];
+    v[0] = generic_qi as *const () as usize;
+    v[1] = generic_add_ref as *const () as usize;
+    v[2] = generic_release as *const () as usize;
+    Box::leak(v.into_boxed_slice()).as_ptr() as *const c_void
+}
+
+fn gen_7f0f_vtable_ptr() -> *const c_void {
+    *GEN_7F0F_VTABLE_PTR.get_or_init(|| build_gen_7f0f_vtable() as usize) as *const c_void
+}
+
+fn gen_7f0f_instance_ptr() -> *mut c_void {
+    *GEN_7F0F_INSTANCE_PTR.get_or_init(|| {
+        let b = Box::new(GenericInstance {
+            vtable: gen_7f0f_vtable_ptr(),
+        });
+        Box::leak(b) as *mut GenericInstance as *mut c_void as usize
+    }) as *mut c_void
+}
+
+static GEN_7D82_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+static GEN_7D82_VTABLE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+
+fn build_gen_7d82_vtable() -> *const c_void {
+    let mut v: Vec<usize> = vec![generic_slot_default as *const () as usize; 4];
+    v[0] = generic_qi as *const () as usize;
+    v[1] = generic_add_ref as *const () as usize;
+    v[2] = generic_release as *const () as usize;
+    Box::leak(v.into_boxed_slice()).as_ptr() as *const c_void
+}
+
+fn gen_7d82_vtable_ptr() -> *const c_void {
+    *GEN_7D82_VTABLE_PTR.get_or_init(|| build_gen_7d82_vtable() as usize) as *const c_void
+}
+
+fn gen_7d82_instance_ptr() -> *mut c_void {
+    *GEN_7D82_INSTANCE_PTR.get_or_init(|| {
+        let b = Box::new(GenericInstance {
+            vtable: gen_7d82_vtable_ptr(),
+        });
+        Box::leak(b) as *mut GenericInstance as *mut c_void as usize
+    }) as *mut c_void
+}
+
+static GEN_8CA4_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+static GEN_8CA4_VTABLE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+
+fn build_gen_8ca4_vtable() -> *const c_void {
+    let mut v: Vec<usize> = vec![generic_slot_default as *const () as usize; 5];
+    v[0] = generic_qi as *const () as usize;
+    v[1] = generic_add_ref as *const () as usize;
+    v[2] = generic_release as *const () as usize;
+    Box::leak(v.into_boxed_slice()).as_ptr() as *const c_void
+}
+
+fn gen_8ca4_vtable_ptr() -> *const c_void {
+    *GEN_8CA4_VTABLE_PTR.get_or_init(|| build_gen_8ca4_vtable() as usize) as *const c_void
+}
+
+fn gen_8ca4_instance_ptr() -> *mut c_void {
+    *GEN_8CA4_INSTANCE_PTR.get_or_init(|| {
+        let b = Box::new(GenericInstance {
+            vtable: gen_8ca4_vtable_ptr(),
+        });
+        Box::leak(b) as *mut GenericInstance as *mut c_void as usize
+    }) as *mut c_void
+}
+
+static GEN_8836_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+static GEN_8836_VTABLE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+
+fn build_gen_8836_vtable() -> *const c_void {
+    let mut v: Vec<usize> = vec![generic_slot_default as *const () as usize; 4];
+    v[0] = generic_qi as *const () as usize;
+    v[1] = generic_add_ref as *const () as usize;
+    v[2] = generic_release as *const () as usize;
+    Box::leak(v.into_boxed_slice()).as_ptr() as *const c_void
+}
+
+fn gen_8836_vtable_ptr() -> *const c_void {
+    *GEN_8836_VTABLE_PTR.get_or_init(|| build_gen_8836_vtable() as usize) as *const c_void
+}
+
+fn gen_8836_instance_ptr() -> *mut c_void {
+    *GEN_8836_INSTANCE_PTR.get_or_init(|| {
+        let b = Box::new(GenericInstance {
+            vtable: gen_8836_vtable_ptr(),
+        });
+        Box::leak(b) as *mut GenericInstance as *mut c_void as usize
+    }) as *mut c_void
+}
+
+static GEN_1B33_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+static GEN_1B33_VTABLE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+
+fn build_gen_1b33_vtable() -> *const c_void {
+    let mut v: Vec<usize> = vec![generic_slot_default as *const () as usize; 4];
+    v[0] = generic_qi as *const () as usize;
+    v[1] = generic_add_ref as *const () as usize;
+    v[2] = generic_release as *const () as usize;
+    Box::leak(v.into_boxed_slice()).as_ptr() as *const c_void
+}
+
+fn gen_1b33_vtable_ptr() -> *const c_void {
+    *GEN_1B33_VTABLE_PTR.get_or_init(|| build_gen_1b33_vtable() as usize) as *const c_void
+}
+
+fn gen_1b33_instance_ptr() -> *mut c_void {
+    *GEN_1B33_INSTANCE_PTR.get_or_init(|| {
+        let b = Box::new(GenericInstance {
+            vtable: gen_1b33_vtable_ptr(),
+        });
+        Box::leak(b) as *mut GenericInstance as *mut c_void as usize
+    }) as *mut c_void
+}
+
 unsafe extern "win64" fn xpackage_qi(
     _this: *mut c_void,
     _riid: *const Guid,
@@ -2320,6 +2584,13 @@ pub extern "win64" fn query_api_impl(
         || guid_eq(&b, &IID_STORE)
         || guid_eq(&b, &IID_XPACKAGE)
         || guid_eq(&b, &IID_XBL)
+        || guid_eq(&b, &IID_3E241977)
+        || guid_eq(&b, &IID_37E56907)
+        || guid_eq(&b, &IID_7F0FE8B8)
+        || guid_eq(&b, &IID_7D824997)
+        || guid_eq(&b, &IID_8CA467F7)
+        || guid_eq(&b, &IID_8836FE87)
+        || guid_eq(&b, &IID_1B339674)
     {
         if guid_eq(&b, &IID_XUSER) {
             Some(xuser_instance_ptr())
@@ -2335,6 +2606,20 @@ pub extern "win64" fn query_api_impl(
             Some(xpackage_instance_ptr())
         } else if guid_eq(&b, &IID_XBL) {
             Some(xbl_instance_ptr())
+        } else if guid_eq(&b, &IID_3E241977) {
+            Some(gen_3e24_instance_ptr())
+        } else if guid_eq(&b, &IID_37E56907) {
+            Some(gen_37e5_instance_ptr())
+        } else if guid_eq(&b, &IID_7F0FE8B8) {
+            Some(gen_7f0f_instance_ptr())
+        } else if guid_eq(&b, &IID_7D824997) {
+            Some(gen_7d82_instance_ptr())
+        } else if guid_eq(&b, &IID_8CA467F7) {
+            Some(gen_8ca4_instance_ptr())
+        } else if guid_eq(&b, &IID_8836FE87) {
+            Some(gen_8836_instance_ptr())
+        } else if guid_eq(&b, &IID_1B339674) {
+            Some(gen_1b33_instance_ptr())
         } else {
             Some(i073b_instance_ptr())
         }
@@ -2354,6 +2639,20 @@ pub extern "win64" fn query_api_impl(
         Some(xpackage_instance_ptr())
     } else if guid_eq(&a, &IID_XBL) {
         Some(xbl_instance_ptr())
+    } else if guid_eq(&a, &IID_3E241977) {
+        Some(gen_3e24_instance_ptr())
+    } else if guid_eq(&a, &IID_37E56907) {
+        Some(gen_37e5_instance_ptr())
+    } else if guid_eq(&a, &IID_7F0FE8B8) {
+        Some(gen_7f0f_instance_ptr())
+    } else if guid_eq(&a, &IID_7D824997) {
+        Some(gen_7d82_instance_ptr())
+    } else if guid_eq(&a, &IID_8CA467F7) {
+        Some(gen_8ca4_instance_ptr())
+    } else if guid_eq(&a, &IID_8836FE87) {
+        Some(gen_8836_instance_ptr())
+    } else if guid_eq(&a, &IID_1B339674) {
+        Some(gen_1b33_instance_ptr())
     } else {
         None
     };
@@ -2520,5 +2819,30 @@ mod tests {
         let h1 = hidden_instance_ptr();
         let h2 = hidden_instance_ptr();
         assert_eq!(h1, h2);
+    }
+
+    #[test]
+    fn generic_iids_return_instance() {
+        // The 7 recovered-but-unimplemented interfaces must still answer
+        // S_OK with a real instance (honest E_NOTIMPL only on slots).
+        let pairs: &[(Guid, fn() -> *mut c_void, fn() -> *const c_void)] = &[
+            (IID_3E241977, gen_3e24_instance_ptr, gen_3e24_vtable_ptr),
+            (IID_37E56907, gen_37e5_instance_ptr, gen_37e5_vtable_ptr),
+            (IID_7F0FE8B8, gen_7f0f_instance_ptr, gen_7f0f_vtable_ptr),
+            (IID_7D824997, gen_7d82_instance_ptr, gen_7d82_vtable_ptr),
+            (IID_8CA467F7, gen_8ca4_instance_ptr, gen_8ca4_vtable_ptr),
+            (IID_8836FE87, gen_8836_instance_ptr, gen_8836_vtable_ptr),
+            (IID_1B339674, gen_1b33_instance_ptr, gen_1b33_vtable_ptr),
+        ];
+        for (iid, inst, vt) in pairs {
+            let mut out: *mut c_void = std::ptr::null_mut();
+            let hr = query_api_impl(iid, iid, &mut out);
+            assert_eq!(hr, S_OK, "IID {:08x} must resolve", iid.data1);
+            assert!(!out.is_null());
+            let first = unsafe { *(out as *const *const c_void) };
+            assert_eq!(first, vt());
+            assert_ne!(out as usize, vt() as usize);
+            let _ = inst;
+        }
     }
 }

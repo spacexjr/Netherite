@@ -30,7 +30,7 @@
 ---
 
 > [!IMPORTANT]
-> **O projeto está em desenvolvimento.** O carregador já mapeia o executável PE e alcança o entry point, mas o boot completo do Minecraft ainda não funciona. A camada gráfica, o runtime GDK e diversas APIs continuam em implementação.
+> **O projeto está em desenvolvimento.** O carregador mapeia o executável PE, executa o entry point e passa do antigo hang em `cnd_wait`. O spin loop em `FUN_14009b320` (RVA `0x9b320`) foi neutralizado (2026-12-23); o crash atual é em `0x1400a0c83` (`FUN_1400a0c60`, `*param_1 = *param_2` com `param_1` nulo). A camada gráfica, o runtime GDK e diversas APIs continuam em implementação.
 
 ## Visão geral
 
@@ -236,7 +236,7 @@ A lista completa e priorizada está em [`MISSING.md`](MISSING.md). Veja também 
 
 - O boot completo do jogo ainda não foi alcançado.
 - A camada gráfica Vulkan tem bootstrap funcional (janela X11/Wayland, swapchain, present, clear color) e mapeamentos D3D->Vulkan, mas shaders/pipelines/memória ainda faltam; áudio tem parser WAV, mixer e saída via PipeWire/PulseAudio/ALSA (play_file/play_pcm) verificada em runtime; entrada e ELF final de distribuição ainda não estão prontos.
-- `gdk-runtime` expõe `QueryApiImpl` e entrega vtables para duas interfaces (XUser e a oculta); slots não implementados retornam `E_NOTIMPL`. IIDs desconhecidos retornam `REGDB_E_CLASSNOTREG`.
+- `gdk-runtime` expõe `QueryApiImpl` e entrega vtables para 9 interfaces (XUser, a oculta, Xbl, XStore, XPackage, IXSystemImpl5, B884 e 7 genéricas); slots não implementados retornam `E_NOTIMPL`. IIDs desconhecidos retornam `REGDB_E_CLASSNOTREG`.
 - `task-queue` possui fila, worker thread e dispatch ports (`create_dispatch_port`, `submit_to_port`, `dispatch_port`); a integração com XTaskQueueDispatch do jogo segue pendente.
 - O PDB de `libHttpClient.GDK` não está disponível, limitando nomes e tipos.
 - A versão do jogo deverá ser validada durante o boot; versões desconhecidas devem falhar explicitamente.

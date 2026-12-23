@@ -163,7 +163,7 @@ mod tests {
             values.as_mut_ptr().cast::<u8>(),
             values.len(),
             std::mem::size_of::<i32>(),
-            compare_i32 as usize,
+            compare_i32 as *const () as usize,
         );
         assert_eq!(values, [1, 3, 3, 5, 7, 9]);
     }

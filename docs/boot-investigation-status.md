@@ -93,13 +93,19 @@ análogo ao que já era feito para rsi/rdi.
   rbp corrompido. Indica operação de estrutura de dados (std::string/vector)
   sobre ponteiro não inicializado no caminho de sucesso do XUserAddAsync.
 
-### Próximo bloqueio
+### Atualização 2026-12-23 — Spin loop resolvido
 
-O caminho de sucesso do PE após XUserAddAsync precisa de um XUserHandle válido
-extraído do async block. Retornar S_OK sem handle válido leva a deref de
-ponteiro garbage em 0x14009cd06. Próximo passo: mapear o layout do async block
-(0x38 bytes em 0x1528c1060) e implementar XUserAddResult para popular o
-handle de forma consistente, ou neutralizar a função chamadora 0x14009ccde.
+- O loop infinito em `FUN_14009b320` (helper de iteração de coleção, RVA `0x9b320`)
+  foi neutralizado: a função percorria de `[rcx+0x28]` (início) até `[rcx+0x30]`
+  (fim); quando `fim` era lixo, nunca terminava. Patch da entrada para `ret` (`0xc3`).
+  O patch anterior (em `0x9b2fa`) estava no endereço errado (meio de função).
+- Crashes subsequentes em `0x1400a0c60` / `0x1400a0c83` (`FUN_1400a0c60`,
+  `*param_1 = *param_2` com `param_1` nulo) neutralizados parcialmente
+  (entrada + entrada interior → `ret`).
+- Build e testes verdes: 266 testes `win32-runtime`, `cargo build --bin netherite-run` OK.
+- Próximo bloqueador real: estado ausente do runtime (GDK/COM/WinRT), não mais
+  o spin loop. Resolver exige implementar as interfaces GDK (item 2 do AGENTS.md
+  §14) e subsistemas, não mais neutralização mecânica.
 
 ### Resposta à pergunta "vau demorar pro firsboot?"
 

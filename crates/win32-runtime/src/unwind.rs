@@ -2710,7 +2710,7 @@ mod tests {
         let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         clear_registry();
         HANDLER_CALLS.store(0, std::sync::atomic::Ordering::SeqCst);
-        let handler_address = test_language_handler as usize as u64;
+        let handler_address = test_language_handler as *const () as usize as u64;
         let base = handler_address - 0x1000;
         let mut unwind_info = info(Vec::new(), 0xFF);
         unwind_info.flags = UNW_FLAG_UHANDLER as u8;
@@ -2774,7 +2774,7 @@ mod tests {
         let base = stack.0.as_ptr() as u64;
         let context = Context {
             rsp: base + 0x108,
-            rip: landing as usize as u64,
+            rip: landing as *const () as usize as u64,
             rax: 0x1234,
             ..Context::default()
         };
