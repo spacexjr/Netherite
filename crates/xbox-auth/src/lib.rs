@@ -941,6 +941,42 @@ pub fn active_account(game_dir: &Path) -> Result<Account, AuthError> {
         .find(|account| account.xuid == active)
         .ok_or(AuthError::NoActiveAccount)
 }
+
+/// Generate an XSTS token for the licensing relying party (http://licensing.xboxlive.com).
+/// Returns (user_hash, xsts_token) on success.
+pub fn licensing_xsts_token(game_dir: &Path, client_id: &str) -> Result<(String, String), AuthError> {
+    let account = active_account(game_dir)?;
+    if account.refresh_token.is_empty() {
+        return Err(AuthError::InvalidToken("refresh token ausente"));
+    }
+    let ms = refresh_token(&account.refresh_token, client_id)?;
+    let c = client()?;
+    let user = post_xbox_json(
+        &c,
+        XBOX_USER_AUTH,
+        json!({
+            "Properties": { "AuthMethod": "RPS", "SiteName": "user.auth.xboxlive.com", "RpsTicket": format!("d={}", ms.access_token) },
+            "RelyingParty": "http://auth.xboxlive.com", "TokenType": "JWT"
+        }),
+        "Xbox Live user-auth response",
+    )?;
+    let user_token = str_field(&user, "Token")?.to_owned();
+    let xsts = post_xbox_json(
+        &c,
+        XSTS_AUTH,
+        json!({
+            "Properties": { "SandboxId": "RETAIL", "UserTokens": [&user_token] },
+            "RelyingParty": "http://licensing.xboxlive.com", "TokenType": "JWT"
+        }),
+        "Licensing XSTS response",
+    )?;
+    let xsts_token = str_field(&xsts, "Token")?.to_owned();
+    let xui = xsts
+        .pointer("/DisplayClaims/xui/0")
+        .ok_or(AuthError::InvalidResponse("XSTS DisplayClaims"))?;
+    let user_hash = str_field(xui, "uhs")?.to_owned();
+    Ok((user_hash, xsts_token))
+}
 pub fn account_summaries(game_dir: &Path) -> Result<Vec<AccountSummary>, AuthError> {
     let registry = load_registry(game_dir)?;
     Ok(registry
