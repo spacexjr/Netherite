@@ -944,7 +944,10 @@ pub fn active_account(game_dir: &Path) -> Result<Account, AuthError> {
 
 /// Generate an XSTS token for the licensing relying party (http://licensing.xboxlive.com).
 /// Returns (user_hash, xsts_token) on success.
-pub fn licensing_xsts_token(game_dir: &Path, client_id: &str) -> Result<(String, String), AuthError> {
+pub fn licensing_xsts_token(
+    game_dir: &Path,
+    client_id: &str,
+) -> Result<(String, String), AuthError> {
     let account = active_account(game_dir)?;
     if account.refresh_token.is_empty() {
         return Err(AuthError::InvalidToken("refresh token ausente"));

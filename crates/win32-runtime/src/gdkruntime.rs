@@ -1986,6 +1986,23 @@ unsafe extern "win64" fn store_slot_default(this: *mut c_void) -> i32 {
 #[repr(C)]
 struct StoreContextHandle {
     _dummy: u64,
+    xuid: u64,
+}
+
+// Product query handle (opaque pointer). Returned as a non-null empty handle
+// so the game can enumerate 0 products without dereferencing null.
+#[repr(C)]
+struct StoreProductQueryHandle {
+    _dummy: u64,
+}
+
+static STORE_PRODUCT_QUERY_HANDLE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+
+fn store_product_query_handle_ptr() -> *mut c_void {
+    *STORE_PRODUCT_QUERY_HANDLE.get_or_init(|| {
+        let b = Box::new(StoreProductQueryHandle { _dummy: 0 });
+        Box::leak(b) as *mut StoreProductQueryHandle as *mut c_void as usize
+    }) as *mut c_void
 }
 
 // XStoreGameLicense layout (from xgameruntime/xstore.idl).
@@ -2005,13 +2022,23 @@ struct XStoreGameLicense {
 
 unsafe extern "win64" fn store_slot_0x18(
     _this: *mut c_void,
-    _user: *mut c_void,
+    user: *mut c_void,
     out_ctx: *mut *mut c_void,
 ) -> i32 {
     if out_ctx.is_null() {
         return E_POINTER;
     }
-    let ctx = Box::new(StoreContextHandle { _dummy: 0 });
+    let xuid = if !user.is_null() {
+        unsafe { (user as *const XUserInstance).read_unaligned().xuid }
+    } else {
+        let (gx, _, _) = load_account();
+        gx
+    };
+    eprintln!(
+        "[netherite] XStoreCreateContext: user=0x{:x} xuid={}",
+        user as usize, xuid
+    );
+    let ctx = Box::new(StoreContextHandle { _dummy: 0, xuid });
     unsafe { *out_ctx = Box::leak(ctx) as *mut StoreContextHandle as *mut c_void };
     S_OK
 }
@@ -2160,12 +2187,18 @@ fn try_http_game_license() -> bool {
     let url = "https://licensing.xboxlive.com/";
     match http
         .get(url)
-        .header("Authorization", format!("XBL3.0 x={user_hash};{xsts_token}"))
+        .header(
+            "Authorization",
+            format!("XBL3.0 x={user_hash};{xsts_token}"),
+        )
         .header("x-xbl-contract-version", "1")
         .send()
     {
         Ok(resp) => {
-            eprintln!("[netherite] XStore HTTP licensing: status={}", resp.status());
+            eprintln!(
+                "[netherite] XStore HTTP licensing: status={}",
+                resp.status()
+            );
             // If we got a successful response, consider licensed.
             resp.status().is_success()
         }
@@ -2256,9 +2289,10 @@ unsafe extern "win64" fn store_res_0x30(
 ) -> i32 {
     if !out.is_null() {
         unsafe {
-            *out = std::ptr::null_mut();
+            *out = store_product_query_handle_ptr();
         }
     }
+    let _ = async_block;
     S_OK
 }
 unsafe extern "win64" fn store_res_0x40(
@@ -2268,9 +2302,10 @@ unsafe extern "win64" fn store_res_0x40(
 ) -> i32 {
     if !out.is_null() {
         unsafe {
-            *out = std::ptr::null_mut();
+            *out = store_product_query_handle_ptr();
         }
     }
+    let _ = async_block;
     S_OK
 }
 unsafe extern "win64" fn store_res_0x90(
@@ -2280,9 +2315,10 @@ unsafe extern "win64" fn store_res_0x90(
 ) -> i32 {
     if !out.is_null() {
         unsafe {
-            *out = std::ptr::null_mut();
+            *out = store_product_query_handle_ptr();
         }
     }
+    let _ = async_block;
     S_OK
 }
 unsafe extern "win64" fn store_void_0x98(_this: *mut c_void, _h: *mut c_void) { /* no-op */
