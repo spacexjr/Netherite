@@ -24,6 +24,8 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 
 **Concluído:** análise completa do `Minecraft.Windows.exe` via REA/Ghidra (heap 8G, 19 analisadores desabilitados, ~20 min): **1.051.502 procedimentos**, **95.365 strings**, 10 segmentos em `analysis/reports/exe-overview.json`. Detalhes em `docs/phase2-analysis.md` §4.1.
 
+**2026-12-24 — Hash-map initializer corrigido:** `hook_140077490` corrigido (fator de carga 0x3f800000, máscara 7, 8 baldes, fim +0x80). Boot passa `0x140cba28a` e `0x140cba910`; novo crash em `0x140f2845c` (vtable[0] nula). Build/clippy limpos.
+
 **2026-12-23 — Spin loop resolvido:** o loop infinito em `FUN_14009b320` (helper de iteração de coleção, RVA `0x9b320`) foi neutralizado (patch da entrada para `ret` `0xc3`). O patch anterior (em `0x9b2fa`) estava no endereço errado (meio de função). Crashes subsequentes em `0x1400a0c60` / `0x1400a0c83` neutralizados parcialmente (entrada + entrada interior → `ret`). Build e testes verdes: 266 testes `win32-runtime`, `cargo build --bin netherite-run` OK. Próximo bloqueador real: estado ausente do runtime (GDK/COM/WinRT), não mais o spin loop. Detalhes em `docs/boot-investigation-status.md`.
 
 **Concluído:** xrefs (`analysis/reports/exe-gdk-surface.tsv`) e descompilação das 19 funções + TLS (`analysis/reports/exe-gdk-decompilation.md`). GDK estático **confirmado** (ADR 0002). Loader shim estático com 6 exports de `xgameruntime.dll` + 13 IIDs identificados via `scripts/xbl-thunks.py`.
