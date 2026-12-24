@@ -84,9 +84,23 @@ extern "C" {
 // it, then allocates via 0x14f9a6f70 and calls another garbage global
 // 0x1528d7fa0. Reimplement by allocating `max(rdx,1)` bytes via the runtime
 // heap and skipping the optional global hooks.
-// provenance: reconstructed — evidence: objdump of 0x1409bbf90..0x1409bbfe8.
-extern "win64" fn hook_1409bbf90(_rcx: usize, rdx: usize) -> usize {
+// Additionally, this hook is installed as the target of IAT slot 0x14f99ff70,
+// which is used both for genuine allocations (rcx = global instance) and for
+// destructor/free calls (rcx = object pointer). Only allocate when rcx matches
+// the global instance; otherwise no-op (return 0) to avoid corrupting data.
+// provenance: reconstructed — evidence: objdump of 0x1409bbf90..0x1409bbfe8
+// and 0x140f2d027..0x140f2d0ba.
+extern "win64" fn hook_1409bbf90(rcx: usize, rdx: usize) -> usize {
+    let global = unsafe { *(0x15233e1a8usize as *const usize) };
+    if rcx != global {
+        // destructor/free path: no-op.
+        return 0;
+    }
+    eprintln!("[hook iat] alloc rcx=0x{rcx:x} rdx=0x{rdx:x}");
     let size = if rdx == 0 { 1usize } else { rdx };
+    if size > 0x10000 {
+        return 0;
+    }
     win32_runtime::heap::malloc(size) as usize
 }
 
@@ -508,6 +522,38 @@ extern "win64" fn safe_vtable0(rcx: usize) -> usize {
     }
     eprintln!("[safe_vtable0] rcx=0x{rcx:x} vtable=0x{vtable:x} callee=0x{callee:x} OK");
     callee
+}
+
+// Hook for 0x140f283f0: factory that allocates a 0x48 block with vtable
+// 0x14f0bf2c0 and optional [rsi+0x40] callback (null in our env).
+// Reimplement: allocate, set vtable, zero +0x40, return. Skip the callback.
+// provenance: reconstructed — evidence: disassembly of 0x140f283f0.
+extern "win64" fn hook_140f283f0(rcx: usize) -> usize {
+    let block = win32_runtime::heap::malloc(0x48) as usize;
+    if block == 0 {
+        return 0;
+    }
+    unsafe {
+        std::ptr::write_bytes(block as *mut u8, 0, 0x48);
+        *(block as *mut usize) = 0x14f0bf2c0usize; // vtable
+    }
+    block
+}
+
+// Hook for 0x140f28670: factory analogous to 0x140f283f0. Allocates a 0x48
+// block with vtable 0x14f0bf2f0 and optional [rsi+0x40] callback (null in our
+// env). Reimplement: allocate, set vtable, zero +0x40, return. Skip callback.
+// provenance: reconstructed — evidence: disassembly of 0x140f28670..0x140f286e6.
+extern "win64" fn hook_140f28670(rcx: usize) -> usize {
+    let block = win32_runtime::heap::malloc(0x48) as usize;
+    if block == 0 {
+        return 0;
+    }
+    unsafe {
+        std::ptr::write_bytes(block as *mut u8, 0, 0x48);
+        *(block as *mut usize) = 0x14f0bf2f0usize; // vtable
+    }
+    block
 }
 
 // Hook for 0x14e967d20: per-thread TLS block initializer that crashes in rep stosb
@@ -1573,6 +1619,82 @@ fn main() {
             "[run.rs] patched 0x{:x} (image+0x9fe10) with hook3",
             target_addr3
         );
+
+        // Hook 0x140f283f0: factory that calls [rsi+0x40]'s vtable[0]
+        // which is null/uninitialized in our environment (crash rip=0x0).
+        // Reimplement: allocate 0x48 block, set vtable, zero +0x40, return.
+        // provenance: reconstructed — evidence: disassembly of 0x140f283f0.
+        let target_addr4 = mapped.base() + 0xf283f0;
+        let page_start4 = (target_addr4 & !0xfff) as usize;
+        unsafe { mprotect(page_start4, 0x2000, 7) };
+        let hook_addr4 = hook_140f283f0 as *const () as usize;
+        unsafe {
+            let ptr = target_addr4 as *mut u8;
+            ptr.write(0x48);
+            ptr.add(1).write(0xb8);
+            (ptr.add(2) as *mut u64).write(hook_addr4 as u64);
+            ptr.add(10).write(0xff);
+            ptr.add(11).write(0xe0);
+        }
+        eprintln!(
+            "[run.rs] patched 0x{:x} (image+0xf283f0) with hook4",
+            target_addr4
+        );
+
+        // Patch 0x140f28445: make the `je` (0x74) an unconditional `jmp`
+        // (0xeb) so the null vtable[0] call at 0x140f2845c is skipped when
+        // [rsi+0x40] is not initialized. provenance: debugging aid.
+        {
+            let addr = mapped.base() + 0xf28445;
+            let page = (addr & !0xfff) as usize;
+            unsafe { mprotect(page, 0x2000, 7) };
+            unsafe { *(addr as *mut u8) = 0xeb };
+            eprintln!("[run.rs] patched 0x{:x} (image+0xf28445) je->jmp", addr);
+        }
+
+        // Hook 0x140f28670: factory analogous to 0x140f283f0.
+        // provenance: reconstructed — evidence: disassembly of 0x140f28670.
+        {
+            let target_addr = mapped.base() + 0xf28660;
+            let page = (target_addr & !0xfff) as usize;
+            unsafe { mprotect(page, 0x2000, 7) };
+            let hook_addr = hook_140f28670 as *const () as usize;
+            unsafe {
+                let ptr = target_addr as *mut u8;
+                ptr.write(0x48);
+                ptr.add(1).write(0xb8);
+                (ptr.add(2) as *mut u64).write(hook_addr as u64);
+                ptr.add(10).write(0xff);
+                ptr.add(11).write(0xe0);
+            }
+            eprintln!(
+                "[run.rs] patched 0x{:x} (image+0xf28660) with hook",
+                target_addr
+            );
+        }
+        // Patch 0x140f286b5: make the `je` (0x74) an unconditional `jmp`
+        // (0xeb) so the null vtable[0] call is skipped when [rsi+0x40] is
+        // not initialized. provenance: debugging aid.
+        {
+            let addr = mapped.base() + 0xf286b5;
+            let page = (addr & !0xfff) as usize;
+            unsafe { mprotect(page, 0x2000, 7) };
+            unsafe { *(addr as *mut u8) = 0xeb };
+            eprintln!("[run.rs] patched 0x{:x} (image+0xf286b5) je->jmp", addr);
+        }
+
+        // Patch IAT slot 0x14f99ff70: it points to 0x14eea64f0 (int3 trap).
+        // Redirect to hook_1409bbf90 (alloc2) so the allocator calls in
+        // 0x140f2ca0c and the callback paths succeed.
+        // provenance: reconstructed — evidence: .rdata at 0x14f99ff70.
+        {
+            let slot = mapped.base() + 0xf99ff70;
+            let page = (slot & !0xfff) as usize;
+            unsafe { mprotect(page, 0x2000, 7) };
+            let hook_addr = hook_1409bbf90 as *const () as usize;
+            unsafe { *(slot as *mut u64) = hook_addr as u64 };
+            eprintln!("[run.rs] patched IAT slot 0x{:x} -> hook_1409bbf90", slot);
+        }
 
         // Trampolino + hook for 0x1409bb7e0: TLS-pointer access (gs:[0x58])
         // faults on threads that lack a TEB. Install a per-thread TEB + TLS

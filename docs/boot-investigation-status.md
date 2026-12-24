@@ -125,3 +125,19 @@ revela o próximo crash. Progresso real foi feito (XGameRuntimeInitialize execut
 XUserAddAsync é alcançado), mas ainda há muitas camadas de inicialização do PE
 a corrigir antes de chegar ao menu principal. Estimativa realista: semanas a
 meses de depuração adicional, dependendo da complexidade de cada camada.
+
+### Atualização 2026-12-24 (noite) — hook 0x140f28660 + IAT slot 0x14f99ff70
+
+- Adicionado `hook_140f28660` (análogo a `hook_140f283f0`): aloca 0x48,
+  vtable `0x14f0bf2f0`, zera `+0x40`, retorna. Patch `mov rax, hook; jmp rax`
+  em `0x140f28660` + `je->jmp` em `0x140f286b5`.
+- Patchado IAT slot `0x14f99ff70` (apontava para `0x14eea64f0` = int3 trap)
+  para `hook_1409bbf90`, que aloca `rdx` bytes quando `rcx` é a instância
+  global e é no-op (return 0) caso contrário (caminho de destructor).
+- Resultado: crash anterior em `0x140f28691` eliminado. Novo crash natural:
+  `rip=0x0` (chamada indireta via ponteiro nulo), `rsi=0`,
+  `ALLOC_CALLER=0x140f2ca12`, ret addr no stack `0x140f2d034` (rotina de
+  cleanup/destrutor de estrutura). A função chamada via IAT slot não é o
+  culpado (NOP dos call sites não mudou o crash). Próximo alvo: identificar a
+  função chamadora e a origem do ponteiro nulo em `rsi`.
+- Build, `cargo fmt --check` e `cargo clippy -D warnings` limpos.

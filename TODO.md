@@ -15,7 +15,7 @@ Contrato operacional: [`AGENTS.md`](AGENTS.md). Estado técnico detalhado: [`doc
 - [x] Fase 3 — Primeiro protótipo (workspace + parser + CLI funcionando)
 - [ ] Fase 4 — Portabilidade de APIs (**parcial**: 14 IIDs/82 thunks, `QueryApiImpl` e 9 vtables registradas (XUser, oculta, Xbl, XStore, XPackage, IXSystemImpl5, B884 e 7 genéricas); exports e interfaces restantes pendentes)
 - [ ] Fase 5 — Xbox Live / autenticação (**backend Rust integrado ao CLI; validação com Client ID próprio pendente após HTTP 403 em Minecraft Services**)
-- [ ] Fase 6 — ELF nativo (**em andamento**: PE mapeado/relocado/protegido e `netherite-run` para no entry point)
+- [ ] Fase 6 — ELF nativo (**em andamento**: PE mapeado/relocado/protegido e `netherite-run` para no entry point; boot whack-a-mole: crashes em 0x140cba28a/0x140cba910/0x140f28691 resolvidos; novo crash natural rip=0x0 em rotina de cleanup, ALLOC_CALLER=0x140f2ca12)
 - [ ] Fase 7 — Validação final
 
 > Estado detalhado e honesto por componente: [`docs/limitations.md`](docs/limitations.md).
