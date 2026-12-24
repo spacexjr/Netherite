@@ -2198,7 +2198,9 @@ unsafe extern "win64" fn store_async_0x158(
 unsafe extern "win64" fn store_async_0x188(
     _this: *mut c_void,
     _ctx: *mut c_void,
-    _id: *const u8,
+    _store_id: *const u8,
+    _name: *const u8,
+    _extended_json_data: *const u8,
     async_block: *mut c_void,
 ) -> i32 {
     unsafe { schedule_store_async(async_block) }
@@ -2206,7 +2208,6 @@ unsafe extern "win64" fn store_async_0x188(
 unsafe extern "win64" fn store_async_0x198(
     _this: *mut c_void,
     _ctx: *mut c_void,
-    _id: *const u8,
     async_block: *mut c_void,
 ) -> i32 {
     unsafe { schedule_store_async(async_block) }
@@ -2353,6 +2354,7 @@ unsafe extern "win64" fn store_bool_0x218(
     _this: *mut c_void,
     _ctx: *mut c_void,
     _token: u64,
+    _wait: u8,
 ) -> u8 {
     1
 } // TRUE
