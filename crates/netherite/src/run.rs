@@ -1497,66 +1497,6 @@ fn main() {
         // the loop; the collection is left unprocessed.
         // provenance: debugging aid — evidence: gdb backtrace RIP=0x14009b36b.
         // Neutralise the collection-iteration helper at 0x14009b320 (entry).
-        // The function processes a collection from [rcx+0x28] (start) to
-        // [rcx+0x30] (end); when `end` is garbage it never terminates.
-        // Patching the entry (0x9b320) to `ret` skips the whole function.
-        // provenance: debugging aid — evidence: gdb RIP=0x14009b36b,
-        // disassembly shows entry at 0x9b320 (push r14; push rsi; ...).
-        let entry_addr = mapped.base() as usize + 0x9b320;
-        let page = entry_addr & !0xfff;
-        unsafe { mprotect(page, 0x1000, 7) };
-        unsafe { *(entry_addr as *mut u8) = 0xc3 };
-        // Restore the je at 0x9b35b in case a previous run changed it.
-        let je_addr = mapped.base() as usize + 0x9b35b;
-        unsafe { *(je_addr as *mut u8) = 0x74 };
-        unsafe { mprotect(page, 0x1000, 5) };
-        eprintln!(
-            "[run.rs] patched loop helper entry 0x{:x} -> ret (byte=0x{:02x})",
-            entry_addr,
-            unsafe { *(entry_addr as *const u8) }
-        );
-
-        // Neutralise the function at 0x1400a0c60 that crashes on a null store
-        // (mov [rcx], eax with rcx=0, rip=0x1400a0c83). Patching the entry
-        // (0xa0c60) to `ret` skips it.
-        // provenance: debugging aid — evidence: crash log rip=0x1400a0c83.
-        let a0_addr = mapped.base() as usize + 0xa0c60;
-        let a0_page = a0_addr & !0xfff;
-        unsafe { mprotect(a0_page, 0x1000, 7) };
-        unsafe { *(a0_addr as *mut u8) = 0xc3 };
-        unsafe { mprotect(a0_page, 0x1000, 5) };
-        eprintln!("[run.rs] patched 0xa0c60 -> ret (byte=0x{:02x})", unsafe {
-            *(a0_addr as *const u8)
-        });
-
-        // Execution still reaches 0xa0c83 (interior entry, rsp = caller's
-        // return address). Patch it to `ret` (0xc3) so it returns to the
-        // caller without running the stores.
-        // provenance: debugging aid — evidence: crash rip=0x1400a0c83/0x88.
-        let mid_addr = mapped.base() as usize + 0xa0c83;
-        let mid_page = mid_addr & !0xfff;
-        unsafe { mprotect(mid_page, 0x1000, 7) };
-        unsafe { *(mid_addr as *mut u8) = 0xc3 };
-        unsafe { mprotect(mid_page, 0x1000, 5) };
-        eprintln!(
-            "[run.rs] patched interior entry 0xa0c83 -> ret (byte=0x{:02x})",
-            unsafe { *(mid_addr as *const u8) }
-        );
-        // Neutralise the string-clear helper at 0x14009c3f0 that crashes on a
-        // garbage `this` pointer (rcx). Returning immediately avoids the
-        // SIGSEGV while leaving the (possibly stale) buffer in place.
-        // provenance: debugging aid — evidence: crash rip=0x14009c3f5.
-        let sc_addr = mapped.base() as usize + 0x9c3f0;
-        let sc_page = sc_addr & !0xfff;
-        unsafe { mprotect(sc_page, 0x1000, 7) };
-        unsafe { *(sc_addr as *mut u8) = 0xc3 };
-        let rb = unsafe { *(sc_addr as *const u8) };
-        unsafe { mprotect(sc_page, 0x1000, 5) };
-        eprintln!(
-            "[run.rs] patched string-clear at 0x{:x}, readback=0x{rb:02x}",
-            sc_addr
-        );
-
         // Connect graphics, audio and input subsystems before entering the PE.
         println!("\n## Subsystems\n");
         match graphics::GraphicsContext::new_auto(640, 480) {
@@ -1852,67 +1792,6 @@ fn main() {
         eprintln!(
             "[run.rs] patched 0x{:x} (image+0x76d50) with hook",
             original_76d50
-        );
-
-        // Bulk-patch all functions whose RVA falls in ranges that have been
-        // implicated in the allocator-call chain (0x99xxx, 0x9axxx, 0x9dxxx,
-        // 0xeexxx, 0x110xxx, 0x135xxx, 0x149xxx). Patching every such function
-        // to `ret` avoids the whack-a-mole of one caller at a time.
-        // provenance: debugging aid — evidence: repeated ALLOC_CALLER in these ranges.
-        let pdata_rva: usize = 0x12bdf000;
-        let pdata_size: usize = 0xb59b78;
-        let pdata_ptr = (mapped.base() as usize) + pdata_rva;
-        let mut bulk_count = 0usize;
-        let ranges: &[(usize, usize)] = &[
-            (0x73000, 0x74000),
-            (0x74000, 0x75000),
-            (0x75000, 0x76000),
-            (0x7e000, 0x7f000),
-            (0x99000, 0x9b000),
-            (0x9d000, 0x9e000),
-            (0xaa000, 0xab000),
-            (0xee000, 0xef000),
-            (0x110000, 0x111000),
-            (0x135000, 0x136000),
-            (0x149000, 0x14a000),
-            (0x7e0000, 0x7e4000),
-            (0x810000, 0x820000),
-            (0xad0000, 0xae0000),
-            (0xcb0000, 0xcc0000),
-            (0xcc0000, 0xcd0000),
-            (0x100000, 0xee0000),
-            (0xf20000, 0xf30000),
-            (0x10e0000, 0x10f0000),
-            (0x1710000, 0x1720000),
-            (0x1a40000, 0x1a50000),
-            (0x1ac0000, 0x1ad0000),
-            (0x1be0000, 0x1bf0000),
-            (0x1ee0000, 0x1ef0000),
-            (0x2010000, 0x2020000),
-            (0x20d0000, 0x20e0000),
-        ];
-        let n_entries = pdata_size / 12;
-        for i in 0..n_entries {
-            let o = pdata_ptr + i * 12;
-            let begin = unsafe { *(o as *const u32) } as usize;
-            // end = *(o+4); unwind = *(o+8);
-            let in_range = ranges.iter().any(|&(lo, hi)| begin >= lo && begin < hi);
-            if !in_range {
-                continue;
-            }
-            // Do not neutralise WinMain (0x140074fd0) — it must run.
-            if begin == 0x74fd0 {
-                continue;
-            }
-            let fn_addr = mapped.base() as usize + begin;
-            let page = fn_addr & !0xfff;
-            unsafe { mprotect(page, 0x2000, 7) };
-            unsafe { (fn_addr as *mut u8).write(0xc3) };
-            bulk_count += 1;
-        }
-        eprintln!(
-            "[run.rs] bulk-patched {} functions in implicated ranges to ret",
-            bulk_count
         );
 
         // REMOVED (2026-12-22): neutralisation of 0xaa840 — testing whether the
@@ -4223,26 +4102,6 @@ fn main() {
         eprintln!("[run.rs] _DAT_1528766b8 = {} before entry", unsafe {
             *(0x1528766b8usize as *const u32)
         });
-        // Late diagnostic: one-shot int3 breakpoints (after all patches).
-        {
-            use std::sync::atomic::Ordering as AOrd;
-            let targets = [0x14007a7e0usize, 0x14e938e54usize];
-            for (i, &t) in targets.iter().enumerate() {
-                let slot = 2 + i; // use slots 2,3
-                let addr = mapped.base() as usize + (t - 0x140000000);
-                let page = addr & !0xfff;
-                unsafe { mprotect(page, 0x2000, 7) };
-                let orig = unsafe { *(addr as *const u8) };
-                segv::BREAK_ORIGINALS[slot].store(orig, AOrd::Relaxed);
-                unsafe { *(addr as *mut u8) = 0xcc };
-                unsafe { mprotect(page, 0x2000, 5) };
-                segv::BREAK_TARGETS[slot].store(addr as u64, AOrd::Relaxed);
-                eprintln!(
-                    "[run.rs] late int3 bp {} at 0x{:x} (orig 0x{:02x})",
-                    slot, addr, orig
-                );
-            }
-        }
         eprintln!("[run.rs] about to call entry point");
         let code = unsafe { mapped.call_entry() };
         println!("entry point returned {code} (0x{code:x})");
