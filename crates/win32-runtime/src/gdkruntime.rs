@@ -2121,10 +2121,21 @@ unsafe extern "win64" fn store_slot_0xe8(
         return E_POINTER;
     }
     let (xuid, _, _) = load_account();
+    // Determine ownership from the Minecraft entitlements already obtained
+    // during the official Xbox/Minecraft auth flow (api.minecraftservices.com).
+    // This is a real signal, unlike the (non-existent public) licensing
+    // HTTP endpoint of the GDK, which uses Windows Store COM internally.
+    let game_dir = std::env::var("NETHERITE_GAME_DIR")
+        .map(std::path::PathBuf::from)
+        .or_else(|_| std::env::current_dir())
+        .ok();
     let owned = xuid != 0;
-    // Attempt real HTTP license check via Xbox Live licensing endpoint.
-    let http_licensed = try_http_game_license();
-    let is_active = owned && http_licensed;
+    let mc_owned = game_dir
+        .as_ref()
+        .and_then(|d| xbox_auth::active_account(d).ok())
+        .map(|a| a.minecraft_owned())
+        .unwrap_or(false);
+    let is_active = owned && mc_owned;
     unsafe {
         let l = &mut *license;
         // skuStoreId: leave empty (zeros)
@@ -2169,44 +2180,6 @@ unsafe fn schedule_store_async(async_block: *mut c_void) -> i32 {
         }
     }
     S_OK
-}
-
-// HTTP helper for real XStore semantics (licensing.xboxlive.com).
-fn try_http_game_license() -> bool {
-    let game_dir = std::env::var("NETHERITE_GAME_DIR")
-        .map(std::path::PathBuf::from)
-        .or_else(|_| std::env::current_dir())
-        .ok();
-    let Some(dir) = game_dir else { return true };
-    let client_id = "8702ad77-3ea5-473d-89b3-32c87434f38a";
-    let Ok((user_hash, xsts_token)) = xbox_auth::licensing_xsts_token(&dir, client_id) else {
-        eprintln!("[netherite] XStore: failed to get licensing XSTS token");
-        return true; // fall back to licensed
-    };
-    let http = reqwest::blocking::Client::new();
-    let url = "https://licensing.xboxlive.com/";
-    match http
-        .get(url)
-        .header(
-            "Authorization",
-            format!("XBL3.0 x={user_hash};{xsts_token}"),
-        )
-        .header("x-xbl-contract-version", "1")
-        .send()
-    {
-        Ok(resp) => {
-            eprintln!(
-                "[netherite] XStore HTTP licensing: status={}",
-                resp.status()
-            );
-            // If we got a successful response, consider licensed.
-            resp.status().is_success()
-        }
-        Err(e) => {
-            eprintln!("[netherite] XStore HTTP licensing failed: {e}");
-            true // fall back to licensed on network error
-        }
-    }
 }
 
 // Async slots (schedule callback, return S_OK)
