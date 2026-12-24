@@ -107,6 +107,17 @@ análogo ao que já era feito para rsi/rdi.
   o spin loop. Resolver exige implementar as interfaces GDK (item 2 do AGENTS.md
   §14) e subsistemas, não mais neutralização mecânica.
 
+### Atualização 2026-12-24 — Hash-map initializer corrigido
+
+- Corrigido `hook_140077490` (inicializador do hash-map em `0x140077490`) para coincidir com a descompilação original:
+  - `map+0` (fator de carga) era `FAKE_VT`; agora `0x3f800000` (1.0f).
+  - `map+0x30` (máscara) era ponteiro de `libc_mmap`; agora `7`.
+  - `map+0x38` (número de baldes) era o mesmo ponteiro; agora `8`.
+  - `map+0x20`/`+0x28` (fim) usavam `rbx.wrapping_sub(0x80)`; agora `rbx + 0x80`.
+- Resultado: o boot passa os crashes de hash-map em `0x140cba28a` e `0x140cba910`.
+- Novo crash natural: `rip=0x0` (chamada indireta de `vtable[0]` nula) em `0x140f2845c`, `ALLOC_CALLER=0x140f28421`. Subsistema diferente, próximo alvo whack-a-mole.
+- Build, `cargo fmt --check` e `cargo clippy -D warnings` limpos.
+
 ### Resposta à pergunta "vau demorar pro firsboot?"
 
 Sim, vai demorar. O projeto está na fase "whack-a-mole": cada função corrigida

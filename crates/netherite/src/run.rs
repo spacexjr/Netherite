@@ -698,7 +698,7 @@ extern "win64" fn hook_140077490(rcx: usize, rdx: usize) -> usize {
         vt
     };
     unsafe {
-        *(map as *mut usize) = vt;
+        *(map as *mut u32) = 0x3f800000; // max load factor 1.0f
     }
     // Zero 16 bytes at map+8.
     unsafe {
@@ -719,10 +719,10 @@ extern "win64" fn hook_140077490(rcx: usize, rdx: usize) -> usize {
         std::ptr::write_bytes((map + 0x18) as *mut u8, 0, 16);
         let fp = libc_mmap(0x1000);
         unsafe { std::ptr::write_bytes(fp, 0xc3, 0x1000) };
-        *(map as *mut u64).add(5) = 0; // map+0x28
-        *(map as *mut u64).add(6) = fp as u64; // map+0x30 -> fake vt (was 7)
-        *(map as *mut u64).add(7) = fp as u64; // map+0x38 -> fake vt (was 8)
-                                               // map+0 already set to FAKE_VT above; do not overwrite.
+        *(map as *mut u64).add(5) = 0; // map+0x28 (overwritten later)
+        *(map as *mut u64).add(6) = 7; // map+0x30 -> mask (8 buckets)
+        *(map as *mut u64).add(7) = 8; // map+0x38 -> bucket count
+                                       // map+0 already set to FAKE_VT above; do not overwrite.
     }
     // Allocate 0x80 bytes for the bucket array (second alloc).
     let rbx = win32_runtime::heap::malloc(0x80) as usize;
@@ -737,8 +737,8 @@ extern "win64" fn hook_140077490(rcx: usize, rdx: usize) -> usize {
             *(rbx as *mut usize).add(i) = rdi;
         }
         *(map as *mut usize).add(3) = rbx; // map+0x18 = rbx
-        *(map as *mut usize).add(4) = rbx.wrapping_sub(0x80); // map+0x20
-        *(map as *mut usize).add(5) = rbx.wrapping_sub(0x80); // map+0x28
+        *(map as *mut usize).add(4) = rbx + 0x80; // map+0x20 = rbx+0x80
+        *(map as *mut usize).add(5) = rbx + 0x80; // map+0x28 = rbx+0x80
         *(rbx as *mut usize) = map; // rbx[0] = map (back-ref)
         *(rbx as *mut usize).add(1) = rdi; // rbx[8] = rdi
     }
