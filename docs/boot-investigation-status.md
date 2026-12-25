@@ -141,3 +141,21 @@ meses de depuração adicional, dependendo da complexidade de cada camada.
   culpado (NOP dos call sites não mudou o crash). Próximo alvo: identificar a
   função chamadora e a origem do ponteiro nulo em `rsi`.
 - Build, `cargo fmt --check` e `cargo clippy -D warnings` limpos.
+
+## 2026-12-25 — Guard-dispatch revert + hash-map/table hooks
+
+- Revertido o patch do IAT slot `0x14f99ff70` (era guard-dispatch `jmp rax`,
+  não int3 trap). O patch anterior substituía o guard-dispatch por um allocator,
+  quebrando todos os call sites de destructor/free (`vtable[4]`) e causando
+  `rip=0x0`.
+- NOPados 13 call sites de destructor na rotina de cleanup `0x140f2ca0c..0x140f2d1fc`.
+- Adicionado `hook_1400aa840`: hash-map lookup retorna 0 quando `buckets`
+  (`map+0x18`) é null (em vez de fault em `0x1400aa94a`).
+- Adicionado `hook_1404f8f80`: hash-table find/insert retorna 0 quando a
+  struct (`rcx+0x8`) ou `buckets` (`+0x18`) é null (em vez de fault em
+  `0x1404f8fd0`).
+- `hook_1409bbf90` agora zera a memória alocada (calloc-like), de modo que
+  tabelas hash não inicializadas tenham `buckets=null` e sejam tratadas pelos
+  hooks acima.
+- Boot roda sem crash por 30 s (watchdog/input polling). 267 testes
+  `win32-runtime` passam; clippy e fmt limpos. Commit `6e578a8`.
