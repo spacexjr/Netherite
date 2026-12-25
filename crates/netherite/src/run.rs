@@ -34,6 +34,8 @@ static TRAMPOLINE_9BB7E0: AtomicUsize = AtomicUsize::new(0);
 static TRAMPOLINE_72BD20: AtomicUsize = AtomicUsize::new(0);
 static TRAMPOLINE_76960: AtomicUsize = AtomicUsize::new(0);
 static TRAMPOLINE_76D50: AtomicUsize = AtomicUsize::new(0);
+static TRAMPOLINE_AA840: AtomicUsize = AtomicUsize::new(0);
+static TRAMPOLINE_4F8F80: AtomicUsize = AtomicUsize::new(0);
 
 // Reimplemented allocator. Mimics the original 0x14072bd20: allocates a 0x58-byte
 // block, initializes its first fields and registers it in the PE's static TLS
@@ -101,7 +103,52 @@ extern "win64" fn hook_1409bbf90(rcx: usize, rdx: usize) -> usize {
     if size > 0x10000 {
         return 0;
     }
-    win32_runtime::heap::malloc(size) as usize
+    let p = win32_runtime::heap::malloc(size) as usize;
+    if p != 0 {
+        unsafe { core::ptr::write_bytes(p as *mut u8, 0, size) };
+    }
+    p
+}
+
+// Hook for hash-map lookup 0x1400aa840: if buckets (map+0x18) is null,
+// return 0 (not found) instead of faulting. Otherwise trampoline to original.
+// provenance: debugging aid — evidence: crash rip=0x1400aa94a.
+extern "win64" fn hook_1400aa840(rcx: usize, rdx: usize, r8: usize) -> usize {
+    let buckets = unsafe { *((rcx as *const u8).add(0x18) as *const usize) };
+    if buckets == 0 {
+        return 0;
+    }
+    let tramp = TRAMPOLINE_AA840.load(std::sync::atomic::Ordering::SeqCst);
+    if tramp == 0 {
+        return 0;
+    }
+    let f: extern "win64" fn(usize, usize, usize) -> usize = unsafe { core::mem::transmute(tramp) };
+    f(rcx, rdx, r8)
+}
+
+// Hook for hash-table find/insert 0x1404f8f80: if the hash-table struct
+// (rcx+0x8) or its buckets (+0x18) is null/invalid, return 0 (failure)
+// instead of faulting. Combined with zeroed allocations (calloc) this
+// covers all hash tables allocated via hook_1409bbf90.
+// provenance: debugging aid — evidence: crash rip=0x1404f8fd0.
+extern "win64" fn hook_1404f8f80(rcx: usize, rdx: usize, r8: usize) -> usize {
+    if rcx == 0 {
+        return 0;
+    }
+    let r9 = unsafe { *((rcx as *const u8).add(0x8) as *const usize) };
+    if r9 == 0 {
+        return 0;
+    }
+    let buckets = unsafe { *((r9 as *const u8).add(0x18) as *const usize) };
+    if buckets == 0 {
+        return 0;
+    }
+    let tramp = TRAMPOLINE_4F8F80.load(std::sync::atomic::Ordering::SeqCst);
+    if tramp == 0 {
+        return 0;
+    }
+    let f: extern "win64" fn(usize, usize, usize) -> usize = unsafe { core::mem::transmute(tramp) };
+    f(rcx, rdx, r8)
 }
 
 // Hook for 0x1409bc010 (free2): counterpart to alloc2. Reimplement with Rust free.
@@ -1683,17 +1730,125 @@ fn main() {
             eprintln!("[run.rs] patched 0x{:x} (image+0xf286b5) je->jmp", addr);
         }
 
-        // Patch IAT slot 0x14f99ff70: it points to 0x14eea64f0 (int3 trap).
-        // Redirect to hook_1409bbf90 (alloc2) so the allocator calls in
-        // 0x140f2ca0c and the callback paths succeed.
-        // provenance: reconstructed — evidence: .rdata at 0x14f99ff70.
+        // Leave IAT slot 0x14f99ff70 as the original guard-dispatch thunk
+        // (0x14eea64f0 = `jmp rax`). The previous patch replaced the whole
+        // guard-dispatch with hook_1409bbf90 (an allocator), which broke every
+        // destructor/free call site that goes through the slot (vtable[4] etc.)
+        // and produced rip=0x0 crashes. hook_1409bbf90 is still installed at
+        // 0x1409bbf90 separately, so allocator calls work via guard-dispatch.
+        eprintln!("[run.rs] IAT slot 0x14f99ff70 left as original guard-dispatch thunk");
+
+        // Hook hash-map lookup 0x1400aa840: if buckets (map+0x18) is null,
+        // return 0 (not found) instead of faulting at 0x1400aa94a.
+        // provenance: debugging aid — evidence: crash rip=0x1400aa94a, rdi=0x1528e4090.
         {
-            let slot = mapped.base() + 0xf99ff70;
-            let page = (slot & !0xfff) as usize;
+            let original_addr = mapped.base() as usize + 0xaa840usize;
+            let page = (original_addr & !0xfff) as usize;
             unsafe { mprotect(page, 0x2000, 7) };
-            let hook_addr = hook_1409bbf90 as *const () as usize;
-            unsafe { *(slot as *mut u64) = hook_addr as u64 };
-            eprintln!("[run.rs] patched IAT slot 0x{:x} -> hook_1409bbf90", slot);
+            let saved: [u8; 12] = unsafe {
+                let mut b = [0u8; 12];
+                for i in 0..12usize {
+                    b[i] = *(original_addr as *const u8).add(i);
+                }
+                b
+            };
+            let tramp = unsafe {
+                let p = libc_mmap(0x1000);
+                for i in 0..12usize {
+                    p.add(i).write(saved[i]);
+                }
+                p.add(12).write(0x48);
+                p.add(13).write(0xb8);
+                (p.add(14) as *mut u64).write((original_addr + 12) as u64);
+                p.add(22).write(0xff);
+                p.add(23).write(0xe0);
+                p
+            };
+            TRAMPOLINE_AA840.store(tramp as usize, std::sync::atomic::Ordering::SeqCst);
+            let hook_addr = hook_1400aa840 as *const () as usize;
+            unsafe {
+                let ptr = original_addr as *mut u8;
+                ptr.write(0x48);
+                ptr.add(1).write(0xb8);
+                (ptr.add(2) as *mut u64).write(hook_addr as u64);
+                ptr.add(10).write(0xff);
+                ptr.add(11).write(0xe0);
+            }
+            eprintln!(
+                "[run.rs] patched 0x{:x} (image+0xaa840) hash-map lookup hook",
+                original_addr
+            );
+        }
+
+        // Hook hash-table find/insert 0x1404f8f80 (buckets may be uninitialized).
+        {
+            let original_addr = mapped.base() as usize + 0x4f8f80usize;
+            let page = (original_addr & !0xfff) as usize;
+            unsafe { mprotect(page, 0x2000, 7) };
+            let saved: [u8; 8] = unsafe {
+                let mut b = [0u8; 8];
+                for i in 0..8usize {
+                    b[i] = *(original_addr as *const u8).add(i);
+                }
+                b
+            };
+            let tramp = unsafe {
+                let p = libc_mmap(0x1000);
+                for i in 0..8usize {
+                    p.add(i).write(saved[i]);
+                }
+                p.add(8).write(0x48);
+                p.add(9).write(0xb8);
+                (p.add(10) as *mut u64).write((original_addr + 8) as u64);
+                p.add(18).write(0xff);
+                p.add(19).write(0xe0);
+                p
+            };
+            TRAMPOLINE_4F8F80.store(tramp as usize, std::sync::atomic::Ordering::SeqCst);
+            let hook_addr = hook_1404f8f80 as *const () as usize;
+            unsafe {
+                let ptr = original_addr as *mut u8;
+                ptr.write(0x48);
+                ptr.add(1).write(0xb8);
+                (ptr.add(2) as *mut u64).write(hook_addr as u64);
+                ptr.add(10).write(0xff);
+                ptr.add(11).write(0xe0);
+            }
+            eprintln!(
+                "[run.rs] patched 0x{:x} (image+0x4f8f80) hash-table hook",
+                original_addr
+            );
+        }
+
+        // Patch the 4 destructor call sites in the cleanup routine
+        // (0x140f2d02e, 0x140f2d05f, 0x140f2d089, 0x140f2d0ba) to nop.
+        // They call vtable[4] (destructor) via guard-dispatch; when vtable[4]
+        // is null (uninitialized objects) this faults at rip=0x0.
+        // provenance: debugging aid — evidence: objdump 0x140f2c900..0x140f2d100.
+        for &rva in &[
+            0xf2cfa7u32,
+            0xf2cffdu32,
+            0xf2d02eu32,
+            0xf2d05fu32,
+            0xf2d089u32,
+            0xf2d0bau32,
+            0xf2d0e4u32,
+            0xf2d10eu32,
+            0xf2d138u32,
+            0xf2d169u32,
+            0xf2d19au32,
+            0xf2d1cbu32,
+            0xf2d1fcu32,
+        ] {
+            let addr = mapped.base() as usize + rva as usize;
+            let page = (addr & !0xfff) as usize;
+            unsafe { mprotect(page, 0x2000, 7) };
+            unsafe {
+                for i in 0..6usize {
+                    *(addr as *mut u8).add(i) = 0x90;
+                }
+            }
+            eprintln!("[run.rs] nopped destructor call site at 0x{:x}", addr);
         }
 
         // Trampolino + hook for 0x1409bb7e0: TLS-pointer access (gs:[0x58])
