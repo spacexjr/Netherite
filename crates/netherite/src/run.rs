@@ -169,6 +169,43 @@ extern "win64" fn hook_1404f8a80(_rcx: usize, _rdx: usize, _r8: usize, _r9: usiz
     0.0
 }
 
+// Reimplemented TLS helper at image+0x9bbc50.
+extern "win64" fn hook_tls_helper_9bbc50(_rcx: usize, dl: u8) -> u8 {
+    eprintln!("[hook_tls] entered dl=0x{dl:x}");
+    if win32_runtime::teb::teb_address() == 0 {
+        let _ = win32_runtime::teb::install_thread();
+    }
+    let sp = win32_runtime::tls::slots_ptr();
+    let teb = win32_runtime::teb::teb_address();
+    if teb != 0 && sp != 0 {
+        win32_runtime::teb::set_thread_local_storage_pointer(sp);
+    }
+    if teb == 0 {
+        return 0;
+    }
+    let tls_index = unsafe { *(0x1528767c8usize as *const u32) } as usize;
+    let tls_array = unsafe { *((teb as usize + 0x58) as *const u64) } as *mut usize;
+    if tls_array.is_null() {
+        return 0;
+    }
+    let slot = unsafe { tls_array.add(tls_index) };
+    let mut slot_ptr = unsafe { *slot };
+    if slot_ptr == 0 {
+        let block = win32_runtime::heap::malloc(0xd00) as usize;
+        if block == 0 {
+            return 0;
+        }
+        unsafe { core::ptr::write_bytes(block as *mut u8, 0, 0xd00) };
+        slot_ptr = block;
+        unsafe { *slot = slot_ptr };
+    }
+    let old = unsafe { *((slot_ptr + 0xcb0) as *const u8) };
+    eprintln!("[hook_tls] slot_ptr=0x{slot_ptr:x} old=0x{old:x} -> writing dl");
+    unsafe { *((slot_ptr + 0xcb0) as *mut u8) = dl };
+    eprintln!("[hook_tls] done, returning 0x{old:x}");
+    old
+}
+
 // Hook for 0x1409bc010 (free2): counterpart to alloc2. Reimplement with Rust free.
 // provenance: reconstructed — evidence: objdump of 0x1409bc010..0x1409bc05a.
 extern "win64" fn hook_1409bc010(_rcx: usize, rdx: usize) {
@@ -932,6 +969,19 @@ extern "win64" fn guard_helper(target: usize) -> usize {
     }
     segv::LAST_GUARD_TARGET.store(target as u64, std::sync::atomic::Ordering::Relaxed);
     let base = unsafe { IMAGE_BASE };
+    // TLS helpers at image+0x9bbc30/40/50 read/write a TLS slot pointer that
+    // is null/garbage in our environment, causing SIGSEGV. Skip the call
+    // entirely (return 0) BEFORE the PE text range bypass below.
+    // provenance: debugging aid — evidence: crash rip=0x0, LAST_GUARD_TARGET=0x1409bbc50.
+    // 0x9bbc50 is now a hook (reimplemented); let it through. Other TLS
+    // helpers (0x9bbc30/40) remain skipped.
+    if base != 0 {
+        let rva = target.wrapping_sub(base);
+        if rva == 0x9bbc30 || rva == 0x9bbc40 {
+            eprintln!("[guard_helper] TLS helper rva=0x{:x} -> skip (0)", rva);
+            return 0;
+        }
+    }
     // Bypass CFG table check: if target is in PE text range, allow it.
     // The CFG table lookup may fail at runtime due to memory layout issues.
     if target >= base + 0x1000 && target < base + 0xf000000 {
@@ -963,15 +1013,20 @@ extern "win64" fn guard_helper(target: usize) -> usize {
         };
         return rp;
     }
-    if base == 0 || target < base {
-        return 0;
-    }
-    if target < base + 0x1000 {
-        // Reject targets in the first page of the PE (not code).
-        return 0;
-    }
-    if target < base {
-        return 0;
+    // For any invalid/out-of-range target, return a ret-instruction page
+    // instead of 0 so callers don't crash on a null call. Diagnostic aid.
+    if base == 0 || target < base || target < base + 0x1000 {
+        static RP: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let rp = RP.load(std::sync::atomic::Ordering::SeqCst);
+        let rp = if rp == 0 {
+            let p = libc_mmap(0x1000);
+            unsafe { core::ptr::write_bytes(p, 0xc3, 0x1000) };
+            RP.store(p as usize, std::sync::atomic::Ordering::SeqCst);
+            p as usize
+        } else {
+            rp
+        };
+        return rp;
     }
     let rva = (target - base) as u32;
     // CFG table: VA 0x14f89d140, count 0x40b87, 4-byte RVAs (GuardFlags 0x10500,
@@ -1005,7 +1060,16 @@ extern "win64" fn guard_helper(target: usize) -> usize {
     let bytes = target.to_le_bytes();
     let all_printable = bytes.iter().all(|&b| b == 0 || (b >= 0x20 && b <= 0x7e));
     if all_printable {
-        return 0;
+        // Return ret page instead of 0 to avoid null call.
+        static RP2: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let rp = RP2.load(std::sync::atomic::Ordering::SeqCst);
+        let rp = if rp == 0 {
+            let p = libc_mmap(0x1000);
+            unsafe { core::ptr::write_bytes(p, 0xc3, 0x1000) };
+            RP2.store(p as usize, std::sync::atomic::Ordering::SeqCst);
+            p as usize
+        } else { rp };
+        return rp;
     }
     // Allow targets in our Rust code region (the netherite binary is loaded
     // as a PIE above 0x550000000000). These are the reimplemented GDK exports
@@ -1018,13 +1082,30 @@ extern "win64" fn guard_helper(target: usize) -> usize {
     // into invalid memory (crash at 0x80000000004).
     // provenance: crash rip=0x80000000004, guard returned garbage target.
     if target >= 0x800000000000usize {
-        return 0;
+        static RP3: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let rp = RP3.load(std::sync::atomic::Ordering::SeqCst);
+        let rp = if rp == 0 {
+            let p = libc_mmap(0x1000);
+            unsafe { core::ptr::write_bytes(p, 0xc3, 0x1000) };
+            RP3.store(p as usize, std::sync::atomic::Ordering::SeqCst);
+            p as usize
+        } else { rp };
+        return rp;
     }
     if target >= 0x550000000000usize {
         return target;
     }
-    // For other invalid targets, return 0 (skip the call).
-    0
+    // For other invalid targets, return a ret page (skip the call without
+    // null-deref).
+    static RP4: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let rp = RP4.load(std::sync::atomic::Ordering::SeqCst);
+    let rp = if rp == 0 {
+        let p = libc_mmap(0x1000);
+        unsafe { core::ptr::write_bytes(p, 0xc3, 0x1000) };
+        RP4.store(p as usize, std::sync::atomic::Ordering::SeqCst);
+        p as usize
+    } else { rp };
+    rp
 }
 
 // Pure-assembly guard dispatcher. We must NOT call a Rust helper here: guard_disp
@@ -1597,6 +1678,51 @@ fn main() {
             }
             unsafe { mprotect(page, 0x1000, 5) };
             eprintln!("[fix] patched func_0x00014e93662c to return 0");
+        }
+        // Patch TLS helper at 0x1409bbc40 to ret: it does movups xmm0,[rcx+8]
+        // where rcx is a null/garbage TLS slot pointer, causing SIGSEGV.
+        {
+            let addr = mapped.base() as usize + 0x9bbc40;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            // Also NOP the entire function body in case execution enters mid-function.
+            for i in 0..0x40usize {
+                unsafe { *((addr + i) as *mut u8) = 0x90 };
+            }
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched TLS helper 0x1409bbc40 to ret; byte0=0x{:x}", unsafe { *(addr as *const u8) });
+        }
+        // TLS helper 0x1409bbc50 is hooked with a reimplementation that ensures
+        // the calling thread has a TEB and a TLS block before reading/writing
+        // the byte at block+0xcb0. Do NOT patch it to ret (pop invalid return
+        // address, rip=0).
+        // provenance: reimplemented — evidence: disassembly at RVA 0x9bbc50.
+        {
+            let addr = mapped.base() as usize + 0x9bbc50;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            let hook_addr = hook_tls_helper_9bbc50 as *const () as usize;
+            unsafe {
+                let ptr = addr as *mut u8;
+                ptr.write(0x48);
+                ptr.add(1).write(0xb8);
+                (ptr.add(2) as *mut u64).write(hook_addr as u64);
+                ptr.add(10).write(0xff);
+                ptr.add(11).write(0xe0);
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] hooked TLS helper 0x1409bbc50 -> 0x{hook_addr:x}");
+        }
+        // Patch finalizer at 0x1407a6330 to ret: it reads rbp-0x18 where rbp
+        // is derived from a garbage rdx, causing SIGSEGV.
+        {
+            let addr = mapped.base() as usize + 0x7a6330;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x1407a6330 to ret");
         }
         // Patch the free() guard at 0x140073760: it calls _invoke_watson (then
         // int3) when heap corruption is detected. Neutralise both the call and
@@ -3402,10 +3528,13 @@ fn main() {
             let v = unsafe { *((map_va + i * 8) as *const usize) };
             eprintln!("  +0x{:x}: {:#x}", i * 8, v);
         }
-        // Patch map+0 = vtable_page (vtable pointer), and every other slot of
-        // the map (in case it is used as a vtable directly) to ret_addr.
-        unsafe { *((map_va) as *mut usize) = vtable_page as usize };
-        for off in (8..0x80).step_by(8) {
+        // Patch ALL slots of the map (including +0) to ret_addr. If the map is
+        // used as an object (vtable = map+0), then vtable = ret_addr and
+        // calling any slot returns ret. If the map is used as a vtable directly
+        // (map[slot]), calling any slot also returns ret. This covers the
+        // previously-untouched slots (+0x8, +0x10, etc.) that caused rip=0x8.
+        // provenance: reconstructed — evidence: crash rip=0x8, rcx=0x1528c20c8.
+        for off in (0..0x80).step_by(8) {
             unsafe { *((map_va + off) as *mut usize) = ret_addr };
         }
         // Also keep +0x30/+0x38 as direct ret (already covered by the loop
@@ -4747,7 +4876,43 @@ fn main() {
             unsafe { mprotect(page, 0x1000, 5) };
             eprintln!("[run.rs] patched 0x{:x} jne->jmp", addr);
         }
-        eprintln!("[run.rs] about to call entry point");
+        // Break the tight loop at 0x140087480 that calls FUN_14009c590 in a
+        // loop (rdi += 0x40) until rdi == rbx. rbx is garbage/huge in our
+        // environment, so the loop never terminates. Make the jne at 0x87492
+        // a jmp +0 so the loop exits after the first iteration.
+        // provenance: debugging aid — evidence: gdb RIP stuck at 0x14008748b.
+        {
+            let jne_addr = mapped.base() as usize + 0x87492;
+            let page = jne_addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(jne_addr as *mut u8) = 0xeb };
+            unsafe { *(jne_addr as *mut u8).add(1) = 0x00 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[run.rs] patched 0x{:x} (0x87492) loop jne->jmp+0", jne_addr);
+        }
+        // Patch the jb at 0x874a8 (header-size check) to jmp so the
+        // deallocator never takes the _invoke_watson error path when the
+        // allocation header looks corrupted. provenance: debugging aid.
+        {
+            let jb_addr = mapped.base() as usize + 0x874a8;
+            let page = jb_addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(jb_addr as *mut u8) = 0xeb }; // jb -> jmp (same offset 0x1d)
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[run.rs] patched 0x{:x} (0x874a8) jb->jmp", jb_addr);
+        }
+        // Patch FUN_14009c650 to ret: it contains a tight loop (rdi += 0x40,
+        // call 0x9c590) that spins on a garbage rbx bound.
+        // provenance: debugging aid — evidence: gdb RIP stuck at 0x14009c699.
+        {
+            let addr = mapped.base() as usize + 0x9c650;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[run.rs] patched 0x{:x} (image+0x9c650) FUN_14009c650 -> ret", addr);
+        }
+        eprintln!("[run.rs] about to call entry point; byte@0x1409bbc40 = 0x{:x}", unsafe { *((mapped.base() as usize + 0x9bbc40) as *const u8) });
         let code = unsafe { mapped.call_entry() };
         println!("entry point returned {code} (0x{code:x})");
     }

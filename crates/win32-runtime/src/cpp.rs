@@ -46,6 +46,11 @@ struct MtxState {
 struct CndState {
     generation: Mutex<u64>,
     signaled: Condvar,
+    /// Pending signals count. Incremented by notify(), decremented by
+    /// wait_condition when a signal is consumed. Makes signals "sticky" so
+    /// a broadcast that happens before wait() is not lost.
+    /// provenance: debugging aid — evidence: lost wakeup in hook_1400b94c0.
+    pending: Mutex<u64>,
 }
 
 // Registry keyed by the address of the caller's in-situ object.
@@ -323,6 +328,7 @@ fn init_condition(handle: usize) -> i32 {
     let state = Arc::new(CndState {
         generation: Mutex::new(0),
         signaled: Condvar::new(),
+        pending: Mutex::new(0),
     });
     with_map(&CONDITIONS, |entries| {
         entries.insert(handle, state);
@@ -374,7 +380,26 @@ fn wait_condition(condition: &CndState, mutex: &MtxState, deadline: Option<Insta
         .generation
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
+    // Consume a pending signal (sticky) so that a broadcast that happened
+    // before this wait is not lost. provenance: debugging aid.
+    let consumed_pending = {
+        let mut p = condition.pending.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if *p > 0 {
+            *p -= 1;
+            true
+        } else {
+            false
+        }
+    };
     let expected = *generation;
+    if consumed_pending {
+        // Signal already received; skip waiting entirely.
+        drop(generation);
+        if acquire_full(mutex) != THRD_SUCCESS {
+            return THRD_ERROR;
+        }
+        return THRD_SUCCESS;
+    }
     if !release_full(mutex) {
         return THRD_ERROR;
     }
@@ -478,6 +503,12 @@ fn notify(condition: &CndState, all: bool) {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     *generation = generation.wrapping_add(1);
+    // Increment pending count so waiters that start after this signal still
+    // see it (sticky signal). provenance: debugging aid.
+    {
+        let mut p = condition.pending.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        *p = p.saturating_add(1);
+    }
     if all {
         condition.signaled.notify_all();
     } else {

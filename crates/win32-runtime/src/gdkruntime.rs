@@ -326,7 +326,7 @@ unsafe extern "win64" fn e349_0x28(
     _this: *mut c_void,
     size: i32,
     buf: *mut u8,
-    used: *mut usize,
+    used: *mut u8,
 ) -> i32 {
     if buf.is_null() || size <= 0 {
         return E_POINTER;
@@ -335,8 +335,10 @@ unsafe extern "win64" fn e349_0x28(
         *buf = 0;
     }
     if !used.is_null() {
+        // Use write_unaligned: the PE may pass a misaligned pointer.
+        // provenance: debugging aid — evidence: panic misaligned deref.
         unsafe {
-            *used = 1;
+            std::ptr::write_unaligned(used as *mut usize, 1usize);
         }
     }
     S_OK

@@ -130,12 +130,18 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
         "[netherite]   LAST_GUARD_TARGET=0x{last_guard:x} (image+0x{:x})",
         last_guard.wrapping_sub(base)
     );
+    let pe_ret = LAST_GUARD_PE_RET.load(Ordering::Relaxed);
+    eprintln!("[netherite]   LAST_GUARD_PE_RET=0x{pe_ret:x} (image+0x{:x})", pe_ret.wrapping_sub(base));
+    let caller_rsi = LAST_GUARD_CALLER_RSI.load(Ordering::Relaxed);
+    let caller_rdi = LAST_GUARD_CALLER_RDI.load(Ordering::Relaxed);
+    let r8v = LAST_GUARD_R8.load(Ordering::Relaxed);
+    eprintln!("[netherite]   caller rsi=0x{caller_rsi:x} rdi=0x{caller_rdi:x} r8=0x{r8v:x}");
     let ac = ALLOC_CALLER.load(Ordering::Relaxed);
     eprintln!(
         "[netherite]   ALLOC_CALLER=0x{ac:x} (image+0x{:x})",
         ac.wrapping_sub(base)
     );
-    if (rbp & 0x7) == 0 && rbp >= 0x7ffc00000000 && rbp <= 0x800000000000 {
+    if (rbp & 0x7) == 0 && rbp >= 0x10000 && rbp <= 0x800000000000 {
         let rbp_saved = unsafe { *(rbp as *const u64) };
         let rbp_ret = unsafe { *((rbp as *const u64).add(1)) };
         eprintln!(
@@ -156,7 +162,7 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
     eprintln!("[netherite]   rbp chain:");
     let mut cur_rbp = rbp;
     for i in 0..40usize {
-        if cur_rbp < 0x7ffc00000000 || cur_rbp > 0x800000000000 {
+        if cur_rbp < 0x10000 || cur_rbp > 0x800000000000 {
             break;
         }
         if (cur_rbp & 0x7) != 0 {

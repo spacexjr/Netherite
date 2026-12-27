@@ -100,6 +100,18 @@ pub extern "win64" fn dispatch_raise_entry(
     set_current_exception(&mut record);
     CURRENT_CONTEXT.with(|slot| slot.set(context));
 
+    // Thread-naming exception (0x406D1388) is raised by MSVC code to tag a
+    // thread for debuggers. No debugger is attached here, so the exception is
+    // benign: swallow it and resume execution at the captured context (RIP
+    // already points past the RaiseException call).
+    if code == 0x406D1388 {
+        eprintln!("[exc] thread-naming exception 0x406D1388 swallowed; resuming");
+        CURRENT_CONTEXT.with(|slot| slot.set(std::ptr::null_mut()));
+        set_current_exception(std::ptr::null_mut());
+        // SAFETY: context is the captured CONTEXT from the naked stub.
+        crate::x64_eh::resume_context(context);
+    }
+
     let handled = crate::unwind::dispatch_exception(&mut record, context);
 
     CURRENT_CONTEXT.with(|slot| slot.set(std::ptr::null_mut()));

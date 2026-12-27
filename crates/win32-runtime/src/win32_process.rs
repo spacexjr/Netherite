@@ -269,6 +269,7 @@ pub extern "win64" fn set_window_pos(
 /// `BOOL ShowWindow(HWND, int)` — maps the X11 window so it becomes visible.
 /// provenance: reimplemented — evidence: USER32.dll export.
 pub extern "win64" fn show_window(h: *mut std::ffi::c_void, _cmd: i32) -> i32 {
+    eprintln!("[win32] ShowWindow called h=0x{:x}", h as usize);
     if h.is_null() {
         return 0;
     }

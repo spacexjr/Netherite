@@ -157,12 +157,27 @@ extern "win64" fn release(_this: *mut c_void) -> u32 {
 }
 
 extern "win64" fn get_iids(_this: *mut c_void, count: *mut u32, iids: *mut *mut Guid) -> i32 {
-    if !count.is_null() {
+    // Range-check the out-pointers before writing: the PE sometimes passes a
+    // small integer (e.g. 0x2400001) where a pointer is expected, which would
+    // otherwise SIGSEGV. Accept only pointers that fall in plausible writable
+    // regions (heap/stack/image data) of this process.
+    // provenance: debugging aid — evidence: gdb SIGSEGV in get_iids.
+    let count_usize = count as usize;
+    let iids_usize = iids as usize;
+    let valid_ptr = |p: usize| -> bool {
+        if p < 0x10000 {
+            return false;
+        }
+        let in_heap = p >= 0x5000_0000_0000usize && p < 0x8000_0000_0000usize;
+        let in_image = p >= 0x1400_00000usize && p < 0x1530_00000usize;
+        in_heap || in_image
+    };
+    if valid_ptr(count_usize) {
         unsafe {
             std::ptr::write_unaligned(count, 0);
         }
     }
-    if !iids.is_null() {
+    if valid_ptr(iids_usize) {
         unsafe {
             std::ptr::write_unaligned(iids, std::ptr::null_mut());
         }
