@@ -4716,6 +4716,37 @@ fn main() {
                 addr
             );
         }
+        // Patch null slots 10 and 11 of vtable 0x14f09f040 to ret.
+        // Use watch page (read-only) so the patch persists.
+        {
+            let vt = 0x14f09f040usize;
+            let ret_fn = mapped.base() as usize + 0x759b0;
+            let page = vt & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for slot_idx in [10usize, 11usize] {
+                let slot = vt + slot_idx * 8;
+                unsafe { *(slot as *mut usize) = ret_fn };
+                eprintln!("[run.rs] patched vtable 0x{:x} slot {} -> ret", vt, slot_idx);
+            }
+            unsafe { mprotect(page, 0x1000, 1) }; // read-only watch
+        }
+        segv::WATCH_PAGE.store(0x14f09f000, std::sync::atomic::Ordering::Relaxed);
+        eprintln!("[run.rs] watch page set to 0x14f09f000");
+        // Patch jne->jmp at 0x14009c6a6 to skip the deref of invalid rdi.
+        {
+            let addr = mapped.base() as usize + 0x9c6a6;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xeb };
+            // Also nop the cmpb at 0x14009c6a2 (4 bytes) to avoid deref.
+            let cmpb = mapped.base() as usize + 0x9c6a2;
+            unsafe { mprotect(cmpb & !0xfff, 0x1000, 7) };
+            unsafe { core::ptr::write_bytes(cmpb as *mut u8, 0x90u8, 4) };
+            unsafe { mprotect(cmpb & !0xfff, 0x1000, 5) };
+            eprintln!("[run.rs] patched 0x{:x} cmpb->nop", cmpb);
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[run.rs] patched 0x{:x} jne->jmp", addr);
+        }
         eprintln!("[run.rs] about to call entry point");
         let code = unsafe { mapped.call_entry() };
         println!("entry point returned {code} (0x{code:x})");
