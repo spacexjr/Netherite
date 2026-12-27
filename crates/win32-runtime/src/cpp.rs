@@ -112,7 +112,10 @@ fn lock_inner(state: &MtxState, deadline: Option<Instant>) -> i32 {
                 inner.count = 1;
                 return THRD_SUCCESS;
             }
-            Some(owner) if owner == me && state.kind & MTX_RECURSIVE != 0 => {
+            Some(owner) if owner == me => {
+                // Treat all mutexes as recursive to avoid deadlocks in the
+                // ported code where a non-recursive mutex is locked twice by
+                // the same thread. provenance: debugging aid.
                 inner.count += 1;
                 return THRD_SUCCESS;
             }
@@ -383,7 +386,10 @@ fn wait_condition(condition: &CndState, mutex: &MtxState, deadline: Option<Insta
     // Consume a pending signal (sticky) so that a broadcast that happened
     // before this wait is not lost. provenance: debugging aid.
     let consumed_pending = {
-        let mut p = condition.pending.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut p = condition
+            .pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         if *p > 0 {
             *p -= 1;
             true
@@ -506,7 +512,10 @@ fn notify(condition: &CndState, all: bool) {
     // Increment pending count so waiters that start after this signal still
     // see it (sticky signal). provenance: debugging aid.
     {
-        let mut p = condition.pending.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut p = condition
+            .pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         *p = p.saturating_add(1);
     }
     if all {

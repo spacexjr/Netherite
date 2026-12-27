@@ -38,6 +38,7 @@ pub static LAST_GUARD_CALLER_RSI: AtomicU64 = AtomicU64::new(0);
 pub static LAST_GUARD_CALLER_RDI: AtomicU64 = AtomicU64::new(0);
 pub static LAST_GUARD_R8: AtomicU64 = AtomicU64::new(0);
 pub static ALLOC_CALLER: AtomicU64 = AtomicU64::new(0);
+pub static RET_PAGE_ADDR: AtomicU64 = AtomicU64::new(0);
 
 // One-shot int3 breakpoints for diagnosing whether specific PE functions are
 // reached. The original byte is restored on the first trap so execution then
@@ -124,6 +125,50 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
         }
     }
     let last_guard = LAST_GUARD_TARGET.load(Ordering::Relaxed);
+    // If execution reached address 0 (null call), redirect to a ret-instruction
+    // page so the call returns immediately instead of crashing. This covers
+    // cases where the PE calls a null function pointer directly (not through
+    // guard_dispatch_icall).
+    // provenance: debugging aid — evidence: crash rip=0x0.
+    // Redirect any non-PE, non-Rust-binary call target to a ret page.
+    // This covers null calls and heap/mmap addresses that the PE calls
+    // directly (not through guard_dispatch_icall).
+    // provenance: debugging aid — evidence: crash rip=heap addr.
+    let in_pe_text = rip >= base && rip < base + 0xf000000;
+    // Only redirect execution faults (fault == rip), not data access faults.
+    // Redirect everything outside PE text (including heap/mmap/Rust).
+    if !in_pe_text && fault == rip {
+        // Find or create a ret page.
+        static RET_PAGE: AtomicU64 = AtomicU64::new(0);
+        let mut rp = RET_PAGE.load(Ordering::Relaxed) as usize;
+        if rp == 0 {
+            // Use mmap with a high hint (above mmap_min_addr).
+            extern "C" {
+                fn mmap(
+                    addr: usize,
+                    len: usize,
+                    prot: i32,
+                    flags: i32,
+                    fd: i32,
+                    offset: i64,
+                ) -> usize;
+            }
+            let p = unsafe { mmap(0x100000, 0x1000, 7, 0x22, -1, 0) };
+            if p != usize::MAX {
+                unsafe { core::ptr::write_bytes(p as *mut u8, 0xc3, 0x1000) };
+                rp = p;
+                RET_PAGE.store(rp as u64, Ordering::Relaxed);
+            }
+        }
+        if rp != 0 {
+            eprintln!("[netherite] null call redirected to ret page 0x{rp:x}");
+            unsafe {
+                let rip_ptr = ucontext_mut.add(GREGS_OFFSET + REG_RIP * 8) as *mut u64;
+                *rip_ptr = rp as u64;
+            }
+            return;
+        }
+    }
     eprintln!("[netherite] signal {signal}: rip=0x{rip:x} (image+0x{:x}) rsp=0x{rsp:x} rbp=0x{rbp:x} fault=0x{fault:x}", rip.wrapping_sub(base));
     eprintln!("[netherite]   rax=0x{rax:x} rcx=0x{rcx:x} rdx=0x{rdx:x} rsi=0x{rsi:x} rdi=0x{rdi:x} r8=0x{r8:x} r9=0x{r9:x}");
     eprintln!(
@@ -131,7 +176,10 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
         last_guard.wrapping_sub(base)
     );
     let pe_ret = LAST_GUARD_PE_RET.load(Ordering::Relaxed);
-    eprintln!("[netherite]   LAST_GUARD_PE_RET=0x{pe_ret:x} (image+0x{:x})", pe_ret.wrapping_sub(base));
+    eprintln!(
+        "[netherite]   LAST_GUARD_PE_RET=0x{pe_ret:x} (image+0x{:x})",
+        pe_ret.wrapping_sub(base)
+    );
     let caller_rsi = LAST_GUARD_CALLER_RSI.load(Ordering::Relaxed);
     let caller_rdi = LAST_GUARD_CALLER_RDI.load(Ordering::Relaxed);
     let r8v = LAST_GUARD_R8.load(Ordering::Relaxed);
@@ -261,6 +309,7 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
             }
         }
     }
+    let rp = RET_PAGE_ADDR.load(Ordering::Relaxed);
     eprintln!("[netherite] aborting (signal={signal}) rip=0x{rip:x} fault=0x{fault:x} module: {module_info}");
     std::process::abort();
 }

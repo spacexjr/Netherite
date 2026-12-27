@@ -105,7 +105,22 @@ extern "win64" fn hook_1409bbf90(rcx: usize, rdx: usize) -> usize {
     }
     let p = win32_runtime::heap::malloc(size) as usize;
     if p != 0 {
-        unsafe { core::ptr::write_bytes(p as *mut u8, 0, size) };
+        extern "win64" fn ret_zero() -> usize {
+            0
+        }
+        let fn_addr = ret_zero as *const () as usize;
+        // Fill the entire block with ret_zero addresses so that any field
+        // read as a function pointer dispatches to a valid function.
+        // provenance: debugging aid — evidence: crash rip=0x1405f61e0.
+        let n = size / 8;
+        for i in 0..n {
+            unsafe { *(p as *mut usize).add(i) = fn_addr };
+        }
+        // Zero any trailing bytes.
+        let rem = size % 8;
+        if rem > 0 {
+            unsafe { core::ptr::write_bytes((p + size - rem) as *mut u8, 0, rem) };
+        }
     }
     p
 }
@@ -183,7 +198,7 @@ extern "win64" fn hook_tls_helper_9bbc50(_rcx: usize, dl: u8) -> u8 {
     if teb == 0 {
         return 0;
     }
-    let tls_index = unsafe { *(0x1528767c8usize as *const u32) } as usize;
+    let tls_index = unsafe { *(0x152875bc8usize as *const u32) } as usize;
     let tls_array = unsafe { *((teb as usize + 0x58) as *const u64) } as *mut usize;
     if tls_array.is_null() {
         return 0;
@@ -195,6 +210,9 @@ extern "win64" fn hook_tls_helper_9bbc50(_rcx: usize, dl: u8) -> u8 {
         if block == 0 {
             return 0;
         }
+        // Zero-fill the block so null checks in PE code work correctly.
+        // Filling with ret_zero addresses caused stale pointer reads.
+        // provenance: debugging aid — evidence: crash rip=heap addr.
         unsafe { core::ptr::write_bytes(block as *mut u8, 0, 0xd00) };
         slot_ptr = block;
         unsafe { *slot = slot_ptr };
@@ -250,6 +268,8 @@ fn libc_mmap_hint(hint: usize, len: usize) -> *mut u8 {
 }
 
 static ALLOC_DEPTH: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static TRAMPOLINE_BLOCK_ADDR: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
 pub static ALLOC_CALLER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 // Naked trampoline to capture the caller return address of the allocator hook.
 #[unsafe(naked)]
@@ -286,7 +306,14 @@ extern "win64" fn hook_1409bb7e0_impl(rcx: usize, rdx: usize) -> usize {
     // Use libc malloc instead of bump allocator to avoid buffer overflow.
     let block = win32_runtime::heap::malloc(size + 0x80) as usize;
     if block != 0 {
-        unsafe { core::ptr::write_bytes(block as *mut u8, 0, size + 0x80) };
+        extern "win64" fn ret_zero() -> usize {
+            0
+        }
+        let fn_addr = ret_zero as *const () as usize;
+        let n = (size + 0x80) / 8;
+        for i in 0..n {
+            unsafe { *(block as *mut usize).add(i) = fn_addr };
+        }
     }
     ALLOC_DEPTH.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
     return block;
@@ -912,6 +939,17 @@ extern "win64" fn guard_helper(target: usize) -> usize {
     segv::LAST_GUARD_VTABLE_PTR.store(vtable_ptr as u64, std::sync::atomic::Ordering::Relaxed);
     let gd = GUARD_DEPTH.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let _ = target;
+    // If target is inside the trampoline block (filled with ret), return a
+    // Rust function that returns 0 instead of calling the block directly.
+    // The block's `ret` pops garbage from the stack when called as a function.
+    // provenance: debugging aid — evidence: crash rip=0x14ef35000.
+    let block_addr = TRAMPOLINE_BLOCK_ADDR.load(std::sync::atomic::Ordering::SeqCst);
+    if block_addr != 0 && target >= block_addr && target < block_addr + 0x1000 {
+        extern "win64" fn ret_zero() -> usize {
+            0
+        }
+        return ret_zero as *const () as usize;
+    }
     let instance = segv::LAST_GUARD_INSTANCE.load(std::sync::atomic::Ordering::Relaxed);
     // Capture the return address (PE caller of guard_dispatch_icall).
     let mut ret_addr: usize = 0;
@@ -1068,7 +1106,9 @@ extern "win64" fn guard_helper(target: usize) -> usize {
             unsafe { core::ptr::write_bytes(p, 0xc3, 0x1000) };
             RP2.store(p as usize, std::sync::atomic::Ordering::SeqCst);
             p as usize
-        } else { rp };
+        } else {
+            rp
+        };
         return rp;
     }
     // Allow targets in our Rust code region (the netherite binary is loaded
@@ -1089,7 +1129,9 @@ extern "win64" fn guard_helper(target: usize) -> usize {
             unsafe { core::ptr::write_bytes(p, 0xc3, 0x1000) };
             RP3.store(p as usize, std::sync::atomic::Ordering::SeqCst);
             p as usize
-        } else { rp };
+        } else {
+            rp
+        };
         return rp;
     }
     if target >= 0x550000000000usize {
@@ -1104,7 +1146,9 @@ extern "win64" fn guard_helper(target: usize) -> usize {
         unsafe { core::ptr::write_bytes(p, 0xc3, 0x1000) };
         RP4.store(p as usize, std::sync::atomic::Ordering::SeqCst);
         p as usize
-    } else { rp };
+    } else {
+        rp
+    };
     rp
 }
 
@@ -1691,7 +1735,10 @@ fn main() {
             }
             unsafe { *(addr as *mut u8) = 0xc3 };
             unsafe { mprotect(page, 0x1000, 5) };
-            eprintln!("[fix] patched TLS helper 0x1409bbc40 to ret; byte0=0x{:x}", unsafe { *(addr as *const u8) });
+            eprintln!(
+                "[fix] patched TLS helper 0x1409bbc40 to ret; byte0=0x{:x}",
+                unsafe { *(addr as *const u8) }
+            );
         }
         // TLS helper 0x1409bbc50 is hooked with a reimplementation that ensures
         // the calling thread has a TEB and a TLS block before reading/writing
@@ -1712,17 +1759,61 @@ fn main() {
                 ptr.add(11).write(0xe0);
             }
             unsafe { mprotect(page, 0x1000, 5) };
-            eprintln!("[fix] hooked TLS helper 0x1409bbc50 -> 0x{hook_addr:x}");
+            eprintln!("[fix] patched TLS helper 0x1409bbc50 -> hook_tls_helper_9bbc50");
         }
-        // Patch finalizer at 0x1407a6330 to ret: it reads rbp-0x18 where rbp
-        // is derived from a garbage rdx, causing SIGSEGV.
+        // 0x1407a6330's first instruction is `call alloc`. Patch only that call
+        // to return a valid block (via trampoline), leaving the rest of the
+        // function (TLS setup, xchg, loop) intact. Previously patching the whole
+        // function to ret skipped side effects and caused null deref at
+        // 0x1413a6c64.
         {
             let addr = mapped.base() as usize + 0x7a6330;
             let page = addr & !0xfff;
             unsafe { mprotect(page, 0x1000, 7) };
+            // Use executable mmap so ret instructions can actually execute.
+            let block = libc_mmap(0x1000);
+            if !block.is_null() {
+                // Fill with `ret` (0xc3) so any call through this block returns
+                // immediately, popping the return address from the stack.
+                // provenance: debugging aid — evidence: crash rip=0xcf821000.
+                unsafe { std::ptr::write_bytes(block, 0xc3, 0x1000) };
+                let ba = block as u64;
+                TRAMPOLINE_BLOCK_ADDR.store(block as usize, std::sync::atomic::Ordering::SeqCst);
+                // Trampoline: mov rax, <block>; jmp 0x1407a6335
+                let tramp = libc_mmap(0x1000);
+                unsafe { *(tramp as *mut u8) = 0x48 };
+                unsafe { *(tramp.add(1)) = 0xb8 };
+                unsafe { core::ptr::write_unaligned(tramp.add(2) as *mut u64, ba) };
+                // jmp rel32 at tramp+10 -> 0x1407a6335
+                let jmp_target: usize = mapped.base() as usize + 0x7a6335;
+                let disp: i32 = (jmp_target as isize - (tramp as usize + 15) as isize) as i32;
+                unsafe { *(tramp.add(10)) = 0xe9 };
+                unsafe { core::ptr::write_unaligned(tramp.add(11) as *mut i32, disp) };
+                // Patch 0x7a6330 (5 bytes) with jmp to tramp
+                let rel: i32 = (tramp as usize as isize - (addr + 5) as isize) as i32;
+                unsafe { *(addr as *mut u8) = 0xe9 };
+                unsafe { core::ptr::write_unaligned((addr + 1) as *mut i32, rel) };
+                eprintln!(
+                    "[fix] 0x1407a6330 alloc -> tramp 0x{:x} block 0x{ba:x}",
+                    tramp as usize
+                );
+            } else {
+                unsafe { *(addr as *mut u8) = 0xc3 };
+                eprintln!("[fix] 0x1407a6330 -> ret (malloc failed)");
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+        }
+        // Patch the entire function 0x1407a62c0 to `ret` (skip all side effects).
+        // The previous patch at 0x7a62e0 (offset 0x20) was insufficient because
+        // execution reached 0x7a6327 (offset 0x67) through a different path.
+        // provenance: debugging aid — evidence: crash rip=heap, PE_RET=0x7a6327.
+        {
+            let addr = mapped.base() as usize + 0x7a62c0;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
             unsafe { *(addr as *mut u8) = 0xc3 };
             unsafe { mprotect(page, 0x1000, 5) };
-            eprintln!("[fix] patched 0x1407a6330 to ret");
+            eprintln!("[fix] 0x1407a62c0 -> ret");
         }
         // Patch the free() guard at 0x140073760: it calls _invoke_watson (then
         // int3) when heap corruption is detected. Neutralise both the call and
@@ -3916,6 +4007,29 @@ fn main() {
                     std::process::exit(1);
                 }
             }
+            // The TLS helper at RVA 0x9bbc50 reads tls_index from 0x12875bc8
+            // (not the standard 0x1528767c8). Ensure it is 0 so tls_slots[0]
+            // (our valid block) is used instead of a garbage index.
+            // provenance: reconstructed — evidence: disassembly of 0x1409bbc50.
+            let tls_idx_addr = mapped.base() as usize + 0x12875bc8;
+            eprintln!(
+                "[fix] tls_idx_addr = 0x{tls_idx_addr:x} mapped.base = 0x{:x}",
+                mapped.base()
+            );
+            unsafe { *(tls_idx_addr as *mut u32) = 0 };
+            eprintln!("[fix] set 0x12875bc8 (tls_index for 0x9bbc50) to 0");
+            // Patch the guard_dispatch_icall call at RVA 0x7a636f (file offset
+            // 0x7a576f) to nop so vtable[1] is not called (it points to garbage
+            // 0x1602d7000). Diagnostic aid.
+            let patch_addr = mapped.base() as usize + 0x7a636f;
+            let page = patch_addr & !0xfff;
+            unsafe { mprotect(page, 0x2000, 7) };
+            unsafe { std::ptr::write_bytes(patch_addr as *mut u8, 0x90, 6) };
+            unsafe { mprotect(page, 0x2000, 5) };
+            eprintln!(
+                "[fix] nopped guard_dispatch_icall at 0x{:x} (image+0x7a636f)",
+                patch_addr
+            );
         }
         // SAFETY: imports are patched with explicit-failure stubs, so any
         // Windows dependency fails loudly instead of jumping to garbage.
@@ -4855,7 +4969,10 @@ fn main() {
             for slot_idx in [10usize, 11usize] {
                 let slot = vt + slot_idx * 8;
                 unsafe { *(slot as *mut usize) = ret_fn };
-                eprintln!("[run.rs] patched vtable 0x{:x} slot {} -> ret", vt, slot_idx);
+                eprintln!(
+                    "[run.rs] patched vtable 0x{:x} slot {} -> ret",
+                    vt, slot_idx
+                );
             }
             unsafe { mprotect(page, 0x1000, 1) }; // read-only watch
         }
@@ -4888,7 +5005,10 @@ fn main() {
             unsafe { *(jne_addr as *mut u8) = 0xeb };
             unsafe { *(jne_addr as *mut u8).add(1) = 0x00 };
             unsafe { mprotect(page, 0x1000, 5) };
-            eprintln!("[run.rs] patched 0x{:x} (0x87492) loop jne->jmp+0", jne_addr);
+            eprintln!(
+                "[run.rs] patched 0x{:x} (0x87492) loop jne->jmp+0",
+                jne_addr
+            );
         }
         // Patch the jb at 0x874a8 (header-size check) to jmp so the
         // deallocator never takes the _invoke_watson error path when the
@@ -4910,9 +5030,15 @@ fn main() {
             unsafe { mprotect(page, 0x1000, 7) };
             unsafe { *(addr as *mut u8) = 0xc3 };
             unsafe { mprotect(page, 0x1000, 5) };
-            eprintln!("[run.rs] patched 0x{:x} (image+0x9c650) FUN_14009c650 -> ret", addr);
+            eprintln!(
+                "[run.rs] patched 0x{:x} (image+0x9c650) FUN_14009c650 -> ret",
+                addr
+            );
         }
-        eprintln!("[run.rs] about to call entry point; byte@0x1409bbc40 = 0x{:x}", unsafe { *((mapped.base() as usize + 0x9bbc40) as *const u8) });
+        eprintln!(
+            "[run.rs] about to call entry point; byte@0x1409bbc40 = 0x{:x}",
+            unsafe { *((mapped.base() as usize + 0x9bbc40) as *const u8) }
+        );
         let code = unsafe { mapped.call_entry() };
         println!("entry point returned {code} (0x{code:x})");
     }
