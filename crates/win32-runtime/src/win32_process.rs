@@ -1194,6 +1194,19 @@ pub extern "win64" fn create_window_ex_w(
     if let Some(s) = set_name {
         unsafe { s(display, window, b"Netherite\0".as_ptr() as *const i8) };
     }
+    // Map (show) the window immediately so it appears even if ShowWindow is
+    // never called by the PE (WinUI/XAML path). provenance: debugging aid.
+    let map_fn: Option<unsafe extern "C" fn(usize, u64)> = unsafe {
+        let p = libc_dlsym(lib, b"XMapWindow\0".as_ptr() as *const i8);
+        if p.is_null() {
+            None
+        } else {
+            Some(std::mem::transmute(p))
+        }
+    };
+    if let Some(m) = map_fn {
+        unsafe { m(display, window) };
+    }
     // Flush so the server processes the create request.
     let flush_fn: Option<unsafe extern "C" fn(usize)> = unsafe {
         let p = libc_dlsym(lib, b"XFlush\0".as_ptr() as *const i8);
