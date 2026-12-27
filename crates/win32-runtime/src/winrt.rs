@@ -261,14 +261,23 @@ extern "win64" fn get_trust_level(_this: *mut c_void, out: *mut i32) -> i32 {
 }
 
 extern "win64" fn activate_instance(this: *mut c_void, out: *mut *mut c_void) -> i32 {
-    eprintln!("[winrt] ActivateInstance called -> REGDB_E_CLASSNOTREG (0x80040154)");
+    let class_name_hstring = if this.is_null() {
+        std::ptr::null_mut()
+    } else {
+        unsafe { (*(this as *const WinRtObject)).class_name_hstring }
+    };
+    eprintln!("[winrt] ActivateInstance called -> S_OK (instance created)");
+    let obj = Box::new(WinRtInstance {
+        vtbl: &INSTANCE_VTBL,
+        class_name_hstring,
+    });
+    let ptr = Box::leak(obj) as *mut WinRtInstance as *mut c_void;
     if !out.is_null() {
         unsafe {
-            std::ptr::write_unaligned(out, std::ptr::null_mut());
+            std::ptr::write_unaligned(out, ptr);
         }
     }
-    let _ = this;
-    0x80040154u32 as i32 // REGDB_E_CLASSNOTREG
+    0 // S_OK
 }
 
 extern "win64" fn generic_method(_this: *mut c_void, _a1: *mut *mut c_void) -> i32 {

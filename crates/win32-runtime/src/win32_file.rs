@@ -20,7 +20,11 @@ fn wide_to_string(path: *const u16) -> Option<String> {
         }
     }
     let slice = unsafe { std::slice::from_raw_parts(path, len) };
-    String::from_utf16(slice).ok()
+    let s = String::from_utf16(slice).ok()?;
+    // Windows paths use backslashes; Linux uses forward slashes. Normalize
+    // so that relative/absolute Windows paths resolve on the Linux host.
+    // provenance: reimplemented — evidence: CreateFileW path handling.
+    Some(s.replace('\\', "/"))
 }
 
 fn ansi_to_string(path: *const i8) -> Option<String> {
@@ -37,7 +41,9 @@ fn ansi_to_string(path: *const i8) -> Option<String> {
         }
     }
     let slice = unsafe { std::slice::from_raw_parts(path as *const u8, len) };
-    String::from_utf8(slice.to_vec()).ok()
+    let s = String::from_utf8(slice.to_vec()).ok()?;
+    // Normalize Windows backslashes to Linux forward slashes.
+    Some(s.replace('\\', "/"))
 }
 
 /// `BOOL CreateDirectoryW(LPCWSTR lpPathName, LPSECURITY_ATTRIBUTES lpSecurityAttributes)`
@@ -620,6 +626,10 @@ pub extern "win64" fn create_file_w(
     let Some(s) = wide_to_string(name) else {
         return usize::MAX; // INVALID_HANDLE_VALUE
     };
+    eprintln!(
+        "[win32] create_file_w path={:?} access=0x{:x} creation={}",
+        s, access, creation
+    );
     // Access flags: GENERIC_READ=0x80000000, GENERIC_WRITE=0x40000000
     let read = access & 0x80000000 != 0 || access == 0;
     let write = access & 0x40000000 != 0;

@@ -38,6 +38,7 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub mod argv;
+pub mod cohtml;
 pub mod com;
 pub mod cpp;
 pub mod crt_convert;
@@ -2688,10 +2689,18 @@ impl NativeImports {
 
         // Non-family C/C++ libraries: serve a generic stub so the PE's imports
         // resolve (returns 0). Real implementations come later.
+        if lib_lower.starts_with("cohtml") {
+            // Library::Initialize is the entry point; route it to the explicit
+            // (currently failing) implementation so the boot path surfaces a
+            // real error instead of a silent generic_stub.
+            if symbol.contains("Initialize@Library@cohtml") {
+                return Some(crate::cohtml::cohtml_library_initialize as *const () as usize as u64);
+            }
+            return Some(crate::cohtml::cohtml_generic_stub as *const () as usize as u64);
+        }
         if lib_lower.starts_with("microsoft.xbox.services.c.thunks")
             || lib_lower.starts_with("libhttpclient")
             || lib_lower.starts_with("playfabmultiplayergdk")
-            || lib_lower.starts_with("cohtml")
         {
             return Some(crate::win32_process::generic_stub as *const () as usize as u64);
         }

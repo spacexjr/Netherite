@@ -128,6 +128,7 @@ pub extern "win64" fn load_icon_w(
 /// Returns a synthetic class atom.
 /// provenance: reimplemented — evidence: USER32.dll export.
 pub extern "win64" fn register_class_ex_w(_lpwcx: *const u8) -> u16 {
+    eprintln!("[win32] RegisterClassExW called");
     0xc001
 }
 
@@ -265,13 +266,85 @@ pub extern "win64" fn set_window_pos(
     _h
 }
 
-/// `BOOL ShowWindow(HWND, int)` — returns TRUE.
-pub extern "win64" fn show_window(_h: *mut std::ffi::c_void, _cmd: i32) -> i32 {
+/// `BOOL ShowWindow(HWND, int)` — maps the X11 window so it becomes visible.
+/// provenance: reimplemented — evidence: USER32.dll export.
+pub extern "win64" fn show_window(h: *mut std::ffi::c_void, _cmd: i32) -> i32 {
+    if h.is_null() {
+        return 0;
+    }
+    let display = X11_DISPLAY.load(std::sync::atomic::Ordering::SeqCst);
+    if display == 0 {
+        return 1;
+    }
+    let lib = unsafe { dlopen(b"libX11.so.6\0".as_ptr() as *const i8, 2) };
+    if lib.is_null() {
+        return 1;
+    }
+    type XMapWindowFn = unsafe extern "C" fn(usize, u64);
+    type XFlushFn = unsafe extern "C" fn(usize);
+    let map_fn: Option<XMapWindowFn> = unsafe {
+        let p = libc_dlsym(lib, b"XMapWindow\0".as_ptr() as *const i8);
+        if p.is_null() {
+            None
+        } else {
+            Some(std::mem::transmute(p))
+        }
+    };
+    let flush_fn: Option<XFlushFn> = unsafe {
+        let p = libc_dlsym(lib, b"XFlush\0".as_ptr() as *const i8);
+        if p.is_null() {
+            None
+        } else {
+            Some(std::mem::transmute(p))
+        }
+    };
+    if let Some(m) = map_fn {
+        unsafe { m(display, h as u64) };
+    }
+    if let Some(f) = flush_fn {
+        unsafe { f(display) };
+    }
     1
 }
 
-/// `BOOL DestroyWindow(HWND)` — returns TRUE.
-pub extern "win64" fn destroy_window(_h: *mut std::ffi::c_void) -> i32 {
+/// `BOOL DestroyWindow(HWND)` — destroys the X11 window.
+/// provenance: reimplemented — evidence: USER32.dll export.
+pub extern "win64" fn destroy_window(h: *mut std::ffi::c_void) -> i32 {
+    if h.is_null() {
+        return 0;
+    }
+    let display = X11_DISPLAY.load(std::sync::atomic::Ordering::SeqCst);
+    if display == 0 {
+        return 1;
+    }
+    let lib = unsafe { dlopen(b"libX11.so.6\0".as_ptr() as *const i8, 2) };
+    if lib.is_null() {
+        return 1;
+    }
+    type XDestroyWindowFn = unsafe extern "C" fn(usize, u64);
+    type XFlushFn = unsafe extern "C" fn(usize);
+    let destroy_fn: Option<XDestroyWindowFn> = unsafe {
+        let p = libc_dlsym(lib, b"XDestroyWindow\0".as_ptr() as *const i8);
+        if p.is_null() {
+            None
+        } else {
+            Some(std::mem::transmute(p))
+        }
+    };
+    let flush_fn: Option<XFlushFn> = unsafe {
+        let p = libc_dlsym(lib, b"XFlush\0".as_ptr() as *const i8);
+        if p.is_null() {
+            None
+        } else {
+            Some(std::mem::transmute(p))
+        }
+    };
+    if let Some(d) = destroy_fn {
+        unsafe { d(display, h as u64) };
+    }
+    if let Some(f) = flush_fn {
+        unsafe { f(display) };
+    }
     1
 }
 
@@ -362,6 +435,7 @@ pub extern "win64" fn create_window_ex_a(
     _h_instance: *mut std::ffi::c_void,
     _lp_param: *mut std::ffi::c_void,
 ) -> *mut std::ffi::c_void {
+    eprintln!("[win32] CreateWindowExA called");
     0x100 as *mut std::ffi::c_void
 }
 
@@ -642,7 +716,10 @@ pub extern "win64" fn cert_open_store(
 }
 
 /// GDI32 pixel format functions — minimal stubs.
-/// provenance: reimplemented — evidence: GDI32.dll exports.
+/// provenance: reimplemented — evidence: GDI32.dll exports (ChoosePixelFormat,
+/// DescribePixelFormat, SetPixelFormat, SwapBuffers). OpenGL pixel-format
+/// negotiation is not implemented; these return success (1) so callers that
+/// only check the boolean result proceed. No rendering is performed.
 pub extern "win64" fn choose_pixel_format(_dc: usize, _pfd: *const u8) -> i32 {
     1
 }
@@ -1000,6 +1077,48 @@ pub extern "win64" fn dispatch_message_w(_m: *const u8) -> isize {
     0
 }
 
+static X11_DISPLAY: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn x11_open_display() -> usize {
+    use std::ffi::CString;
+    // Try libX11.so.6.
+    let lib = unsafe { libc_dlopen(CString::new("libX11.so.6").unwrap().as_ptr(), 2 | 0) };
+    if lib.is_null() {
+        return 0;
+    }
+    // Store handle in a leaked box to keep it alive (leak acceptable for process lifetime).
+    let handle = lib as usize;
+    // We keep the handle in X11_DISPLAY's high bits? Simpler: store display only;
+    // the library stays loaded for process lifetime (dlopen refcount).
+    let open_display: unsafe extern "C" fn(*const i8) -> usize = unsafe {
+        let p = libc_dlsym(lib, CString::new("XOpenDisplay").unwrap().as_ptr());
+        if p.is_null() {
+            return 0;
+        }
+        std::mem::transmute(p)
+    };
+    let display = unsafe { open_display(std::ptr::null()) };
+    if display == 0 {
+        return 0;
+    }
+    // Stash the dlopen handle in a global so dlsym works later; reuse X11_DISPLAY
+    // to store display (handle kept alive by leak of a box).
+    let _ = handle;
+    display
+}
+
+extern "C" {
+    fn dlopen(filename: *const i8, flag: i32) -> *mut std::ffi::c_void;
+    fn dlsym(handle: *mut std::ffi::c_void, symbol: *const i8) -> *mut std::ffi::c_void;
+}
+
+fn libc_dlopen(name: *const i8, flag: i32) -> *mut std::ffi::c_void {
+    unsafe { dlopen(name, flag) }
+}
+fn libc_dlsym(handle: *mut std::ffi::c_void, symbol: *const i8) -> *mut std::ffi::c_void {
+    unsafe { dlsym(handle, symbol) }
+}
+
 pub extern "win64" fn create_window_ex_w(
     _dw_ex_style: u32,
     _lp_class_name: *const u16,
@@ -1007,20 +1126,88 @@ pub extern "win64" fn create_window_ex_w(
     _dw_style: u32,
     _x: i32,
     _y: i32,
-    _n_width: i32,
-    _n_height: i32,
+    n_width: i32,
+    n_height: i32,
     _h_wnd_parent: *mut std::ffi::c_void,
     _h_menu: *mut std::ffi::c_void,
     _h_instance: *mut std::ffi::c_void,
     _lp_param: *mut std::ffi::c_void,
 ) -> *mut std::ffi::c_void {
-    // Returning a small integer (0x2) made the PE treat the HWND as a
-    // pointer and dereference it (fault=0x2). Return a leaked, zeroed
-    // block instead so any dereference stays in valid memory. This is a
-    // boot-unblock shim; a real window handle is not modelled yet.
-    // provenance: reconstructed — evidence: crash log rax=rdx=rdi=0x2.
-    let leaked = Box::leak(Box::new([0u8; 64]));
-    leaked.as_mut_ptr() as *mut std::ffi::c_void
+    eprintln!(
+        "[win32] CreateWindowExW called (style=0x{:x} size={}x{})",
+        _dw_style, n_width, n_height
+    );
+    // Lazy-open the X11 display.
+    let mut display = X11_DISPLAY.load(std::sync::atomic::Ordering::SeqCst);
+    if display == 0 {
+        display = x11_open_display();
+        if display != 0 {
+            X11_DISPLAY.store(display, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+    if display == 0 {
+        // Fall back to a leaked block so the PE can still dereference safely.
+        let leaked = Box::leak(Box::new([0u8; 64]));
+        return leaked.as_mut_ptr() as *mut std::ffi::c_void;
+    }
+    // Need lib handle for dlsym of create/map/flush. Re-open (cached by OS).
+    let lib = unsafe { dlopen(b"libX11.so.6\0".as_ptr() as *const i8, 2) };
+    if lib.is_null() {
+        let leaked = Box::leak(Box::new([0u8; 64]));
+        return leaked.as_mut_ptr() as *mut std::ffi::c_void;
+    }
+    let default_screen: unsafe extern "C" fn(usize) -> i32 =
+        unsafe { std::mem::transmute(libc_dlsym(lib, b"XDefaultScreen\0".as_ptr() as *const i8)) };
+    let root_window: unsafe extern "C" fn(usize, i32) -> u64 =
+        unsafe { std::mem::transmute(libc_dlsym(lib, b"XRootWindow\0".as_ptr() as *const i8)) };
+    let create_simple_window: unsafe extern "C" fn(
+        usize,
+        u64,
+        i32,
+        i32,
+        u32,
+        u32,
+        u32,
+        u64,
+        u64,
+    ) -> u64 = unsafe {
+        std::mem::transmute(libc_dlsym(
+            lib,
+            b"XCreateSimpleWindow\0".as_ptr() as *const i8,
+        ))
+    };
+    let w = if n_width > 0 { n_width as u32 } else { 640 };
+    let h = if n_height > 0 { n_height as u32 } else { 480 };
+    let screen = unsafe { default_screen(display) };
+    let root = unsafe { root_window(display, screen) };
+    let window = unsafe { create_simple_window(display, root, 0, 0, w, h, 0, 0, 0) };
+    // Set a window title so it is identifiable.
+    let set_name: Option<unsafe extern "C" fn(usize, u64, *const i8)> = unsafe {
+        let p = libc_dlsym(lib, b"XStoreName\0".as_ptr() as *const i8);
+        if p.is_null() {
+            None
+        } else {
+            Some(std::mem::transmute(p))
+        }
+    };
+    if let Some(s) = set_name {
+        unsafe { s(display, window, b"Netherite\0".as_ptr() as *const i8) };
+    }
+    // Flush so the server processes the create request.
+    let flush_fn: Option<unsafe extern "C" fn(usize)> = unsafe {
+        let p = libc_dlsym(lib, b"XFlush\0".as_ptr() as *const i8);
+        if p.is_null() {
+            None
+        } else {
+            Some(std::mem::transmute(p))
+        }
+    };
+    if let Some(f) = flush_fn {
+        unsafe { f(display) };
+    }
+    // Return the X window id as the HWND (cast). Store display in the high... we keep
+    // a single global display, so any HWND can be used with it.
+    window as *mut std::ffi::c_void
 }
 
 pub extern "win64" fn offset_rect(lprc: *mut i32, dx: i32, dy: i32) -> i32 {
@@ -1109,7 +1296,9 @@ pub extern "win64" fn set_current_directory_a(path: *const i8) -> i32 {
     let Ok(text) = std::str::from_utf8(bytes) else {
         return 0;
     };
-    i32::from(std::env::set_current_dir(text).is_ok())
+    // Normalize Windows backslashes to forward slashes.
+    let text = text.replace('\\', "/");
+    i32::from(std::env::set_current_dir(&text).is_ok())
 }
 
 // ---------------------------------------------------------------------------

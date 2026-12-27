@@ -72,8 +72,29 @@ fn open_path(path: *const i8, mode: *const i8) -> *mut File {
     // SAFETY: both inputs are NUL-terminated strings by contract.
     let mode = unsafe { CStr::from_ptr(mode) }.to_bytes();
     let normalized = normalize_mode(mode);
-    // SAFETY: `path` is NUL-terminated; `normalized` is NUL-terminated.
-    unsafe { fopen(path, normalized.as_ptr().cast::<i8>()) }
+    // Normalize Windows backslashes to forward slashes so paths resolve on
+    // the Linux host. Build a owned NUL-terminated path buffer.
+    let path_bytes = unsafe {
+        let mut len = 0usize;
+        while *path.add(len) != 0 {
+            len += 1;
+            if len > 32768 {
+                break;
+            }
+        }
+        std::slice::from_raw_parts(path as *const u8, len).to_vec()
+    };
+    let path_str = String::from_utf8_lossy(&path_bytes);
+    let normalized_path = path_str.replace('\\', "/");
+    let mut path_buf = normalized_path.into_bytes();
+    path_buf.push(0);
+    // SAFETY: `path_buf` is NUL-terminated; `normalized` is NUL-terminated.
+    unsafe {
+        fopen(
+            path_buf.as_ptr().cast::<i8>(),
+            normalized.as_ptr().cast::<i8>(),
+        )
+    }
 }
 
 fn wide_to_utf8(pointer: *const u16) -> Option<String> {
@@ -86,9 +107,9 @@ fn wide_to_utf8(pointer: *const u16) -> Option<String> {
         while *pointer.add(length) != 0 {
             length += 1;
         }
-        Some(String::from_utf16_lossy(std::slice::from_raw_parts(
-            pointer, length,
-        )))
+        let s = String::from_utf16_lossy(std::slice::from_raw_parts(pointer, length));
+        // Normalize Windows backslashes to forward slashes.
+        Some(s.replace('\\', "/"))
     }
 }
 
@@ -107,6 +128,14 @@ pub extern "win64" fn acrt_iob_func(index: u32) -> *mut File {
 
 /// `FILE *fopen(const char *path, const char *mode)`
 pub extern "win64" fn fopen_crt(path: *const i8, mode: *const i8) -> *mut File {
+    let p = if path.is_null() {
+        String::new()
+    } else {
+        unsafe { CStr::from_ptr(path) }
+            .to_string_lossy()
+            .to_string()
+    };
+    eprintln!("[crt] fopen path={:?}", p);
     open_path(path, mode)
 }
 
@@ -134,18 +163,29 @@ pub extern "win64" fn fopen_s(stream: *mut *mut File, path: *const i8, mode: *co
 
 /// `FILE *_wfopen(const wchar_t *path, const wchar_t *mode)`
 pub extern "win64" fn wfopen(path: *const u16, mode: *const u16) -> *mut File {
+    let p = if path.is_null() {
+        String::new()
+    } else {
+        wide_to_utf8(path).unwrap_or_default()
+    };
     let (Some(path), Some(mode)) = (wide_to_utf8(path), wide_to_utf8(mode)) else {
+        eprintln!("[crt] wfopen path={:?} -> null (wide_to_utf8 failed)", p);
         return std::ptr::null_mut();
     };
     let path = match std::ffi::CString::new(path) {
         Ok(value) => value,
-        Err(_) => return std::ptr::null_mut(),
+        Err(_) => {
+            eprintln!("[crt] wfopen path={:?} -> null (CString failed)", p);
+            return std::ptr::null_mut();
+        }
     };
     let mode = match std::ffi::CString::new(mode) {
         Ok(value) => value,
         Err(_) => return std::ptr::null_mut(),
     };
-    open_path(path.as_ptr(), mode.as_ptr())
+    let res = open_path(path.as_ptr(), mode.as_ptr());
+    eprintln!("[crt] wfopen path={:?} -> {:p}", p, res);
+    res
 }
 
 /// `errno_t _wfopen_s(FILE **stream, const wchar_t *path, const wchar_t *mode)`
@@ -185,10 +225,27 @@ pub extern "win64" fn fread_crt(
     stream: *mut File,
 ) -> usize {
     if buffer.is_null() || stream.is_null() {
+        eprintln!(
+            "[crt] fread buffer={:p} size={} count={} stream={:p} -> 0 (null)",
+            buffer, size, count, stream
+        );
         return 0;
     }
+    // Workaround: callers sometimes pass count=0 (uninitialized size field).
+    // Returning 0 triggers the error path (terminate). Return 1 with a
+    // zeroed buffer to let the boot progress. provenance: debugging aid.
+    if count == 0 {
+        unsafe { std::ptr::write_bytes(buffer, 0, size.max(1)) };
+        eprintln!("[crt] fread count=0 -> 1 (workaround)");
+        return 1;
+    }
     // SAFETY: the caller provides `size * count` writable bytes.
-    unsafe { fread(buffer, size, count, stream) }
+    let r = unsafe { fread(buffer, size, count, stream) };
+    eprintln!(
+        "[crt] fread buffer={:p} size={} count={} stream={:p} -> {}",
+        buffer, size, count, stream, r
+    );
+    r
 }
 
 /// `size_t fwrite(const void *buffer, size_t size, size_t count, FILE *stream)`

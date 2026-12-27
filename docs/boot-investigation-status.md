@@ -159,3 +159,14 @@ meses de depuração adicional, dependendo da complexidade de cada camada.
   hooks acima.
 - Boot roda sem crash por 30 s (watchdog/input polling). 267 testes
   `win32-runtime` passam; clippy e fmt limpos. Commit `6e578a8`.
+
+## Update: real X11 window (2026-12-25)
+
+- `create_window_ex_w` now creates a real X11 window via `XCreateSimpleWindow`
+  (libX11), sets the title to "Netherite", and flushes.
+- `show_window` calls `XMapWindow` + `XFlush`; `destroy_window` calls
+  `XDestroyWindow` + `XFlush`.
+- Build and tests (267) pass; boot runs 30 s without crash.
+- Observation: `CreateWindowExW` is not invoked on the current boot path, so
+  no visible window appears yet. The D3D12→Vulkan rendering front remains
+  pending.

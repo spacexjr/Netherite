@@ -6,14 +6,14 @@ import ghidra.program.model.address.*;
 
 public class DecompOne extends GhidraScript {
   public void run() throws Exception {
-    String addr = getScriptArgs().length > 0 ? getScriptArgs()[0] : "0x1454df7f0";
+    String addr = getScriptArgs().length > 0 ? getScriptArgs()[0] : "0x14007a7e0";
     Address a = currentProgram.getAddressFactory().getAddress(addr);
     Function f = currentProgram.getFunctionManager().getFunctionAt(a);
     if (f == null) { println("NO FUNC at " + addr); return; }
     println("FUNC=" + f.getName() + " @ " + f.getEntryPoint());
     DecompInterface di = new DecompInterface();
     di.openProgram(currentProgram);
-    DecompileResults r = di.decompileFunction(f, 120, new TaskMonitorAdapter());
+    DecompileResults r = di.decompileFunction(f, 300, new TaskMonitorAdapter());
     if (r.decompileCompleted()) {
       DecompiledFunction df = r.getDecompiledFunction();
       if (df != null) println(df.getC()); else println(r.toString());
