@@ -1080,6 +1080,780 @@ pub extern "win64" fn dispatch_message_w(_m: *const u8) -> isize {
 
 static X11_DISPLAY: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
+// --- Wayland state ---
+static WAYLAND_DISPLAY: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static WAYLAND_COMPOSITOR: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static WAYLAND_XDG_WM_BASE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static WAYLAND_SURFACE_PTR: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static WAYLAND_XDG_SURFACE_PTR: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+static WAYLAND_SHM_PTR: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static WAYLAND_DECORATION_MANAGER: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
+// --- xdg-shell interface definitions (manual, since not in libwayland-client) ---
+// These match the standard xdg-shell protocol v1 opcodes and signatures.
+
+#[repr(C)]
+struct WlMessage {
+    name: *const i8,
+    signature: *const i8,
+    types: *const *const std::ffi::c_void,
+}
+
+#[repr(C)]
+struct WlInterface {
+    name: *const i8,
+    version: i32,
+    method_count: i32,
+    methods: *const WlMessage,
+    event_count: i32,
+    events: *const WlMessage,
+}
+
+// SAFETY: These are read-only static data used for Wayland protocol marshaling.
+unsafe impl Sync for WlInterface {}
+unsafe impl Send for WlInterface {}
+unsafe impl Sync for WlMessage {}
+unsafe impl Send for WlMessage {}
+
+// Static name strings
+static XDG_WM_BASE_NAME: &[u8] = b"xdg_wm_base\0";
+static XDG_SURFACE_NAME: &[u8] = b"xdg_surface\0";
+static XDG_TOPLEVEL_NAME: &[u8] = b"xdg_toplevel\0";
+
+// xdg_wm_base methods:
+// 0: destroy ""
+// 1: create_positioner "n" -> xdg_positioner
+// 2: get_xdg_surface "no" -> xdg_surface (new_id, surface)
+// 3: pong "u"
+static XDG_WM_BASE_METHODS: [WlMessage; 4] = [
+    WlMessage {
+        name: b"destroy\0".as_ptr() as *const i8,
+        signature: b"\0".as_ptr() as *const i8,
+        types: std::ptr::null(),
+    },
+    WlMessage {
+        name: b"create_positioner\0".as_ptr() as *const i8,
+        signature: b"n\0".as_ptr() as *const i8,
+        types: std::ptr::null(),
+    },
+    WlMessage {
+        name: b"get_xdg_surface\0".as_ptr() as *const i8,
+        signature: b"no\0".as_ptr() as *const i8,
+        types: std::ptr::null(),
+    },
+    WlMessage {
+        name: b"pong\0".as_ptr() as *const i8,
+        signature: b"u\0".as_ptr() as *const i8,
+        types: std::ptr::null(),
+    },
+];
+
+// xdg_wm_base events:
+// 0: ping "u"
+static XDG_WM_BASE_EVENTS: [WlMessage; 1] = [WlMessage {
+    name: b"ping\0".as_ptr() as *const i8,
+    signature: b"u\0".as_ptr() as *const i8,
+    types: std::ptr::null(),
+}];
+
+// xdg_surface methods:
+// 0: destroy ""
+// 1: get_toplevel "n" -> xdg_toplevel
+// 2: get_popup "n?oo" -> xdg_popup
+// 3: set_window_geometry "iiii"
+// 4: ack_configure "u"
+static XDG_SURFACE_METHODS: [WlMessage; 5] = [
+    WlMessage {
+        name: b"destroy\0".as_ptr() as *const i8,
+        signature: b"\0".as_ptr() as *const i8,
+        types: std::ptr::null(),
+    },
+    WlMessage {
+        name: b"get_toplevel\0".as_ptr() as *const i8,
+        signature: b"n\0".as_ptr() as *const i8,
+        types: std::ptr::null(),
+    },
+    WlMessage {
+        name: b"get_popup\0".as_ptr() as *const i8,
+        signature: b"n?oo\0".as_ptr() as *const i8,
+        types: std::ptr::null(),
+    },
+    WlMessage {
+        name: b"set_window_geometry\0".as_ptr() as *const i8,
+        signature: b"iiii\0".as_ptr() as *const i8,
+        types: std::ptr::null(),
+    },
+    WlMessage {
+        name: b"ack_configure\0".as_ptr() as *const i8,
+        signature: b"u\0".as_ptr() as *const i8,
+        types: std::ptr::null(),
+    },
+];
+
+// xdg_surface events:
+// 0: configure "u"
+static XDG_SURFACE_EVENTS: [WlMessage; 1] = [WlMessage {
+    name: b"configure\0".as_ptr() as *const i8,
+    signature: b"u\0".as_ptr() as *const i8,
+    types: std::ptr::null(),
+}];
+
+// xdg_toplevel methods:
+// 0: destroy ""
+// 1: set_parent "?o"
+// 2: set_title "s"
+// 3: set_app_id "s"
+// 4: show_window_menu "o?ou"  (seat, serial, x, y) - actually "oii" for x,y? Let's use "ouii"
+// 5: move "ou" (seat, serial)
+// 6: resize "ouu" (seat, serial, edges)
+// 7: set_max_size "ii"
+// 8: set_min_size "ii"
+// 9: set_maximized ""
+// 10: set_fullscreen "?o"
+// 11: set_minimized ""
+// 12: unset_maximized ""
+// 13: unset_fullscreen ""
+// 14: unset_minimized ""
+static XDG_TOPLEVEL_METHODS: [WlMessage; 15] = [
+    WlMessage {
+        name: b"destroy\0".as_ptr() as *const i8,
+        signature: b"\0".as_ptr() as *const i8,
+        types: std::ptr::null(),
+    },
+    WlMessage {
+        name: b"set_parent\0".as_ptr() as *const i8,
+        signature: b"?o\0".as_ptr() as *const i8,
+        types: std::ptr::null(),
+    },
+    WlMessage {
+        name: b"set_title\0".as_ptr() as *const i8,
+        signature: b"s\0".as_ptr() as *const i8,
+        types: std::ptr::null(),
+    },
+    WlMessage {
+        name: b"set_app_id\0".as_ptr() as *const i8,
+        signature: b"s\0".as_ptr() as *const i8,
+        types: std::ptr::null(),
+    },
+    WlMessage {
+        name: b"show_window_menu\0".as_ptr() as *const i8,
+        signature: b"ouii\0".as_ptr() as *const i8,
+        types: std::ptr::null(),
+    },
+    WlMessage {
+        name: b"move\0".as_ptr() as *const i8,
+        signature: b"ou\0".as_ptr() as *const i8,
+        types: std::ptr::null(),
+    },
+    WlMessage {
+        name: b"resize\0".as_ptr() as *const i8,
+        signature: b"ouu\0".as_ptr() as *const i8,
+        types: std::ptr::null(),
+    },
+    WlMessage {
+        name: b"set_max_size\0".as_ptr() as *const i8,
+        signature: b"ii\0".as_ptr() as *const i8,
+        types: std::ptr::null(),
+    },
+    WlMessage {
+        name: b"set_min_size\0".as_ptr() as *const i8,
+        signature: b"ii\0".as_ptr() as *const i8,
+        types: std::ptr::null(),
+    },
+    WlMessage {
+        name: b"set_maximized\0".as_ptr() as *const i8,
+        signature: b"\0".as_ptr() as *const i8,
+        types: std::ptr::null(),
+    },
+    WlMessage {
+        name: b"set_fullscreen\0".as_ptr() as *const i8,
+        signature: b"?o\0".as_ptr() as *const i8,
+        types: std::ptr::null(),
+    },
+    WlMessage {
+        name: b"set_minimized\0".as_ptr() as *const i8,
+        signature: b"\0".as_ptr() as *const i8,
+        types: std::ptr::null(),
+    },
+    WlMessage {
+        name: b"unset_maximized\0".as_ptr() as *const i8,
+        signature: b"\0".as_ptr() as *const i8,
+        types: std::ptr::null(),
+    },
+    WlMessage {
+        name: b"unset_fullscreen\0".as_ptr() as *const i8,
+        signature: b"\0".as_ptr() as *const i8,
+        types: std::ptr::null(),
+    },
+    WlMessage {
+        name: b"unset_minimized\0".as_ptr() as *const i8,
+        signature: b"\0".as_ptr() as *const i8,
+        types: std::ptr::null(),
+    },
+];
+
+// xdg_toplevel events:
+// 0: configure "iia"
+// 1: close ""
+static XDG_TOPLEVEL_EVENTS: [WlMessage; 2] = [
+    WlMessage {
+        name: b"configure\0".as_ptr() as *const i8,
+        signature: b"iia\0".as_ptr() as *const i8,
+        types: std::ptr::null(),
+    },
+    WlMessage {
+        name: b"close\0".as_ptr() as *const i8,
+        signature: b"\0".as_ptr() as *const i8,
+        types: std::ptr::null(),
+    },
+];
+
+static XDG_WM_BASE_INTERFACE: WlInterface = WlInterface {
+    name: XDG_WM_BASE_NAME.as_ptr() as *const i8,
+    version: 2,
+    method_count: 4,
+    methods: XDG_WM_BASE_METHODS.as_ptr(),
+    event_count: 1,
+    events: XDG_WM_BASE_EVENTS.as_ptr(),
+};
+
+static XDG_SURFACE_INTERFACE: WlInterface = WlInterface {
+    name: XDG_SURFACE_NAME.as_ptr() as *const i8,
+    version: 2,
+    method_count: 5,
+    methods: XDG_SURFACE_METHODS.as_ptr(),
+    event_count: 1,
+    events: XDG_SURFACE_EVENTS.as_ptr(),
+};
+
+static XDG_TOPLEVEL_INTERFACE: WlInterface = WlInterface {
+    name: XDG_TOPLEVEL_NAME.as_ptr() as *const i8,
+    version: 2,
+    method_count: 15,
+    methods: XDG_TOPLEVEL_METHODS.as_ptr(),
+    event_count: 2,
+    events: XDG_TOPLEVEL_EVENTS.as_ptr(),
+};
+
+// zxdg_decoration_manager_v1 interface
+static ZXDG_DECORATION_MANAGER_NAME: &[u8] = b"zxdg_decoration_manager_v1\0";
+static ZXDG_TOPLEVEL_DECORATION_NAME: &[u8] = b"zxdg_toplevel_decoration_v1\0";
+
+static ZXDG_DECORATION_MANAGER_METHODS: [WlMessage; 2] = [
+    WlMessage {
+        name: b"destroy\0".as_ptr() as *const i8,
+        signature: b"\0".as_ptr() as *const i8,
+        types: std::ptr::null(),
+    },
+    WlMessage {
+        name: b"get_toplevel_decoration\0".as_ptr() as *const i8,
+        signature: b"no\0".as_ptr() as *const i8,
+        types: std::ptr::null(),
+    },
+];
+
+static ZXDG_TOPLEVEL_DECORATION_METHODS: [WlMessage; 2] = [
+    WlMessage {
+        name: b"destroy\0".as_ptr() as *const i8,
+        signature: b"\0".as_ptr() as *const i8,
+        types: std::ptr::null(),
+    },
+    WlMessage {
+        name: b"set_mode\0".as_ptr() as *const i8,
+        signature: b"u\0".as_ptr() as *const i8,
+        types: std::ptr::null(),
+    },
+];
+
+static ZXDG_TOPLEVEL_DECORATION_EVENTS: [WlMessage; 1] = [WlMessage {
+    name: b"configure\0".as_ptr() as *const i8,
+    signature: b"u\0".as_ptr() as *const i8,
+    types: std::ptr::null(),
+}];
+
+static ZXDG_DECORATION_MANAGER_INTERFACE: WlInterface = WlInterface {
+    name: ZXDG_DECORATION_MANAGER_NAME.as_ptr() as *const i8,
+    version: 1,
+    method_count: 2,
+    methods: ZXDG_DECORATION_MANAGER_METHODS.as_ptr(),
+    event_count: 0,
+    events: std::ptr::null(),
+};
+
+static ZXDG_TOPLEVEL_DECORATION_INTERFACE: WlInterface = WlInterface {
+    name: ZXDG_TOPLEVEL_DECORATION_NAME.as_ptr() as *const i8,
+    version: 1,
+    method_count: 2,
+    methods: ZXDG_TOPLEVEL_DECORATION_METHODS.as_ptr(),
+    event_count: 1,
+    events: ZXDG_TOPLEVEL_DECORATION_EVENTS.as_ptr(),
+};
+
+// Registry listener: bind compositor and shell when they appear.
+extern "C" fn wayland_registry_global(
+    _data: *mut std::ffi::c_void,
+    registry: *mut std::ffi::c_void,
+    name: u32,
+    interface: *const i8,
+    version: u32,
+) {
+    use std::ffi::CStr;
+    if interface.is_null() {
+        return;
+    }
+    let iface = unsafe { CStr::from_ptr(interface) }.to_string_lossy();
+    let lib = unsafe { libc_dlopen(b"libwayland-client.so.0\0".as_ptr() as *const i8, 2) };
+    if lib.is_null() {
+        return;
+    }
+    let marshal_ctor: unsafe extern "C" fn(
+        *mut std::ffi::c_void,
+        u32,
+        *const std::ffi::c_void,
+        ...
+    ) -> *mut std::ffi::c_void = unsafe {
+        let p = libc_dlsym(lib, b"wl_proxy_marshal_constructor\0".as_ptr() as *const i8);
+        if p.is_null() {
+            return;
+        }
+        std::mem::transmute(p)
+    };
+
+    if iface == "wl_shm" {
+        let iface_sym = unsafe { libc_dlsym(lib, b"wl_shm_interface\0".as_ptr() as *const i8) };
+        if !iface_sym.is_null() {
+            let shm = unsafe {
+                marshal_ctor(registry, 0u32, iface_sym, name, b"wl_shm\0".as_ptr(), 1u32)
+            };
+            if !shm.is_null() {
+                WAYLAND_SHM_PTR.store(shm as usize, std::sync::atomic::Ordering::SeqCst);
+            }
+        }
+    }
+    if iface == "wl_compositor" {
+        let iface_sym =
+            unsafe { libc_dlsym(lib, b"wl_compositor_interface\0".as_ptr() as *const i8) };
+        if !iface_sym.is_null() {
+            let ver = version.clamp(1, 4);
+            // registry.bind (opcode 0): args = [name (u32), interface name (str), version (u32)]
+            let comp = unsafe {
+                marshal_ctor(
+                    registry,
+                    0u32,
+                    iface_sym,
+                    name,
+                    b"wl_compositor\0".as_ptr(),
+                    ver,
+                )
+            };
+            if !comp.is_null() {
+                WAYLAND_COMPOSITOR.store(comp as usize, std::sync::atomic::Ordering::SeqCst);
+            }
+        }
+    }
+    if iface == "xdg_wm_base" {
+        let xdg = unsafe {
+            marshal_ctor(
+                registry,
+                0u32,
+                &XDG_WM_BASE_INTERFACE as *const WlInterface as *const std::ffi::c_void,
+                name,
+                b"xdg_wm_base\0".as_ptr(),
+                2u32,
+            )
+        };
+        if !xdg.is_null() {
+            WAYLAND_XDG_WM_BASE.store(xdg as usize, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+    if iface == "zxdg_decoration_manager_v1" {
+        let decor = unsafe {
+            marshal_ctor(
+                registry,
+                0u32,
+                &ZXDG_DECORATION_MANAGER_INTERFACE as *const WlInterface as *const std::ffi::c_void,
+                name,
+                b"zxdg_decoration_manager_v1\0".as_ptr(),
+                1u32,
+            )
+        };
+        if !decor.is_null() {
+            WAYLAND_DECORATION_MANAGER.store(decor as usize, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+}
+
+extern "C" fn wayland_registry_global_remove(
+    _data: *mut std::ffi::c_void,
+    _registry: *mut std::ffi::c_void,
+    _name: u32,
+) {
+}
+
+// Try to create a window via Wayland using wl_shell. Returns the surface pointer or 0 on failure.
+// xdg_surface configure event callback: ack and commit.
+extern "C" fn xdg_surface_configure_cb(
+    _data: *mut std::ffi::c_void,
+    _proxy: *mut std::ffi::c_void,
+    serial: u32,
+) {
+    let xdg_surface = WAYLAND_XDG_SURFACE_PTR.load(std::sync::atomic::Ordering::SeqCst);
+    let surface = WAYLAND_SURFACE_PTR.load(std::sync::atomic::Ordering::SeqCst);
+    if xdg_surface == 0 {
+        return;
+    }
+    // Need lib handle - reopen (cached by OS).
+    let lib = unsafe { libc_dlopen(b"libwayland-client.so.0\0".as_ptr() as *const i8, 2) };
+    if lib.is_null() {
+        return;
+    }
+    let marshal: unsafe extern "C" fn(*mut std::ffi::c_void, u32, u32) = unsafe {
+        let p = libc_dlsym(lib, b"wl_proxy_marshal\0".as_ptr() as *const i8);
+        if p.is_null() {
+            return;
+        }
+        std::mem::transmute(p)
+    };
+    // xdg_surface.ack_configure (opcode 4, args: serial)
+    unsafe { marshal(xdg_surface as *mut _, 4u32, serial) };
+    // surface.commit (opcode 6)
+    if surface != 0 {
+        let marshal2: unsafe extern "C" fn(*mut std::ffi::c_void, u32) = unsafe {
+            let p = libc_dlsym(lib, b"wl_proxy_marshal\0".as_ptr() as *const i8);
+            if p.is_null() {
+                return;
+            }
+            std::mem::transmute(p)
+        };
+        unsafe { marshal2(surface as *mut _, 6u32) };
+    }
+}
+
+fn wayland_create_window(w: u32, h: u32) -> usize {
+    let lib = unsafe { libc_dlopen(b"libwayland-client.so.0\0".as_ptr() as *const i8, 2) };
+    if lib.is_null() {
+        return 0;
+    }
+    // connect
+    let connect: unsafe extern "C" fn(*const i8) -> *mut std::ffi::c_void = unsafe {
+        let p = libc_dlsym(lib, b"wl_display_connect\0".as_ptr() as *const i8);
+        if p.is_null() {
+            return 0;
+        }
+        std::mem::transmute(p)
+    };
+    let display = unsafe { connect(std::ptr::null()) };
+    if display.is_null() {
+        return 0;
+    }
+    WAYLAND_DISPLAY.store(display as usize, std::sync::atomic::Ordering::SeqCst);
+
+    // get registry via wl_proxy_marshal_constructor(display, 1, wl_registry_interface)
+    let registry_iface =
+        unsafe { libc_dlsym(lib, b"wl_registry_interface\0".as_ptr() as *const i8) };
+    if registry_iface.is_null() {
+        return 0;
+    }
+    let marshal_ctor: unsafe extern "C" fn(
+        *mut std::ffi::c_void,
+        u32,
+        *const std::ffi::c_void,
+        ...
+    ) -> *mut std::ffi::c_void = unsafe {
+        let p = libc_dlsym(lib, b"wl_proxy_marshal_constructor\0".as_ptr() as *const i8);
+        if p.is_null() {
+            return 0;
+        }
+        std::mem::transmute(p)
+    };
+    let registry = unsafe { marshal_ctor(display, 1u32, registry_iface) };
+    if registry.is_null() {
+        return 0;
+    }
+
+    // add listener
+    #[repr(C)]
+    struct WlRegistryListener {
+        global: extern "C" fn(*mut std::ffi::c_void, *mut std::ffi::c_void, u32, *const i8, u32),
+        global_remove: extern "C" fn(*mut std::ffi::c_void, *mut std::ffi::c_void, u32),
+    }
+    let listener = WlRegistryListener {
+        global: wayland_registry_global,
+        global_remove: wayland_registry_global_remove,
+    };
+    let add_listener: unsafe extern "C" fn(
+        *mut std::ffi::c_void,
+        *const WlRegistryListener,
+        *mut std::ffi::c_void,
+    ) -> i32 = unsafe {
+        let p = libc_dlsym(lib, b"wl_proxy_add_listener\0".as_ptr() as *const i8);
+        if p.is_null() {
+            return 0;
+        }
+        std::mem::transmute(p)
+    };
+    unsafe { add_listener(registry, &listener, std::ptr::null_mut()) };
+
+    // roundtrip
+    let roundtrip: unsafe extern "C" fn(*mut std::ffi::c_void) -> i32 = unsafe {
+        let p = libc_dlsym(lib, b"wl_display_roundtrip\0".as_ptr() as *const i8);
+        if p.is_null() {
+            return 0;
+        }
+        std::mem::transmute(p)
+    };
+    unsafe { roundtrip(display) };
+
+    let compositor = WAYLAND_COMPOSITOR.load(std::sync::atomic::Ordering::SeqCst);
+    let xdg_wm_base = WAYLAND_XDG_WM_BASE.load(std::sync::atomic::Ordering::SeqCst);
+    if compositor == 0 || xdg_wm_base == 0 {
+        return 0;
+    }
+
+    // Get interface symbols
+    let surface_iface = unsafe { libc_dlsym(lib, b"wl_surface_interface\0".as_ptr() as *const i8) };
+    if surface_iface.is_null() {
+        return 0;
+    }
+
+    // marshal_ctor already defined above (registry creation)
+
+    // proxy_marshal (no return, no new proxy)
+    let marshal: unsafe extern "C" fn(*mut std::ffi::c_void, u32) = unsafe {
+        let p = libc_dlsym(lib, b"wl_proxy_marshal\0".as_ptr() as *const i8);
+        if p.is_null() {
+            return 0;
+        }
+        std::mem::transmute(p)
+    };
+
+    // 1. Create wl_surface: compositor.create_surface (opcode 0)
+    let surface = unsafe { marshal_ctor(compositor as *mut _, 0u32, surface_iface) };
+    if surface.is_null() {
+        return 0;
+    }
+
+    // 2. Create xdg_surface: xdg_wm_base.get_xdg_surface (opcode 2, args: new_id, surface)
+    type MarshalCtorWith2Args = unsafe extern "C" fn(
+        *mut std::ffi::c_void,
+        u32,
+        *const std::ffi::c_void,
+        *mut std::ffi::c_void,
+        *mut std::ffi::c_void,
+    ) -> *mut std::ffi::c_void;
+    let marshal_ctor_2: MarshalCtorWith2Args = unsafe { std::mem::transmute(marshal_ctor) };
+    let xdg_surface = unsafe {
+        marshal_ctor_2(
+            xdg_wm_base as *mut _,
+            2u32,
+            &XDG_SURFACE_INTERFACE as *const WlInterface as *const std::ffi::c_void,
+            std::ptr::null_mut(), // new_id
+            surface,
+        )
+    };
+    if xdg_surface.is_null() {
+        return surface as usize;
+    }
+
+    // 3. Create xdg_toplevel: xdg_surface.get_toplevel (opcode 1, args: new_id)
+    type MarshalCtorWith1Arg = unsafe extern "C" fn(
+        *mut std::ffi::c_void,
+        u32,
+        *const std::ffi::c_void,
+        *mut std::ffi::c_void,
+    ) -> *mut std::ffi::c_void;
+    let marshal_ctor_1: MarshalCtorWith1Arg = unsafe { std::mem::transmute(marshal_ctor) };
+    let toplevel = unsafe {
+        marshal_ctor_1(
+            xdg_surface as *mut _,
+            1u32,
+            &XDG_TOPLEVEL_INTERFACE as *const WlInterface as *const std::ffi::c_void,
+            std::ptr::null_mut(), // new_id
+        )
+    };
+    if toplevel.is_null() {
+        return surface as usize;
+    }
+
+    // Set title: xdg_toplevel.set_title (opcode 2, args: string)
+    let title = b"Netherite\0";
+    type MarshalWithTitle = unsafe extern "C" fn(*mut std::ffi::c_void, u32, *const u8);
+    let marshal_title: MarshalWithTitle = unsafe { std::mem::transmute(marshal) };
+    unsafe { marshal_title(toplevel as *mut _, 2u32, title.as_ptr()) };
+
+    // Set app_id so the compositor recognizes the application
+    let app_id = b"netherite\0";
+    type MarshalAppId = unsafe extern "C" fn(*mut std::ffi::c_void, u32, *const u8);
+    let marshal_app_id: MarshalAppId = unsafe { std::mem::transmute(marshal) };
+    unsafe { marshal_app_id(toplevel as *mut _, 3u32, app_id.as_ptr()) };
+
+    // Set min size so the compositor gives us a non-zero window
+    let mw = if w > 0 { w } else { 640 };
+    let mh = if h > 0 { h } else { 480 };
+    type MarshalMinMax = unsafe extern "C" fn(*mut std::ffi::c_void, u32, i32, i32);
+    let marshal_min: MarshalMinMax = unsafe { std::mem::transmute(marshal) };
+    unsafe { marshal_min(toplevel as *mut _, 8u32, mw as i32, mh as i32) };
+
+    // Server-side decorations disabled for now: requesting them (even with the
+    // correct opcode) makes the window not appear on this compositor. The blue
+    // window works without them. Re-enable later with mode=2 (server_side).
+
+    // Store pointers for configure callback
+    WAYLAND_SURFACE_PTR.store(surface as usize, std::sync::atomic::Ordering::SeqCst);
+    WAYLAND_XDG_SURFACE_PTR.store(xdg_surface as usize, std::sync::atomic::Ordering::SeqCst);
+
+    // Add xdg_surface listener for configure events
+    #[repr(C)]
+    struct XdgSurfaceListener {
+        configure: extern "C" fn(*mut std::ffi::c_void, *mut std::ffi::c_void, u32),
+    }
+    let xdg_listener = XdgSurfaceListener {
+        configure: xdg_surface_configure_cb,
+    };
+    let add_listener: unsafe extern "C" fn(
+        *mut std::ffi::c_void,
+        *const XdgSurfaceListener,
+        *mut std::ffi::c_void,
+    ) -> i32 = unsafe {
+        let p = libc_dlsym(lib, b"wl_proxy_add_listener\0".as_ptr() as *const i8);
+        if p.is_null() {
+            return 0;
+        }
+        std::mem::transmute(p)
+    };
+    let ret = unsafe { add_listener(xdg_surface as *mut _, &xdg_listener, std::ptr::null_mut()) };
+
+    // First commit (without buffer) to trigger configure event
+    unsafe { marshal(surface, 6u32) };
+
+    // Roundtrip to flush (triggers configure event -> ack + commit)
+    unsafe { roundtrip(display) };
+    // Roundtrip again to process ack
+    unsafe { roundtrip(display) };
+
+    // Now create and attach the shm buffer AFTER configure
+    let shm = WAYLAND_SHM_PTR.load(std::sync::atomic::Ordering::SeqCst);
+    if shm != 0 {
+        let bw = if w > 0 { w } else { 640 };
+        let bh = if h > 0 { h } else { 480 };
+        let stride = bw * 4;
+        let size = (stride * bh) as usize;
+
+        let helper_path = concat!(env!("OUT_DIR"), "/libwayland_helper.so\0");
+        let helper_lib = unsafe { libc_dlopen(helper_path.as_ptr() as *const i8, 2) };
+        if helper_lib.is_null() {
+        } else {
+            let name = b"/netherite-shm\0";
+            let fd = unsafe { shm_open(name.as_ptr() as *const i8, 2 | 64 | 512, 0o600) };
+
+            if fd >= 0 {
+                unsafe { ftruncate(fd, size as i64) };
+                let ptr = unsafe { mmap(std::ptr::null_mut(), size, 3, 1, fd, 0) };
+                if !ptr.is_null() && ptr as isize != -1 {
+                    let pixels = ptr as *mut u32;
+                    for i in 0..(bw * bh) as usize {
+                        unsafe { *pixels.add(i) = 0xFF1a1a2e }
+                    }
+
+                    type HelperCreatePool = unsafe extern "C" fn(
+                        *mut std::ffi::c_void,
+                        i32,
+                        i32,
+                    )
+                        -> *mut std::ffi::c_void;
+                    let hcp: Option<HelperCreatePool> = unsafe {
+                        let p = libc_dlsym(
+                            helper_lib,
+                            b"wl_helper_create_pool\0".as_ptr() as *const i8,
+                        );
+                        if p.is_null() {
+                            None
+                        } else {
+                            Some(std::mem::transmute(p))
+                        }
+                    };
+                    let pool = if let Some(f) = hcp {
+                        unsafe { f(shm as *mut _, fd, size as i32) }
+                    } else {
+                        std::ptr::null_mut()
+                    };
+
+                    if !pool.is_null() {
+                        type HelperCreateBuffer = unsafe extern "C" fn(
+                            *mut std::ffi::c_void,
+                            i32,
+                            i32,
+                            i32,
+                            i32,
+                            i32,
+                        )
+                            -> *mut std::ffi::c_void;
+                        let hcb: Option<HelperCreateBuffer> = unsafe {
+                            let p = libc_dlsym(
+                                helper_lib,
+                                b"wl_helper_create_buffer\0".as_ptr() as *const i8,
+                            );
+                            if p.is_null() {
+                                None
+                            } else {
+                                Some(std::mem::transmute(p))
+                            }
+                        };
+                        let buffer = if let Some(f) = hcb {
+                            unsafe { f(pool as *mut _, 0, bw as i32, bh as i32, stride as i32, 0) }
+                        } else {
+                            std::ptr::null_mut()
+                        };
+
+                        if !buffer.is_null() {
+                            type Attach = unsafe extern "C" fn(
+                                *mut std::ffi::c_void,
+                                u32,
+                                *mut std::ffi::c_void,
+                                i32,
+                                i32,
+                            );
+                            let attach: Attach = unsafe { std::mem::transmute(marshal) };
+                            unsafe { attach(surface as *mut _, 1u32, buffer, 0, 0) };
+                            type Damage = unsafe extern "C" fn(
+                                *mut std::ffi::c_void,
+                                u32,
+                                i32,
+                                i32,
+                                i32,
+                                i32,
+                            );
+                            let damage: Damage = unsafe { std::mem::transmute(marshal) };
+                            unsafe { damage(surface as *mut _, 2u32, 0, 0, bw as i32, bh as i32) };
+                            unsafe { marshal(surface, 6u32) };
+                            unsafe { roundtrip(display) };
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    surface as usize
+}
+
+extern "C" {
+    fn shm_open(name: *const i8, oflag: i32, mode: u32) -> i32;
+    fn shm_unlink(name: *const i8) -> i32;
+    fn fcntl(fd: i32, cmd: i32, ...) -> i32;
+    fn ftruncate(fd: i32, length: i64) -> i32;
+    fn mmap(
+        addr: *mut std::ffi::c_void,
+        len: usize,
+        prot: i32,
+        flags: i32,
+        fd: i32,
+        offset: i64,
+    ) -> *mut std::ffi::c_void;
+}
+
 fn x11_open_display() -> usize {
     use std::ffi::CString;
     // Try libX11.so.6.
@@ -1138,6 +1912,15 @@ pub extern "win64" fn create_window_ex_w(
         "[win32] CreateWindowExW called (style=0x{:x} size={}x{})",
         _dw_style, n_width, n_height
     );
+    // Try Wayland first.
+    let w = if n_width > 0 { n_width as u32 } else { 640 };
+    let h = if n_height > 0 { n_height as u32 } else { 480 };
+    let wl = wayland_create_window(w, h);
+    if wl != 0 {
+        eprintln!("[win32] using Wayland window 0x{:x}", wl);
+        return wl as *mut std::ffi::c_void;
+    }
+    eprintln!("[win32] Wayland failed, falling back to X11");
     // Lazy-open the X11 display.
     let mut display = X11_DISPLAY.load(std::sync::atomic::Ordering::SeqCst);
     if display == 0 {
