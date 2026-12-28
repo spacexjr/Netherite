@@ -901,6 +901,27 @@ impl GraphicsContext {
         Self::new_with_window(None, Some(win))
     }
 
+    /// Create a graphics context on an already-existing Wayland display/surface
+    /// owned by someone else (e.g. the win32 runtime). The context does not
+    /// take ownership of the display/surface. Height/width default to 640x480.
+    pub fn new_with_wayland_raw(
+        display: *mut c_void,
+        surface: *mut c_void,
+        width: u32,
+        height: u32,
+    ) -> Result<Self, GraphicsError> {
+        let win = WaylandWindow {
+            wayland: WaylandFns::load()?,
+            display,
+            surface,
+            _shell_surface: std::ptr::null_mut(),
+            width,
+            height,
+            owned: false,
+        };
+        Self::new_with_window(None, Some(win))
+    }
+
     /// Pick backend automatically: prefer Wayland when WAYLAND_DISPLAY is set, else X11.
     pub fn new_auto(width: u32, height: u32) -> Result<Self, GraphicsError> {
         if std::env::var("WAYLAND_DISPLAY").is_ok() {
@@ -5002,6 +5023,7 @@ pub struct WaylandWindow {
     _shell_surface: *mut c_void,
     width: u32,
     height: u32,
+    owned: bool,
 }
 
 impl WaylandWindow {
@@ -5073,6 +5095,7 @@ impl WaylandWindow {
                 _shell_surface: shell_surface,
                 width,
                 height,
+                owned: true,
             })
         }
     }
@@ -5092,6 +5115,9 @@ impl WaylandWindow {
 
 impl Drop for WaylandWindow {
     fn drop(&mut self) {
+        if !self.owned {
+            return;
+        }
         unsafe {
             if !self.surface.is_null() {
                 (self.wayland.proxy_destroy)(self.surface);

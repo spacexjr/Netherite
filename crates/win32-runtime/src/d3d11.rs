@@ -2038,18 +2038,51 @@ unsafe extern "system" fn factory_create_swap_chain(
     pp_swapchain: *mut *mut c_void,
 ) -> HRESULT {
     eprintln!("[netherite] DXGI Factory::CreateSwapChain");
-    // Create a swapchain instance with a Vulkan graphics context.
-    let mut ctx = match graphics::GraphicsContext::new_auto(640, 480) {
-        Ok(c) => c,
-        Err(e) => {
-            eprintln!(
-                "[netherite] DXGI CreateSwapChain: graphics init failed: {}",
-                e
-            );
-            if !pp_swapchain.is_null() {
-                unsafe { *pp_swapchain = std::ptr::null_mut() };
+    // Prefer the Wayland surface already created by the win32 runtime; fall
+    // back to auto (X11/Wayland-new) otherwise.
+    let wayland_display = crate::win32_process::wayland_display_ptr();
+    let wayland_surface = crate::win32_process::wayland_surface_ptr();
+    let mut ctx = if !wayland_display.is_null() && !wayland_surface.is_null() {
+        match graphics::GraphicsContext::new_with_wayland_raw(
+            wayland_display,
+            wayland_surface,
+            640,
+            480,
+        ) {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!(
+                    "[netherite] DXGI CreateSwapChain: wayland raw graphics init failed: {} (falling back)",
+                    e
+                );
+                match graphics::GraphicsContext::new_auto(640, 480) {
+                    Ok(c) => c,
+                    Err(e2) => {
+                        eprintln!(
+                            "[netherite] DXGI CreateSwapChain: graphics init failed: {}",
+                            e2
+                        );
+                        if !pp_swapchain.is_null() {
+                            unsafe { *pp_swapchain = std::ptr::null_mut() };
+                        }
+                        return E_FAIL;
+                    }
+                }
             }
-            return E_FAIL;
+        }
+    } else {
+        match graphics::GraphicsContext::new_auto(640, 480) {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!(
+                    "[netherite] DXGI CreateSwapChain: graphics init failed: {}",
+                    e
+                );
+                if !pp_swapchain.is_null() {
+                    unsafe { *pp_swapchain = std::ptr::null_mut() };
+                }
+                return E_FAIL;
+            }
         }
     };
     // Leak the graphics context into a Box so it lives.

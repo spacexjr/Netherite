@@ -1091,6 +1091,16 @@ static WAYLAND_SHM_PTR: std::sync::atomic::AtomicUsize = std::sync::atomic::Atom
 static WAYLAND_DECORATION_MANAGER: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);
 
+/// Expose the Wayland display pointer created by the win32 runtime (if any).
+pub fn wayland_display_ptr() -> *mut std::ffi::c_void {
+    WAYLAND_DISPLAY.load(std::sync::atomic::Ordering::SeqCst) as *mut std::ffi::c_void
+}
+
+/// Expose the Wayland surface pointer created by the win32 runtime (if any).
+pub fn wayland_surface_ptr() -> *mut std::ffi::c_void {
+    WAYLAND_SURFACE_PTR.load(std::sync::atomic::Ordering::SeqCst) as *mut std::ffi::c_void
+}
+
 // --- xdg-shell interface definitions (manual, since not in libwayland-client) ---
 // These match the standard xdg-shell protocol v1 opcodes and signatures.
 
