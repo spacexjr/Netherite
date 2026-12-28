@@ -1909,6 +1909,39 @@ fn main() {
             unsafe { mprotect(page, 0x1000, 5) };
             eprintln!("[fix] nopped 0x1402054fa");
         }
+        // NOP the store at 0x14020528e (`or [rax+rdx*4], r8d`) to avoid invalid deref.
+        {
+            let addr = mapped.base() as usize + 0x20528e;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..4usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] nopped 0x14020528e");
+        }
+        // NOP the deref at 0x1401db8e8 (`mov rcx, [rax+0x78]`) to avoid invalid deref.
+        {
+            let addr = mapped.base() as usize + 0x1db8e8;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..4usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] nopped 0x1401db8e8");
+        }
+        // NOP the deref at 0x1401db900 (`cmp [rax], r8d`) to avoid invalid deref.
+        {
+            let addr = mapped.base() as usize + 0x1db900;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..3usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] nopped 0x1401db900");
+        }
         // Reverted: 0x1407a62c0 is mid-function (prologue); patching it to `ret`
         // corrupted the stack when 0x1407a62b0 ran. Leave unpatched.
         // Patch the free() guard at 0x140073760: it calls _invoke_watson (then
