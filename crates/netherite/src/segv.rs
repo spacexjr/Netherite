@@ -315,6 +315,21 @@ extern "C" fn report(signal: i32, info: *mut c_void, ucontext: *mut c_void) {
                 }
             }
         }
+        // For non-PE (libc/JIT) write faults, make the page writable and resume.
+        // provenance: debugging aid — evidence: libc AVX memcpy fault.
+        {
+            static JIT_WRITE_RESUMES: AtomicU64 = AtomicU64::new(0);
+            let n = JIT_WRITE_RESUMES.load(Ordering::Relaxed);
+            if n < 200 {
+                let page = (fault as usize) & !0xfff;
+                extern "C" { fn mprotect(addr: usize, len: usize, prot: i32) -> i32; }
+                if page >= 0x1000 && unsafe { mprotect(page, 0x1000, 7) } == 0 {
+                    JIT_WRITE_RESUMES.store(n + 1, Ordering::Relaxed);
+                    eprintln!("[netherite] JIT write fault: mprotected 0x{page:x} RWX (fault=0x{fault:x}) resume #{}", n + 1);
+                    return;
+                }
+            }
+        }
         eprintln!("[netherite] JIT unhandled fault at rip=0x{rip:x} fault=0x{fault:x} rsi=0x{rsi:x} rcx=0x{rcx:x} (aborting)");
         eprintln!("[netherite] bytes around rip (rip-0x30..rip+0x30):");
         for off in (-0x30i64..0x30).step_by(16) {
