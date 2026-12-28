@@ -134,12 +134,41 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
     // This covers null calls and heap/mmap addresses that the PE calls
     // directly (not through guard_dispatch_icall).
     // provenance: debugging aid — evidence: crash rip=heap addr.
-    let in_pe_text = rip >= base && rip < base + 0xf000000;
-    // Only redirect execution faults (fault == rip), not data access faults.
-    // Redirect everything outside PE text (including heap/mmap/Rust).
-    if !in_pe_text && fault == rip {
+    // Determine whether RIP lives in the PE's own file-backed mapping vs. an
+    // anonymous/JIT region. The coarse base..base+0xf000000 range is too wide:
+    // JIT regions land inside it. Use the /proc/self/maps filename instead.
+    // provenance: debugging aid — evidence: crash rip=0x1486fb018.
+    let mut in_pe_module = false;
+    if let Ok(maps) = std::fs::read_to_string("/proc/self/maps") {
+        for line in maps.lines() {
+            let parts: Vec<&str> = line.split_whitespace().collect();
+            if parts.len() < 2 {
+                continue;
+            }
+            let range = parts[0];
+            let mut r = range.split('-');
+            let lo = u64::from_str_radix(r.next().unwrap_or("0"), 16).unwrap_or(0);
+            let hi = u64::from_str_radix(r.next().unwrap_or("0"), 16).unwrap_or(0);
+            if rip >= lo && rip < hi {
+                in_pe_module = line.contains("Minecraft");
+                break;
+            }
+        }
+    }
+    let in_pe_text = in_pe_module;
+    // Redirect execution faults (fault == rip) AND low-address data faults
+    // (fault < 0x10000, i.e. null-ish deref) in non-PE (JIT) code to a ret
+    // page, so a single bad deref does not kill the process.
+    // provenance: debugging aid — evidence: crash rip=0x1486fb018 fault=0.
+    if !in_pe_text && (fault == rip || fault < 0x10000) {
         // Find or create a ret page.
         static RET_PAGE: AtomicU64 = AtomicU64::new(0);
+        static REDIRECT_COUNT: AtomicU64 = AtomicU64::new(0);
+        let cnt = REDIRECT_COUNT.fetch_add(1, Ordering::Relaxed);
+        if cnt > 50 {
+            eprintln!("[netherite] too many redirects ({cnt}), aborting");
+            std::process::abort();
+        }
         let mut rp = RET_PAGE.load(Ordering::Relaxed) as usize;
         if rp == 0 {
             // Use mmap with a high hint (above mmap_min_addr).
@@ -333,6 +362,12 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
         }
     }
     let rp = RET_PAGE_ADDR.load(Ordering::Relaxed);
+    // Dump bytes at RIP for diagnosis.
+    eprintln!("[netherite] bytes@rip:");
+    for i in 0..16usize {
+        let b = unsafe { *((rip as usize + i) as *const u8) };
+        eprintln!("  +{}: 0x{:02x}", i, b);
+    }
     eprintln!("[netherite] aborting (signal={signal}) rip=0x{rip:x} fault=0x{fault:x} module: {module_info}");
     std::process::abort();
 }
