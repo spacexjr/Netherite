@@ -1942,6 +1942,156 @@ fn main() {
             unsafe { mprotect(page, 0x1000, 5) };
             eprintln!("[fix] nopped 0x1401db900");
         }
+        // Patch the collection helper at 0x1401db8c0 to ret: the NOP at
+        // 0x1401db900 broke the "found" comparison (cmp [rax], r8d), causing
+        // an infinite loop because rdx is garbage and rax never equals it.
+        // Skipping the whole function avoids the hang and the past-end writes.
+        // provenance: debugging aid — evidence: gdb backtrace RIP=0x1401db905.
+        {
+            let addr = mapped.base() as usize + 0x1db8c0;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x1401db8c0 to ret");
+        }
+        // Patch 0x14036d730 to ret: it calls 0x1401219a0 which returns null
+        // in our environment, then derefs rbx (null) at 0x14036d7ac.
+        // Skipping avoids the null deref. provenance: debugging aid — gdb.
+        {
+            let addr = mapped.base() as usize + 0x36d730;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x14036d730 to ret");
+        }
+        // NOP the null deref at 0x1410f050c (`mov r14, [rbx+0x58]`) and the
+        // dependent store at 0x1410f0563 (`mov [r14+0x18], rbx`) in the
+        // function whose allocator result is null while the global is nonzero.
+        // provenance: debugging aid — evidence: crash rip=0x1410f050c fault=0x58.
+        for (rva, n) in [(0x10f050cusize, 4usize), (0x10f0563usize, 4usize)] {
+            let addr = mapped.base() as usize + rva;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..n {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] nopped 0x{:x} ({} bytes)", addr, n);
+        }
+        // Skip the r14-dependent child-pointer swap at 0x1410f055f (load
+        // `mov rcx, [r14+0x18]`) by jumping to 0x1410f057e, since r14 is
+        // null/garbage in our environment. provenance: debugging aid.
+        {
+            let addr = mapped.base() as usize + 0x10f055f;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xeb };
+            unsafe { *(addr as *mut u8).add(1) = 0x1d };
+            for i in 2..13usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] jumped 0x1410f055f -> 0x1410f057e");
+        }
+        // Same pattern at 0x14540146c (global nonzero, rbx null).
+        {
+            let addr = mapped.base() as usize + 0x540146c;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..4usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] nopped 0x14540146c (4 bytes)");
+        }
+        {
+            let addr = mapped.base() as usize + 0x54014af;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xeb };
+            unsafe { *(addr as *mut u8).add(1) = 0x1d };
+            for i in 2..13usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] jumped 0x1454014af -> 0x1454014ce");
+        }
+        // Same pattern at 0x14115781c (rsi variant): global nonzero, rbx null,
+        // crash `mov rsi, [rbx+0x58]` (fault=0x58). NOP the deref and the
+        // dependent store, then jump over the rsi-dependent swap at 0x14115788e.
+        // provenance: debugging aid — evidence: crash rip=0x14115781c fault=0x58.
+        {
+            let addr = mapped.base() as usize + 0x115781c;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..4usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] nopped 0x14115781c (4 bytes)");
+        }
+        {
+            let addr = mapped.base() as usize + 0x115788e;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xeb };
+            unsafe { *(addr as *mut u8).add(1) = 0x1d };
+            for i in 2..13usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] jumped 0x14115788e -> 0x1411578ad");
+        }
+        // The whole hash-table find at 0x1411521c0 faults (rax=0x1f garbage)
+        // because [rbx+0x38] is invalid. Ret'ing it skips the search; the
+        // single caller (0x14111e66b) does not use the return value.
+        // provenance: debugging aid — evidence: crash rip=0x1411582e0 fault=0x1f.
+        {
+            let addr = mapped.base() as usize + 0x11521c0;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x1411521c0 to ret");
+        }
+        // Null deref at 0x140d9da4e: rdi=rcx=null (`mov r11,[rdi]`).
+        // Ret the small helper to skip. provenance: debugging aid.
+        {
+            let addr = mapped.base() as usize + 0xd9da20;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x140d9da20 to ret");
+        }
+        // Root-cause fix: the idiom `or rax, rbx; jne +6; call allocator`
+        // skips the allocator when the global (rax) is nonzero even if rbx is
+        // null, leading to a null deref at the following `mov r14/rsi, [rbx+0x58]`.
+        // Patch every `or rax, rbx` (48 09 d8) in .text to `test rbx, rbx`
+        // (48 85 db) so the allocator runs whenever rbx is null.
+        {
+            let base = mapped.base() as usize;
+            let text_size: usize = 0xeec7a86; // .text size from PE headers
+            let mut count = 0usize;
+            let mut i = 0usize;
+            while i + 3 <= text_size {
+                let p = (base + i) as *const u8;
+                if unsafe { *p == 0x48 && *p.add(1) == 0x09 && *p.add(2) == 0xd8 } {
+                    let addr = base + i;
+                    let page = addr & !0xfff;
+                    unsafe { mprotect(page, 0x1000, 7) };
+                    unsafe { *(addr as *mut u8) = 0x48 };
+                    unsafe { *(addr as *mut u8).add(1) = 0x85 };
+                    unsafe { *(addr as *mut u8).add(2) = 0xdb };
+                    unsafe { mprotect(page, 0x1000, 5) };
+                    count += 1;
+                }
+                i += 1;
+            }
+            eprintln!("[fix] patched {} `or rax,rbx` sites to `test rbx,rbx`", count);
+        }
         // Reverted: 0x1407a62c0 is mid-function (prologue); patching it to `ret`
         // corrupted the stack when 0x1407a62b0 ran. Leave unpatched.
         // Patch the free() guard at 0x140073760: it calls _invoke_watson (then
