@@ -4945,12 +4945,14 @@ fn main() {
         let mut patched_count = 0usize;
         let mut scan = 0usize;
         while scan + prefix.len() < text_size {
-            // find next occurrence
+            // find next occurrence (fast path: check first byte first)
             let mut found = false;
             let mut j = scan;
             while j + prefix.len() < text_size {
-                if unsafe { std::slice::from_raw_parts((text_base + j) as *const u8, prefix.len()) }
-                    == prefix
+                if unsafe { *((text_base + j) as *const u8) } == prefix[0]
+                    && unsafe { *((text_base + j + 1) as *const u8) } == prefix[1]
+                    && unsafe { *((text_base + j + 2) as *const u8) } == prefix[2]
+                    && unsafe { std::slice::from_raw_parts((text_base + j) as *const u8, prefix.len()) } == prefix
                 {
                     found = true;
                     break;

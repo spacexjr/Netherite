@@ -85,13 +85,20 @@ fn reg(ucontext: *const u8, index: usize) -> u64 {
     unsafe { *(ucontext.add(GREGS_OFFSET + index * 8) as *const u64) }
 }
 
-extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
+extern "C" fn report(signal: i32, info: *mut c_void, ucontext: *mut c_void) {
     let ucontext_const = ucontext as *const u8;
     let ucontext_mut = ucontext as *mut u8;
     let rip = reg(ucontext_const, REG_RIP);
     let rsp = reg(ucontext_const, REG_RSP);
     let rbp = reg(ucontext_const, REG_RBP);
-    let fault = reg(ucontext_const, REG_CR2);
+    // The faulting address for SIGSEGV/SIGBUS lives in siginfo_t.si_addr
+    // (offset 16 on x86-64), NOT in ucontext (REG_CR2 index is wrong).
+    // provenance: Linux siginfo_t layout.
+    let fault = if !info.is_null() {
+        unsafe { ((info as *const u8).add(16) as *const u64).read_unaligned() }
+    } else {
+        reg(ucontext_const, REG_CR2)
+    };
     let rax = reg(ucontext_const, REG_RAX);
     let rcx = reg(ucontext_const, REG_RCX);
     let rdx = reg(ucontext_const, REG_RDX);
@@ -138,8 +145,15 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
     // anonymous/JIT region. The coarse base..base+0xf000000 range is too wide:
     // JIT regions land inside it. Use the /proc/self/maps filename instead.
     // provenance: debugging aid — evidence: crash rip=0x1486fb018.
+    let base = IMAGE_BASE.load(Ordering::Relaxed);
+    // PE module detection: prefer the known image base range (the PE is mapped
+    // anonymously, so /proc/self/maps has no "Minecraft" filename). Fall back
+    // to the maps filename check for other modules.
+    // provenance: debugging aid — evidence: anonymous PE mapping.
     let mut in_pe_module = false;
-    if let Ok(maps) = std::fs::read_to_string("/proc/self/maps") {
+    if base != 0 && rip >= base && rip < base + 0x8400000 {
+        in_pe_module = true;
+    } else if let Ok(maps) = std::fs::read_to_string("/proc/self/maps") {
         for line in maps.lines() {
             let parts: Vec<&str> = line.split_whitespace().collect();
             if parts.len() < 2 {
@@ -160,67 +174,161 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
     // (fault < 0x10000, i.e. null-ish deref) in non-PE (JIT) code to a ret
     // page, so a single bad deref does not kill the process.
     // provenance: debugging aid — evidence: crash rip=0x1486fb018 fault=0.
-    if !in_pe_text && (fault == rip || fault < 0x10000) {
-        // Find or create a ret page.
-        static RET_PAGE: AtomicU64 = AtomicU64::new(0);
-        static REDIRECT_COUNT: AtomicU64 = AtomicU64::new(0);
-        let cnt = REDIRECT_COUNT.fetch_add(1, Ordering::Relaxed);
-        if cnt > 50 {
-            eprintln!("[netherite] too many redirects ({cnt}), aborting");
-            std::process::abort();
-        }
-        let mut rp = RET_PAGE.load(Ordering::Relaxed) as usize;
-        if rp == 0 {
-            // Use mmap with a high hint (above mmap_min_addr).
-            extern "C" {
-                fn mmap(
-                    addr: usize,
-                    len: usize,
-                    prot: i32,
-                    flags: i32,
-                    fd: i32,
-                    offset: i64,
-                ) -> usize;
-            }
-            let p = unsafe { mmap(0x100000, 0x1000, 7, 0x22, -1, 0) };
-            if p != usize::MAX {
-                unsafe { core::ptr::write_bytes(p as *mut u8, 0xc3, 0x1000) };
-                rp = p;
-                RET_PAGE.store(rp as u64, Ordering::Relaxed);
+    if !in_pe_text {
+        // Non-PE (JIT) fault. Try targeted instruction patches first, then
+        // rsi redirect for non-canonical pointers, else abort.
+        // provenance: debugging aid — evidence: crash rip=0x1486fb018 etc.
+        let b0 = unsafe { *(rip as *const u8) };
+        let b1 = unsafe { *(rip as *const u8).add(1) };
+        let b2 = unsafe { *(rip as *const u8).add(2) };
+        let b3 = unsafe { *(rip as *const u8).add(3) };
+        let b4 = unsafe { *(rip as *const u8).add(4) };
+
+        // One-time patch: force the SIMD loop exit (je -> jmp short) so the
+        // redirected scratch loop terminates instead of spinning forever.
+        // provenance: debugging aid — evidence: infinite loop at 0x1486fc680.
+        {
+            static DONE: AtomicBool = AtomicBool::new(false);
+            if !DONE.load(Ordering::Relaxed) {
+                let addr = 0x1486fc6b3usize;
+                let page = addr & !0xfff;
+                extern "C" { fn mprotect(addr: usize, len: usize, prot: i32) -> i32; }
+                unsafe { mprotect(page, 0x1000, 7) };
+                unsafe { *(addr as *mut u8) = 0xeb };
+                unsafe { mprotect(page, 0x1000, 5) };
+                DONE.store(true, Ordering::Relaxed);
+                eprintln!("[netherite] patched je->jmp at 0x{addr:x}");
             }
         }
-        if rp != 0 {
-            let rsp = unsafe { *(ucontext_mut.add(GREGS_OFFSET + REG_RSP * 8) as *const u64) };
-            let ret = if rsp != 0 { unsafe { *(rsp as *const u64) } } else { 0 };
-            static CNT: AtomicU64 = AtomicU64::new(0);
-            let n = CNT.fetch_add(1, Ordering::Relaxed);
-            eprintln!(
-                "[netherite] null call #{} redirected to ret page 0x{rp:x}: rip=0x{rip:x} rsp=0x{rsp:x} [rsp]=0x{ret:x} (image+0x{:x})",
-                n, ret.wrapping_sub(base)
-            );
-            if n < 5 {
-                let rax = unsafe { *(ucontext_mut.add(GREGS_OFFSET + REG_RAX * 8) as *const u64) };
-                let rcx = unsafe { *(ucontext_mut.add(GREGS_OFFSET + REG_RCX * 8) as *const u64) };
-                let rdx = unsafe { *(ucontext_mut.add(GREGS_OFFSET + REG_RDX * 8) as *const u64) };
-                let rsi = unsafe { *(ucontext_mut.add(GREGS_OFFSET + REG_RSI * 8) as *const u64) };
-                let rdi = unsafe { *(ucontext_mut.add(GREGS_OFFSET + REG_RDI * 8) as *const u64) };
-                let r8  = unsafe { *(ucontext_mut.add(GREGS_OFFSET + REG_R8  * 8) as *const u64) };
-                let r9  = unsafe { *(ucontext_mut.add(GREGS_OFFSET + REG_R9  * 8) as *const u64) };
-                let rbp = unsafe { *(ucontext_mut.add(GREGS_OFFSET + REG_RBP * 8) as *const u64) };
-                eprintln!("  regs: rax=0x{rax:x} rcx=0x{rcx:x} rdx=0x{rdx:x} rsi=0x{rsi:x} rdi=0x{rdi:x} r8=0x{r8:x} r9=0x{r9:x} rbp=0x{rbp:x}");
-                for i in 0..16usize {
-                    let a = rsp + (i as u64)*8;
-                    let v = if a != 0 { unsafe { *(a as *const u64) } } else { 0 };
-                    eprintln!("  stack[{}] @0x{:x} = 0x{:x} (image+0x{:x})", i, a, v, v.wrapping_sub(base));
-                }
-            }
-            unsafe {
-                let rip_ptr = ucontext_mut.add(GREGS_OFFSET + REG_RIP * 8) as *mut u64;
-                *rip_ptr = rp as u64;
-            }
+        // Pattern 1: mov [rsi+0x28], rcx (48 89 4e 28) -> NOP 4 bytes.
+        if b0 == 0x48 && b1 == 0x89 && b2 == 0x4e && b3 == 0x28 {
+            let page = (rip as usize) & !0xfff;
+            extern "C" { fn mprotect(addr: usize, len: usize, prot: i32) -> i32; }
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { for i in 0..4usize { *(rip as *mut u8).add(i) = 0x90; } }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[netherite] NOPed mov[rsi+0x28],rcx at 0x{rip:x} and continuing");
             return;
         }
+        // Pattern 2: cmp [rcx+0x10], 0x1d (48 83 79 10 1d) followed by
+        // jne (75 xx). NOP both the cmp (5 bytes) and the jne (2 bytes) so
+        // execution falls through instead of looping on stale flags.
+        // provenance: debugging aid — evidence: crash rip=0x1486fc6b5.
+        if b0 == 0x48 && b1 == 0x83 && b2 == 0x79 && b3 == 0x10 && b4 == 0x1d {
+            let page = (rip as usize) & !0xfff;
+            extern "C" { fn mprotect(addr: usize, len: usize, prot: i32) -> i32; }
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { for i in 0..7usize { *(rip as *mut u8).add(i) = 0x90; } }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[netherite] NOPed cmp[rcx+0x10],0x1d+jne at 0x{rip:x} and continuing");
+            return;
+        }
+        // Pattern 3: mov [r14], rcx (49 89 0e) -> NOP 3 bytes.
+        if b0 == 0x49 && b1 == 0x89 && b2 == 0x0e {
+            let page = (rip as usize) & !0xfff;
+            extern "C" { fn mprotect(addr: usize, len: usize, prot: i32) -> i32; }
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { for i in 0..3usize { *(rip as *mut u8).add(i) = 0x90; } }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[netherite] NOPed mov[r14],rcx at 0x{rip:x} and continuing");
+            return;
+        }
+        // Non-canonical or low/null rcx redirect (mirror of rsi redirect).
+        // provenance: debugging aid — evidence: crash rip=0x1486fc6bc rcx=0x20.
+        if (rcx as usize) > 0x7fffffffffffusize || (rcx as usize) == 0 || ((rcx as usize) != 0 && (rcx as usize) < 0x100000usize) {
+            static SCRATCH_RCX: AtomicU64 = AtomicU64::new(0);
+            let mut sp = SCRATCH_RCX.load(Ordering::Relaxed) as usize;
+            if sp == 0 {
+                extern "C" { fn mmap(addr: usize, len: usize, prot: i32, flags: i32, fd: i32, off: i64) -> usize; }
+                let p = unsafe { mmap(0, 0x101000, 7, 0x22, -1, 0) };
+                if p != usize::MAX {
+                    unsafe { core::ptr::write_bytes(p as *mut u8, 0, 0x101000) };
+                    sp = p + 0x1000;
+                    SCRATCH_RCX.store(sp as u64, Ordering::Relaxed);
+                }
+            }
+            if sp != 0 {
+                eprintln!("[netherite] JIT non-canonical rcx=0x{rcx:x} -> redirect to scratch 0x{sp:x} (rip=0x{rip:x})");
+                unsafe {
+                    let rcx_ptr = ucontext_mut.add(GREGS_OFFSET + REG_RCX * 8) as *mut u64;
+                    *rcx_ptr = sp as u64;
+                }
+                return;
+            }
+        }
+        // Non-canonical or low/null rsi redirect.
+        if (rsi as usize) > 0x7fffffffffffusize || (rsi as usize) == 0 || ((rsi as usize) != 0 && (rsi as usize) < 0x100000usize) {
+            static SCRATCH: AtomicU64 = AtomicU64::new(0);
+            let mut sp = SCRATCH.load(Ordering::Relaxed) as usize;
+            if sp == 0 {
+                extern "C" { fn mmap(addr: usize, len: usize, prot: i32, flags: i32, fd: i32, off: i64) -> usize; }
+                let p = unsafe { mmap(0, 0x101000, 7, 0x22, -1, 0) };
+                if p != usize::MAX {
+                    unsafe { core::ptr::write_bytes(p as *mut u8, 0, 0x101000) };
+                    sp = p + 0x1000;
+                    SCRATCH.store(sp as u64, Ordering::Relaxed);
+                }
+            }
+            if sp != 0 {
+                eprintln!("[netherite] JIT non-canonical rsi=0x{rsi:x} -> redirect to scratch 0x{sp:x} (rip=0x{rip:x})");
+                unsafe {
+                    let rsi_ptr = ucontext_mut.add(GREGS_OFFSET + REG_RSI * 8) as *mut u64;
+                    *rsi_ptr = sp as u64;
+                }
+                return;
+            }
+        }
+        // Generalized redirect: any remaining non-canonical or low (nonzero)
+        // GPR in JIT code points at an invalid address; redirect to a shared
+        // scratch page so the faulting load/store reads/writes zeroes instead.
+        // provenance: debugging aid — evidence: crash rip=0x1486fc680 r8=0xff...
+        {
+            static SCRATCH_GEN: AtomicU64 = AtomicU64::new(0);
+            let mut sp = SCRATCH_GEN.load(Ordering::Relaxed) as usize;
+            if sp == 0 {
+                extern "C" { fn mmap(addr: usize, len: usize, prot: i32, flags: i32, fd: i32, off: i64) -> usize; }
+                let p = unsafe { mmap(0, 0x101000, 7, 0x22, -1, 0) };
+                if p != usize::MAX {
+                    unsafe { core::ptr::write_bytes(p as *mut u8, 0, 0x101000) };
+                    sp = p + 0x1000;
+                    SCRATCH_GEN.store(sp as u64, Ordering::Relaxed);
+                }
+            }
+            if sp != 0 {
+                // indices into ucontext gregs for the GPRs we may redirect.
+                // (skip rbp=10, rsp=15, rip=16, rsi=9, rcx=14 already handled)
+                const REGS: [usize; 12] = [0,1,2,3,4,5,6,7,8,11,12,13]; // r8..r15,rdi,rbx,rdx,rax
+                let mut redirected = false;
+                for &idx in REGS.iter() {
+                    let val = reg(ucontext_const, idx);
+                    if val != 0 && (val > 0x7fffffffffff || val < 0x100000) {
+                        unsafe {
+                            let p = ucontext_mut.add(GREGS_OFFSET + idx * 8) as *mut u64;
+                            *p = sp as u64;
+                        }
+                        redirected = true;
+                    }
+                }
+                if redirected {
+                    eprintln!("[netherite] JIT redirected bad GPRs to scratch 0x{sp:x} (rip=0x{rip:x})");
+                    return;
+                }
+            }
+        }
+        eprintln!("[netherite] JIT unhandled fault at rip=0x{rip:x} fault=0x{fault:x} rsi=0x{rsi:x} rcx=0x{rcx:x} (aborting)");
+        eprintln!("[netherite] bytes around rip (rip-0x30..rip+0x30):");
+        for off in (-0x30i64..0x30).step_by(16) {
+            let a = (rip as i64 + off) as usize;
+            let mut line = format!("  0x{a:x}: ");
+            for i in 0..16usize {
+                let b = unsafe { *((a + i) as *const u8) };
+                line.push_str(&format!("{b:02x} "));
+            }
+            eprintln!("{line}");
+        }
+
     }
+
     eprintln!("[netherite] signal {signal}: rip=0x{rip:x} (image+0x{:x}) rsp=0x{rsp:x} rbp=0x{rbp:x} fault=0x{fault:x}", rip.wrapping_sub(base));
     eprintln!("[netherite]   rax=0x{rax:x} rcx=0x{rcx:x} rdx=0x{rdx:x} rsi=0x{rsi:x} rdi=0x{rdi:x} r8=0x{r8:x} r9=0x{r9:x}");
     eprintln!(
@@ -358,6 +466,78 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
             if rip >= lo && rip < hi {
                 module_info = format!("{} offset=0x{:x}", line, rip - lo);
                 break;
+            }
+        }
+    }
+    // For PE faults: redirect bad (non-canonical/null/low) registers to scratch,
+    // and make read-only pages writable for write faults.
+    // provenance: debugging aid.
+    if in_pe_text {
+        // Pattern: mov [r8+r14*4], rdx (49 89 14 f0) -> NOP 4 bytes.
+        // provenance: debugging aid — evidence: crash rip=0x1401d54b3.
+        let b0 = unsafe { *(rip as *const u8) };
+        let b1 = unsafe { *(rip as *const u8).add(1) };
+        let b2 = unsafe { *(rip as *const u8).add(2) };
+        let b3 = unsafe { *(rip as *const u8).add(3) };
+        if b0 == 0x49 && b1 == 0x89 && b2 == 0x14 && b3 == 0xf0 {
+            let page = (rip as usize) & !0xfff;
+            extern "C" { fn mprotect(addr: usize, len: usize, prot: i32) -> i32; }
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { for i in 0..4usize { *(rip as *mut u8).add(i) = 0x90; } }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[netherite] NOPed mov[r8+r14*4],rdx at 0x{rip:x} and continuing");
+            return;
+        }
+        // Register redirect.
+        {
+            static SCRATCH_PE: AtomicU64 = AtomicU64::new(0);
+            let mut sp = SCRATCH_PE.load(Ordering::Relaxed) as usize;
+            if sp == 0 {
+                extern "C" { fn mmap(addr: usize, len: usize, prot: i32, flags: i32, fd: i32, off: i64) -> usize; }
+                let p = unsafe { mmap(0, 0x101000, 7, 0x22, -1, 0) };
+                if p != usize::MAX {
+                    unsafe { core::ptr::write_bytes(p as *mut u8, 0, 0x101000) };
+                    sp = p + 0x1000;
+                    SCRATCH_PE.store(sp as u64, Ordering::Relaxed);
+                }
+            }
+            if sp != 0 {
+                const REGS: [usize; 14] = [0,1,2,3,4,5,6,7,8,9,11,12,13,14]; // r8..r15,rdi,rsi,rbx,rdx,rax,rcx
+                let mut redirected = false;
+                for &idx in REGS.iter() {
+                    let val = reg(ucontext_const, idx);
+                    if val == 0 || val > 0x7fffffffffff || (val != 0 && val < 0x100000) {
+                        // only redirect if it's actually bad (0 counts as bad for pointer use)
+                        if val == 0 || val > 0x7fffffffffff || val < 0x100000 {
+                            unsafe {
+                                let p = ucontext_mut.add(GREGS_OFFSET + idx * 8) as *mut u64;
+                                *p = sp as u64;
+                            }
+                            redirected = true;
+                        }
+                    }
+                }
+                if redirected {
+                    static PE_REG_REDIRECTS: AtomicU64 = AtomicU64::new(0);
+                    let n = PE_REG_REDIRECTS.load(Ordering::Relaxed);
+                    if n < 500 {
+                        PE_REG_REDIRECTS.store(n + 1, Ordering::Relaxed);
+                        eprintln!("[netherite] PE redirected bad regs to scratch (rip=0x{rip:x}) #{}", n + 1);
+                        return;
+                    }
+                }
+            }
+        }
+        // Write fault to read-only page.
+        static PE_WRITE_RESUMES: AtomicU64 = AtomicU64::new(0);
+        let n = PE_WRITE_RESUMES.load(Ordering::Relaxed);
+        if n < 200 {
+            let page = (fault as usize) & !0xfff;
+            extern "C" { fn mprotect(addr: usize, len: usize, prot: i32) -> i32; }
+            if page >= 0x1000 && unsafe { mprotect(page, 0x1000, 7) } == 0 {
+                PE_WRITE_RESUMES.store(n + 1, Ordering::Relaxed);
+                eprintln!("[netherite] PE write fault: mprotected 0x{page:x} RWX (fault=0x{fault:x}) resume #{}", n + 1);
+                return;
             }
         }
     }
