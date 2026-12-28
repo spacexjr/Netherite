@@ -938,7 +938,8 @@ fn throw_std(kind: &str, message: Option<*const i8>) -> ! {
         _ => eprintln!("[netherite] MSVCP140: std::{kind} thrown"),
     }
     eprintln!("[netherite] MSVCP140: raising C++ exception via the SEH dispatcher");
-    crate::exception::cxx_throw_exception(std::ptr::null_mut(), std::ptr::null())
+    crate::exception::cxx_throw_exception(std::ptr::null_mut(), std::ptr::null());
+    crate::crt_runtime::abort()
 }
 
 /// `void std::_Xbad_alloc()`.

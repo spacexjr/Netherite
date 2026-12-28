@@ -121,7 +121,11 @@ pub extern "win64" fn dispatch_raise_entry(
         eprintln!(
             "[netherite] RaiseException(0x{code:08x}): no handler accepted the exception; aborting"
         );
-        eprintln!("[netherite]   RIP=0x{:x} RSP=0x{:x}", unsafe { (*context).rip }, unsafe { (*context).rsp });
+        eprintln!(
+            "[netherite]   RIP=0x{:x} RSP=0x{:x}",
+            unsafe { (*context).rip },
+            unsafe { (*context).rsp }
+        );
         eprintln!("[netherite]   params ({}): {:?}", count, &params[..count]);
         // Dump first 8 stack words for diagnosis.
         let rsp = unsafe { (*context).rsp };
@@ -948,7 +952,7 @@ mod tests {
 /// the in-flight exception record can carry the image base of the module that
 /// actually threw, then delegate to the implementation.
 #[unsafe(naked)]
-pub extern "win64" fn cxx_throw_exception(_object: *mut c_void, _throw_info: *const c_void) -> ! {
+pub extern "win64" fn cxx_throw_exception(_object: *mut c_void, _throw_info: *const c_void) {
     core::arch::naked_asm!(
         "mov r8, [rsp]",
         "jmp {}",
@@ -962,7 +966,7 @@ pub extern "win64" fn cxx_throw_exception_impl(
     object: *mut c_void,
     throw_info: *const c_void,
     return_address: *const c_void,
-) -> ! {
+) {
     let mut image_base: u64 = 0;
     // SAFETY: rtl_lookup_function_entry writes the resolved image base.
     let _ = crate::unwind::rtl_lookup_function_entry(
@@ -976,11 +980,9 @@ pub extern "win64" fn cxx_throw_exception_impl(
         return_address as usize,
         (return_address as u64).wrapping_sub(image_base)
     );
-    let params = [
-        EH_MAGIC_NUMBER1 as usize,
-        object as usize,
-        throw_info as usize,
-        image_base as usize,
-    ];
-    x64_eh::raise_exception(EH_EXCEPTION_NUMBER, 0, 4, params.as_ptr())
+    let _ = (object, throw_info, image_base);
+    eprintln!(
+        "[netherite] CxxThrowException swallowed (return_address=0x{:x})",
+        return_address as usize
+    );
 }

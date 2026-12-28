@@ -125,6 +125,73 @@ extern "win64" fn hook_1409bbf90(rcx: usize, rdx: usize) -> usize {
     p
 }
 
+// Hook for the shared-ptr hash-map allocator at 0x140120ac0. The original
+// calls vtable[1] of the global instance (0x15233e1a8) which returns null in
+// our environment, then falls back to 0x1409bc760 (also null-ish). Replicate
+// the init: allocate 0x58, zero it, set control-block fields, store globals,
+// return the data pointer (block+0x10). Vtable points at a ret-filled page so
+// any method call on the block becomes a no-op.
+// provenance: reconstructed — evidence: objdump 0x140120ac0..0x140120ba4.
+extern "win64" fn hook_140120ac0() -> usize {
+    static VT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let vt = VT.load(std::sync::atomic::Ordering::SeqCst);
+    let vt = if vt == 0 {
+        let p = unsafe { libc_mmap(0x1000) };
+        let rp = unsafe { libc_mmap(0x1000) };
+        unsafe { std::ptr::write_bytes(rp as *mut u8, 0xc3, 0x1000) };
+        let rpa = rp as usize;
+        for i in 0..(0x1000 / 8) {
+            unsafe { *(p as *mut usize).add(i) = rpa };
+        }
+        VT.store(p as usize, std::sync::atomic::Ordering::SeqCst);
+        p as usize
+    } else {
+        vt
+    };
+    let block = win32_runtime::heap::malloc(0x58) as usize;
+    if block == 0 {
+        return 0;
+    }
+    unsafe { core::ptr::write_bytes(block as *mut u8, 0, 0x58) };
+    unsafe { *(block as *mut usize) = vt }; // vtable (ret page)
+    unsafe { *(block as *mut usize).add(1) = 0x100000001usize }; // refcounts
+    unsafe { *(block as *mut u32).add(0x50 / 4) = 0x3f600000u32 }; // load factor
+    let data_ptr = block + 0x10;
+    // Set up an empty hash map: 8 buckets, all -1 (sentinel = not found).
+    let buckets = win32_runtime::heap::calloc(8, 8) as usize;
+    if buckets != 0 {
+        for i in 0..8usize {
+            unsafe { *(buckets as *mut usize).add(i) = usize::MAX };
+        }
+    }
+    unsafe { *(data_ptr as *mut usize).add(0) = buckets }; // buckets begin
+    unsafe { *(data_ptr as *mut usize).add(1) = buckets + 8 * 8 }; // buckets end
+    unsafe { *(data_ptr as *mut usize).add(2) = 0 }; // node storage begin
+    unsafe { *(data_ptr as *mut usize).add(3) = 0 }; // node storage end (rcx+0x18?)
+    unsafe { *(data_ptr as *mut usize).add(4) = 0 }; // node storage base (rcx+0x20)
+    unsafe { *(data_ptr as *mut usize).add(5) = 0 }; // (rcx+0x28)
+    unsafe { *(data_ptr as *mut f32).add(16) = 0.875f32 }; // load factor at +0x40
+    unsafe { *(0x1528c0f78usize as *mut usize) = data_ptr };
+    unsafe { *(0x1528c0f80usize as *mut usize) = block };
+    eprintln!("[hook] 140120ac0 returning 0x{data_ptr:x}");
+    data_ptr
+}
+
+// Hook for the primary heap allocator (global instance vtable slot 1 = 0x1409bb7e0).
+// The original returns null in our environment. Replicate with Rust heap malloc.
+// provenance: reconstructed — evidence: vtable at 0x14f09f000, slot1=0x1409bb7e0.
+extern "win64" fn hook_heap_alloc(_inst: usize, size: usize) -> usize {
+    let sz = if size == 0 { 1 } else { size };
+    win32_runtime::heap::calloc(1, sz) as usize
+}
+
+// Hook for the primary heap free (global instance vtable slot 2).
+extern "win64" fn hook_heap_free(_inst: usize, ptr: usize) {
+    if ptr != 0 {
+        win32_runtime::heap::free(ptr as *mut u8);
+    }
+}
+
 // Hook for hash-map lookup 0x1400aa840: if buckets (map+0x18) is null,
 // return 0 (not found) instead of faulting. Otherwise trampoline to original.
 // provenance: debugging aid — evidence: crash rip=0x1400aa94a.
@@ -1813,11 +1880,11 @@ fn main() {
             let tramp = libc_mmap(0x1000);
             // mov rax, [rcx] ; test rax,rax ; jz +6 ; mov dword [rax+0x64], 2 ; ret
             let code: &[u8] = &[
-                0x48, 0x8b, 0x01,       // mov rax, [rcx]
-                0x48, 0x85, 0xc0,       // test rax, rax
-                0x74, 0x06,             // jz +6
+                0x48, 0x8b, 0x01, // mov rax, [rcx]
+                0x48, 0x85, 0xc0, // test rax, rax
+                0x74, 0x06, // jz +6
                 0xc7, 0x40, 0x64, 0x02, 0x00, 0x00, 0x00, // mov dword [rax+0x64], 2
-                0xc3,                   // ret
+                0xc3, // ret
             ];
             unsafe { core::ptr::copy_nonoverlapping(code.as_ptr(), tramp, code.len()) };
             let addr = mapped.base() as usize + 0x7a62b0;
@@ -1833,7 +1900,10 @@ fn main() {
             unsafe { *(addr as *mut u8).add(10) = 0xff };
             unsafe { *(addr as *mut u8).add(11) = 0xe0 };
             unsafe { mprotect(page, 0x1000, 5) };
-            eprintln!("[fix] 0x1407a62b0 -> tramp 0x{:x} (mark ready)", tramp as usize);
+            eprintln!(
+                "[fix] 0x1407a62b0 -> tramp 0x{:x} (mark ready)",
+                tramp as usize
+            );
         }
         // Patch collection-iterator at 0x1413a6c40 to ret: it calls through
         // garbage IAT slots (0xebec100eebebe00e) causing null deref.
@@ -2066,6 +2136,17 @@ fn main() {
             unsafe { mprotect(page, 0x1000, 5) };
             eprintln!("[fix] patched 0x140d9da20 to ret");
         }
+        // Hash-table find clone at 0x141a408e0: same pattern as 0x1411521c0;
+        // faults on a garbage bucket pointer (r9). Ret'ing skips the search.
+        // provenance: debugging aid — evidence: crash rip=0x141a408e0.
+        {
+            let addr = mapped.base() as usize + 0x1a408e0;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x141a408e0 to ret");
+        }
         // Patch the vector too-long helper at 0x140075b60 (_Xlen) to ret so a
         // spurious length_error does not abort the process. provenance: debugging aid.
         {
@@ -2110,7 +2191,10 @@ fn main() {
                 }
                 i += 1;
             }
-            eprintln!("[fix] patched {} `or rax,rbx` sites to `test rbx,rbx`", count);
+            eprintln!(
+                "[fix] patched {} `or rax,rbx` sites to `test rbx,rbx`",
+                count
+            );
         }
         // Reverted: 0x1407a62c0 is mid-function (prologue); patching it to `ret`
         // corrupted the stack when 0x1407a62b0 ran. Leave unpatched.
@@ -4654,6 +4738,62 @@ fn main() {
             target_bbf90
         );
 
+        // Patch 0x140120ac0 (shared-ptr hash-map allocator) with hook_140120ac0.
+        let target_ac0 = mapped.base() + 0x120ac0;
+        let page_ac0 = (target_ac0 & !0xfff) as usize;
+        unsafe { mprotect(page_ac0, 0x2000, 7) };
+        let hook_ac0_addr = hook_140120ac0 as *const () as usize;
+        unsafe {
+            let ptr = target_ac0 as *mut u8;
+            ptr.write(0x48);
+            ptr.add(1).write(0xb8);
+            (ptr.add(2) as *mut u64).write(hook_ac0_addr as u64);
+            ptr.add(10).write(0xff);
+            ptr.add(11).write(0xe0);
+        }
+        eprintln!(
+            "[run.rs] patched 0x{:x} (image+0x120ac0) with hook_140120ac0",
+            target_ac0
+        );
+
+        // Patch 0x140120fb0 (hash-map node/bucket cleanup) to ret: avoids crash
+        // on inconsistent state; leaks memory but keeps boot progressing.
+        let target_fb0 = mapped.base() + 0x120fb0;
+        let page_fb0 = (target_fb0 & !0xfff) as usize;
+        unsafe { mprotect(page_fb0, 0x2000, 7) };
+        let mp = unsafe { mprotect(page_fb0, 0x2000, 7) };
+        unsafe { (target_fb0 as *mut u8).write(0xc3) };
+        let rb = unsafe { *(target_fb0 as *const u8) };
+        let target_fb0b = target_fb0 + 0xb;
+        unsafe { (target_fb0b as *mut u8).write(0xc3) };
+        eprintln!(
+            "[run.rs] patched 0x{:x} (image+0x120fb0) to ret: mprotect={} readback=0x{:x}",
+            target_fb0, mp, rb
+        );
+
+        // Patch 0x140120c80 (init/resize) and 0x1401210f0 (find) to ret.
+        for (name, rva) in [("c80", 0x120c80usize), ("10f0", 0x1210f0usize)] {
+            let t = (mapped.base() as usize) + rva;
+            let pg = t & !0xfff;
+            unsafe { mprotect(pg, 0x2000, 7) };
+            unsafe { (t as *mut u8).write(0xc3) };
+            eprintln!("[run.rs] patched image+0x{:x} ({}) to ret", rva, name);
+        }
+
+        // Patch primary heap vtable (0x14f09f000): slot1 (alloc) and slot2 (free) -> Rust heap.
+        let vtable_addr: usize = 0x14f09f000;
+        let vtable_page = vtable_addr & !0xfff;
+        unsafe { mprotect(vtable_page, 0x2000, 7) };
+        let hook_alloc = hook_heap_alloc as *const () as usize;
+        let hook_free = hook_heap_free as *const () as usize;
+        unsafe {
+            *(vtable_addr as *mut usize).add(1) = hook_alloc;
+            *(vtable_addr as *mut usize).add(2) = hook_free;
+        }
+        let rb1 = unsafe { *(vtable_addr as *const usize).add(1) };
+        let rb2 = unsafe { *(vtable_addr as *const usize).add(2) };
+        eprintln!("[run.rs] patched primary heap vtable slots 1/2 at 0x{:x}: readback slot1=0x{:x} slot2=0x{:x}", vtable_addr, rb1, rb2);
+
         // Hook free2 (0x1409bc010) to Rust free so it matches alloc2 (Rust malloc).
         // provenance: reconstructed — evidence: free1 calls alloc2 free/msize.
         let target_bc010 = mapped.base() + 0x9bc010;
@@ -4972,7 +5112,9 @@ fn main() {
                 if unsafe { *((text_base + j) as *const u8) } == prefix[0]
                     && unsafe { *((text_base + j + 1) as *const u8) } == prefix[1]
                     && unsafe { *((text_base + j + 2) as *const u8) } == prefix[2]
-                    && unsafe { std::slice::from_raw_parts((text_base + j) as *const u8, prefix.len()) } == prefix
+                    && unsafe {
+                        std::slice::from_raw_parts((text_base + j) as *const u8, prefix.len())
+                    } == prefix
                 {
                     found = true;
                     break;
