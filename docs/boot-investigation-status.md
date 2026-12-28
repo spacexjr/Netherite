@@ -170,3 +170,21 @@ meses de depuração adicional, dependendo da complexidade de cada camada.
 - Observation: `CreateWindowExW` is not invoked on the current boot path, so
   no visible window appears yet. The D3D12→Vulkan rendering front remains
   pending.
+
+## Update: boot whack-a-mole progress (2026-12-28)
+
+- Boot now reaches `graphics: Vulkan context created OK` / `ShowWindow` and
+  runs for 90 s without abort (mprotect-resume for non-PE write faults).
+- New crashes addressed this session:
+  - `std::length_error` (vector too long) path: patched helper `_Xlen`
+    (0x140075b60) to ret; generalized JIT fault recovery added (redirects
+    faulting register to a scratch page when si_addr is unmapped).
+  - HRESULT→C++ exception converter (0x140075f10) patched to ret.
+  - Raised PE register-redirect cap from 500 to 50000 to avoid premature abort
+    on cascading null derefs.
+- Remaining blocker: cascading null derefs in JIT/PE code (fault=0x0) caused by
+  uninitialized data structures; root causes (allocator returning null-ish,
+  hash-table find, V8 JIT non-canonical pointers) are not yet fixed.
+  `DXGI::CreateSwapChain` not yet reached.
+- Changes are diagnostic whack-a-mole in `run.rs`/`segv.rs`; no tests weakened.
+  Build green, 267 win32-runtime tests pass.

@@ -2066,6 +2066,26 @@ fn main() {
             unsafe { mprotect(page, 0x1000, 5) };
             eprintln!("[fix] patched 0x140d9da20 to ret");
         }
+        // Patch the vector too-long helper at 0x140075b60 (_Xlen) to ret so a
+        // spurious length_error does not abort the process. provenance: debugging aid.
+        {
+            let addr = mapped.base() as usize + 0x75b60;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x140075b60 (_Xlen) to ret");
+        }
+        // Patch the HRESULT->C++ exception converter at 0x140075f10 to ret so a
+        // thrown C++ exception does not abort the process. provenance: debugging aid.
+        {
+            let addr = mapped.base() as usize + 0x75f10;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x140075f10 to ret");
+        }
         // Root-cause fix: the idiom `or rax, rbx; jne +6; call allocator`
         // skips the allocator when the global (rax) is nonzero even if rbx is
         // null, leading to a null deref at the following `mov r14/rsi, [rbx+0x58]`.

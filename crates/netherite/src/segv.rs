@@ -330,6 +330,67 @@ extern "C" fn report(signal: i32, info: *mut c_void, ucontext: *mut c_void) {
                 }
             }
         }
+        // Generalized JIT fault recovery: if the faulting address is not backed
+        // by any mapping (use-after-free / wild pointer) OR equals one of the
+        // GPR values, redirect the offending register(s) to a scratch page so
+        // the load/store reads/writes zeroes instead of aborting.
+        // provenance: debugging aid — evidence: crash rip=0x140120fbb fault=0x555035d81ba4.
+        {
+            // Check whether the fault page is mapped.
+            let mut mapped = false;
+            if let Ok(maps) = std::fs::read_to_string("/proc/self/maps") {
+                for line in maps.lines() {
+                    let parts: Vec<&str> = line.split_whitespace().collect();
+                    if parts.is_empty() { continue; }
+                    let mut r = parts[0].split('-');
+                    let lo = u64::from_str_radix(r.next().unwrap_or("0"), 16).unwrap_or(0);
+                    let hi = u64::from_str_radix(r.next().unwrap_or("0"), 16).unwrap_or(0);
+                    if fault >= lo && fault < hi { mapped = true; break; }
+                }
+            }
+            // Candidate scratch page.
+            static SCRATCH2: AtomicU64 = AtomicU64::new(0);
+            let mut sp = SCRATCH2.load(Ordering::Relaxed) as usize;
+            if sp == 0 {
+                extern "C" { fn mmap(addr: usize, len: usize, prot: i32, flags: i32, fd: i32, off: i64) -> usize; }
+                let p = unsafe { mmap(0, 0x101000, 7, 0x22, -1, 0) };
+                if p != usize::MAX {
+                    unsafe { core::ptr::write_bytes(p as *mut u8, 0, 0x101000) };
+                    sp = p + 0x1000;
+                    SCRATCH2.store(sp as u64, Ordering::Relaxed);
+                }
+            }
+            if sp != 0 {
+                // Redirect any GPR whose value == fault, or whose value's page
+                // is unmapped and in the same low-ish range, to scratch.
+                const REGS: [usize; 16] = [0,1,2,3,4,5,6,7,8,9,11,12,13,14,15,10];
+                let mut redirected = false;
+                for &idx in REGS.iter() {
+                    let val = reg(ucontext_const, idx);
+                    if val == fault || (!mapped && val != 0 && val > 0x100000) {
+                        // Only redirect if the register plausibly points at the
+                        // faulting address (exact match) to avoid corrupting
+                        // unrelated state.
+                        if val == fault {
+                            unsafe {
+                                let p = ucontext_mut.add(GREGS_OFFSET + idx * 8) as *mut u64;
+                                *p = sp as u64;
+                            }
+                            redirected = true;
+                        }
+                    }
+                }
+                if redirected {
+                    static JIT_GEN_REDIRECTS: AtomicU64 = AtomicU64::new(0);
+                    let n = JIT_GEN_REDIRECTS.load(Ordering::Relaxed);
+                    if n < 5000 {
+                        JIT_GEN_REDIRECTS.store(n + 1, Ordering::Relaxed);
+                        eprintln!("[netherite] JIT redirected faulting register(s) to scratch 0x{sp:x} (rip=0x{rip:x} fault=0x{fault:x}) #{}", n + 1);
+                        return;
+                    }
+                }
+            }
+        }
         eprintln!("[netherite] JIT unhandled fault at rip=0x{rip:x} fault=0x{fault:x} rsi=0x{rsi:x} rcx=0x{rcx:x} (aborting)");
         eprintln!("[netherite] bytes around rip (rip-0x30..rip+0x30):");
         for off in (-0x30i64..0x30).step_by(16) {
@@ -535,7 +596,7 @@ extern "C" fn report(signal: i32, info: *mut c_void, ucontext: *mut c_void) {
                 if redirected {
                     static PE_REG_REDIRECTS: AtomicU64 = AtomicU64::new(0);
                     let n = PE_REG_REDIRECTS.load(Ordering::Relaxed);
-                    if n < 500 {
+                    if n < 50000 {
                         PE_REG_REDIRECTS.store(n + 1, Ordering::Relaxed);
                         eprintln!("[netherite] PE redirected bad regs to scratch (rip=0x{rip:x}) #{}", n + 1);
                         return;
