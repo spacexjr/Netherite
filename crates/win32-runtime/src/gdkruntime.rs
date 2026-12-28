@@ -1258,9 +1258,8 @@ unsafe extern "win64" fn slot_073b_28(_this: *mut c_void) -> *mut c_void {
     Box::leak(Box::new([0u8; 64])).as_mut_ptr() as *mut c_void
 }
 
-unsafe extern "win64" fn slot_073b_29(_this: *mut c_void) -> *mut c_void {
-    eprintln!("[netherite] GDK 073B vtable slot 29 called — not implemented");
-    Box::leak(Box::new([0u8; 64])).as_mut_ptr() as *mut c_void
+unsafe extern "win64" fn slot_073b_29(_this: *mut c_void) {
+    eprintln!("[netherite] GDK 073B vtable slot 29 called (XThreadAssertNotTimeSensitive)");
 }
 
 unsafe extern "win64" fn slot_073b_30(_this: *mut c_void) -> *mut c_void {

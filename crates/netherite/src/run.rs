@@ -1803,18 +1803,114 @@ fn main() {
             }
             unsafe { mprotect(page, 0x1000, 5) };
         }
-        // Patch the entire function 0x1407a62c0 to `ret` (skip all side effects).
-        // The previous patch at 0x7a62e0 (offset 0x20) was insufficient because
-        // execution reached 0x7a6327 (offset 0x67) through a different path.
-        // provenance: debugging aid — evidence: crash rip=heap, PE_RET=0x7a6327.
+        // 0x1407a62b0 is the std::async task runner. Running it fully crashed
+        // (null-call cascade). Instead, mark the associated state as ready
+        // (state=2 at +0x64) without executing the wrapped task, so callers
+        // of _Wait (0x14076ce10) stop spinning. Trampoline writes 2 to
+        // [task_block+0]+0x64 and returns.
+        // provenance: debugging aid — evidence: gdb backtrace RIP=0x14076cef3.
         {
-            let addr = mapped.base() as usize + 0x7a62c0;
+            let tramp = libc_mmap(0x1000);
+            // mov rax, [rcx] ; test rax,rax ; jz +6 ; mov dword [rax+0x64], 2 ; ret
+            let code: &[u8] = &[
+                0x48, 0x8b, 0x01,       // mov rax, [rcx]
+                0x48, 0x85, 0xc0,       // test rax, rax
+                0x74, 0x06,             // jz +6
+                0xc7, 0x40, 0x64, 0x02, 0x00, 0x00, 0x00, // mov dword [rax+0x64], 2
+                0xc3,                   // ret
+            ];
+            unsafe { core::ptr::copy_nonoverlapping(code.as_ptr(), tramp, code.len()) };
+            let addr = mapped.base() as usize + 0x7a62b0;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            // Use absolute jump (mov rax, imm64; jmp rax) instead of relative
+            // jmp (e9) because the trampoline is mmap'd in high address space
+            // (>2GB away from PE), overflowing the 32-bit relative displacement.
+            // provenance: debugging aid — evidence: crash rip=0xf7fa6000.
+            unsafe { *(addr as *mut u8) = 0x48 };
+            unsafe { *(addr as *mut u8).add(1) = 0xb8 };
+            unsafe { core::ptr::write_unaligned((addr + 2) as *mut u64, tramp as u64) };
+            unsafe { *(addr as *mut u8).add(10) = 0xff };
+            unsafe { *(addr as *mut u8).add(11) = 0xe0 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] 0x1407a62b0 -> tramp 0x{:x} (mark ready)", tramp as usize);
+        }
+        // Patch collection-iterator at 0x1413a6c40 to ret: it calls through
+        // garbage IAT slots (0xebec100eebebe00e) causing null deref.
+        // provenance: debugging aid — evidence: crash rip=0x1413a6c64.
+        {
+            let addr = mapped.base() as usize + 0x13a6c40;
             let page = addr & !0xfff;
             unsafe { mprotect(page, 0x1000, 7) };
             unsafe { *(addr as *mut u8) = 0xc3 };
             unsafe { mprotect(page, 0x1000, 5) };
-            eprintln!("[fix] 0x1407a62c0 -> ret");
+            eprintln!("[fix] patched 0x1413a6c40 to ret");
         }
+        // Patch function at 0x140120950 to ret: null deref at 0x140120999.
+        // provenance: debugging aid — evidence: crash rip=0x140120999.
+        {
+            let addr = mapped.base() as usize + 0x120950;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x140120950 to ret");
+        }
+        // Patch function at 0x140120780 to ret: null deref at 0x1401207d2.
+        // provenance: debugging aid — evidence: crash rip=0x1401207d2.
+        {
+            let addr = mapped.base() as usize + 0x120780;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x140120780 to ret");
+        }
+        // Patch function at 0x145c50160 to ret: null deref at 0x145c50191.
+        // provenance: debugging aid — evidence: crash rip=0x145c50191.
+        {
+            let addr = mapped.base() as usize + 0x5c50160;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x145c50160 to ret");
+        }
+        // Patch function at 0x14b275fa0 to ret: null deref at 0x14b275fb4.
+        // provenance: debugging aid — evidence: crash rip=0x14b275fb4.
+        {
+            let addr = mapped.base() as usize + 0xb275fa0;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x14b275fa0 to ret");
+        }
+        // NOP the crashing instruction at 0x1402054ee (`and ecx, [r14]`) to
+        // avoid the invalid deref. provenance: debugging aid.
+        {
+            let addr = mapped.base() as usize + 0x2054ee;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0x90 };
+            unsafe { *(addr as *mut u8).add(1) = 0x90 };
+            unsafe { *(addr as *mut u8).add(2) = 0x90 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] nopped 0x1402054ee");
+        }
+        // NOP the store at 0x1402054fa (`mov [r14], edx`) to avoid invalid deref.
+        {
+            let addr = mapped.base() as usize + 0x2054fa;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0x90 };
+            unsafe { *(addr as *mut u8).add(1) = 0x90 };
+            unsafe { *(addr as *mut u8).add(2) = 0x90 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] nopped 0x1402054fa");
+        }
+        // Reverted: 0x1407a62c0 is mid-function (prologue); patching it to `ret`
+        // corrupted the stack when 0x1407a62b0 ran. Leave unpatched.
         // Patch the free() guard at 0x140073760: it calls _invoke_watson (then
         // int3) when heap corruption is detected. Neutralise both the call and
         // the breakpoint so a corrupted heap does not abort the process.

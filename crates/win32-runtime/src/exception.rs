@@ -121,6 +121,15 @@ pub extern "win64" fn dispatch_raise_entry(
         eprintln!(
             "[netherite] RaiseException(0x{code:08x}): no handler accepted the exception; aborting"
         );
+        eprintln!("[netherite]   RIP=0x{:x} RSP=0x{:x}", unsafe { (*context).rip }, unsafe { (*context).rsp });
+        eprintln!("[netherite]   params ({}): {:?}", count, &params[..count]);
+        // Dump first 8 stack words for diagnosis.
+        let rsp = unsafe { (*context).rsp };
+        for i in 0..8usize {
+            let addr = rsp + (i as u64) * 8;
+            let val = unsafe { (addr as *const u64).read_unaligned() };
+            eprintln!("[netherite]   stack[{}] @0x{:x} = 0x{:x}", i, addr, val);
+        }
         std::process::abort();
     }
     // dispatch_exception returns only when it did not handle (and did not

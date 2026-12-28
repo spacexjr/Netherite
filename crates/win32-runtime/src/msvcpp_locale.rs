@@ -1757,10 +1757,24 @@ unsafe extern "win64" fn ctype_do_tolower_range(
     last: *const i8,
 ) -> *const i8 {
     let _ = this;
+    // Some callers (e.g. vtable slot 4 in the PE) pass a single character in
+    // `first` (a small value, not a pointer) and expect the lowercased
+    // character back in `rax`. Detect that case and handle it without
+    // dereferencing. provenance: debugging aid — evidence: crash
+    // rip=core::num::to_ascii_lowercase, first=0x6d, last=0xe0.
+    if (first as usize) < 0x10000 {
+        return ((first as u8).to_ascii_lowercase() as usize) as *const i8;
+    }
     if first.is_null() || last.is_null() {
         return last;
     }
+    if (last as usize) < (first as usize) {
+        return last;
+    }
     let count = (last as usize).saturating_sub(first as usize);
+    if count > 0x100000 {
+        return last;
+    }
     // SAFETY: the caller passes a range `[first, last)` it owns.
     let range = unsafe { std::slice::from_raw_parts_mut(first as *mut u8, count) };
     for byte in range.iter_mut() {
@@ -1780,10 +1794,19 @@ unsafe extern "win64" fn ctype_do_toupper_range(
     last: *const i8,
 ) -> *const i8 {
     let _ = this;
+    if (first as usize) < 0x10000 {
+        return ((first as u8).to_ascii_uppercase() as usize) as *const i8;
+    }
     if first.is_null() || last.is_null() {
         return last;
     }
+    if (last as usize) < (first as usize) {
+        return last;
+    }
     let count = (last as usize).saturating_sub(first as usize);
+    if count > 0x100000 {
+        return last;
+    }
     // SAFETY: the caller passes a range `[first, last)` it owns.
     let range = unsafe { std::slice::from_raw_parts_mut(first as *mut u8, count) };
     for byte in range.iter_mut() {

@@ -161,7 +161,30 @@ extern "C" fn report(signal: i32, _info: *mut c_void, ucontext: *mut c_void) {
             }
         }
         if rp != 0 {
-            eprintln!("[netherite] null call redirected to ret page 0x{rp:x}");
+            let rsp = unsafe { *(ucontext_mut.add(GREGS_OFFSET + REG_RSP * 8) as *const u64) };
+            let ret = if rsp != 0 { unsafe { *(rsp as *const u64) } } else { 0 };
+            static CNT: AtomicU64 = AtomicU64::new(0);
+            let n = CNT.fetch_add(1, Ordering::Relaxed);
+            eprintln!(
+                "[netherite] null call #{} redirected to ret page 0x{rp:x}: rip=0x{rip:x} rsp=0x{rsp:x} [rsp]=0x{ret:x} (image+0x{:x})",
+                n, ret.wrapping_sub(base)
+            );
+            if n < 5 {
+                let rax = unsafe { *(ucontext_mut.add(GREGS_OFFSET + REG_RAX * 8) as *const u64) };
+                let rcx = unsafe { *(ucontext_mut.add(GREGS_OFFSET + REG_RCX * 8) as *const u64) };
+                let rdx = unsafe { *(ucontext_mut.add(GREGS_OFFSET + REG_RDX * 8) as *const u64) };
+                let rsi = unsafe { *(ucontext_mut.add(GREGS_OFFSET + REG_RSI * 8) as *const u64) };
+                let rdi = unsafe { *(ucontext_mut.add(GREGS_OFFSET + REG_RDI * 8) as *const u64) };
+                let r8  = unsafe { *(ucontext_mut.add(GREGS_OFFSET + REG_R8  * 8) as *const u64) };
+                let r9  = unsafe { *(ucontext_mut.add(GREGS_OFFSET + REG_R9  * 8) as *const u64) };
+                let rbp = unsafe { *(ucontext_mut.add(GREGS_OFFSET + REG_RBP * 8) as *const u64) };
+                eprintln!("  regs: rax=0x{rax:x} rcx=0x{rcx:x} rdx=0x{rdx:x} rsi=0x{rsi:x} rdi=0x{rdi:x} r8=0x{r8:x} r9=0x{r9:x} rbp=0x{rbp:x}");
+                for i in 0..16usize {
+                    let a = rsp + (i as u64)*8;
+                    let v = if a != 0 { unsafe { *(a as *const u64) } } else { 0 };
+                    eprintln!("  stack[{}] @0x{:x} = 0x{:x} (image+0x{:x})", i, a, v, v.wrapping_sub(base));
+                }
+            }
             unsafe {
                 let rip_ptr = ucontext_mut.add(GREGS_OFFSET + REG_RIP * 8) as *mut u64;
                 *rip_ptr = rp as u64;
