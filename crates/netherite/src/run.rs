@@ -2136,16 +2136,17 @@ fn main() {
             unsafe { mprotect(page, 0x1000, 5) };
             eprintln!("[fix] patched 0x140d9da20 to ret");
         }
-        // Hash-table find clone at 0x141a408e0: same pattern as 0x1411521c0;
-        // faults on a garbage bucket pointer (r9). Ret'ing skips the search.
+        // Hash-table find clone at 0x141a408e0: return null (not found).
         // provenance: debugging aid — evidence: crash rip=0x141a408e0.
         {
             let addr = mapped.base() as usize + 0x1a408e0;
             let page = addr & !0xfff;
             unsafe { mprotect(page, 0x1000, 7) };
-            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { *(addr as *mut u8) = 0x31 };
+            unsafe { *((addr + 1) as *mut u8) = 0xc0 };
+            unsafe { *((addr + 2) as *mut u8) = 0xc3 };
             unsafe { mprotect(page, 0x1000, 5) };
-            eprintln!("[fix] patched 0x141a408e0 to ret");
+            eprintln!("[fix] patched 0x141a408e0 to return null");
         }
         // Patch the vector too-long helper at 0x140075b60 (_Xlen) to ret so a
         // spurious length_error does not abort the process. provenance: debugging aid.
