@@ -177,6 +177,60 @@ extern "win64" fn hook_140120ac0() -> usize {
     data_ptr
 }
 
+// Reconstructed find function at 0x141a40880 (entry; the loop body lives at
+// 0x141a408e0). Returns the node value (at node+0x10) if a node whose key
+// matches the fixed global key is found, else the sentinel 0x152939c30.
+// Signature: find(map: rcx). The TLS/version init path (0x8c) is skipped;
+// it only runs when the global version is stale, which does not happen for
+// our reconstructed map.
+// provenance: reconstructed — evidence: objdump 0x141a40880..0x141a408db.
+extern "win64" fn hook_find_141a40880(map: usize) -> usize {
+    const SENTINEL: usize = 0x152939c30;
+    if map == 0 {
+        return SENTINEL;
+    }
+    let buckets_begin = unsafe { *(map as *const usize) };
+    let buckets_end = unsafe { *((map as *const usize).add(1)) };
+    let node_base = unsafe { *((map as *const usize).add(4)) };
+    let self_node = unsafe { *((map as *const usize).add(5)) };
+    if buckets_begin == 0 || buckets_end <= buckets_begin || node_base == 0 {
+        return SENTINEL;
+    }
+    // Global key: g_ptr = *(0x152939c30); key = *(g_ptr + 4) as u32.
+    let g_ptr = unsafe { *(0x152939c30usize as *const usize) };
+    let key: u32 = if g_ptr == 0 {
+        0
+    } else {
+        unsafe { *((g_ptr + 4) as *const u32) }
+    };
+    let num_buckets = ((buckets_end - buckets_begin) >> 3) as u32;
+    if num_buckets == 0 {
+        return SENTINEL;
+    }
+    let mask = num_buckets.wrapping_sub(1);
+    let bucket_idx = (mask & key) as usize;
+    let bucket_slot = buckets_begin + bucket_idx * 8;
+    // Guard bucket_slot readable.
+    let mut idx = unsafe { *(bucket_slot as *const usize) };
+    let mut steps = 0usize;
+    while idx != usize::MAX && idx < (1usize << 20) && steps < 1_000_000 {
+        let node_ptr = node_base + idx * 24;
+        if node_ptr == 0 {
+            return SENTINEL;
+        }
+        let node_key = unsafe { *((node_ptr + 0x08) as *const u32) };
+        if node_key == key {
+            if node_ptr == self_node {
+                return SENTINEL;
+            }
+            return unsafe { *((node_ptr + 0x10) as *const usize) };
+        }
+        idx = unsafe { *(node_ptr as *const usize) };
+        steps += 1;
+    }
+    SENTINEL
+}
+
 // Hook for the primary heap allocator (global instance vtable slot 1 = 0x1409bb7e0).
 // The original returns null in our environment. Replicate with Rust heap malloc.
 // provenance: reconstructed — evidence: vtable at 0x14f09f000, slot1=0x1409bb7e0.
@@ -2136,17 +2190,23 @@ fn main() {
             unsafe { mprotect(page, 0x1000, 5) };
             eprintln!("[fix] patched 0x140d9da20 to ret");
         }
-        // Hash-table find clone at 0x141a408e0: return null (not found).
-        // provenance: debugging aid — evidence: crash rip=0x141a408e0.
+        // Patch 0x141a40880 (find entry) with reconstructed hook_find_141a40880.
+        // provenance: reconstructed — evidence: objdump 0x141a40880..0x141a408db.
         {
-            let addr = mapped.base() as usize + 0x1a408e0;
-            let page = addr & !0xfff;
-            unsafe { mprotect(page, 0x1000, 7) };
-            unsafe { *(addr as *mut u8) = 0x31 };
-            unsafe { *((addr + 1) as *mut u8) = 0xc0 };
-            unsafe { *((addr + 2) as *mut u8) = 0xc3 };
-            unsafe { mprotect(page, 0x1000, 5) };
-            eprintln!("[fix] patched 0x141a408e0 to return null");
+            let target = mapped.base() as usize + 0x1a40880;
+            let page = target & !0xfff;
+            unsafe { mprotect(page, 0x2000, 7) };
+            let hook_addr = hook_find_141a40880 as *const () as usize;
+            unsafe {
+                let ptr = target as *mut u8;
+                ptr.write(0x48);
+                ptr.add(1).write(0xb8);
+                (ptr.add(2) as *mut u64).write(hook_addr as u64);
+                ptr.add(10).write(0xff);
+                ptr.add(11).write(0xe0);
+            }
+            unsafe { mprotect(page, 0x2000, 5) };
+            eprintln!("[fix] patched 0x141a40880 with hook_find_141a40880");
         }
         // Patch the vector too-long helper at 0x140075b60 (_Xlen) to ret so a
         // spurious length_error does not abort the process. provenance: debugging aid.
