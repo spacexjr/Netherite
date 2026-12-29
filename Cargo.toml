@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/config",
     "crates/pe-analyzer",
     "crates/pe-loader",
     "crates/gdk-runtime",
@@ -27,6 +28,7 @@ license = "MIT OR Apache-2.0"
 authors = ["Netherite contributors"]
 
 [workspace.dependencies]
+config = { path = "crates/config", package = "netherite-config" }
 pe-analyzer = { path = "crates/pe-analyzer" }
 pe-loader = { path = "crates/pe-loader" }
 dependency-analyzer = { path = "crates/dependency-analyzer" }

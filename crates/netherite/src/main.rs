@@ -53,6 +53,9 @@ fn main() {
         Some("session") => auth_session(game_dir_arg.as_deref()),
         Some("accounts") => auth_accounts(game_dir_arg.as_deref(), &args),
         Some("report") => report(),
+        Some("config") => config_cmd(game_dir_arg.as_deref(), &args),
+        Some("version") => version_cmd(game_dir_arg.as_deref(), &args),
+        Some("release") => release_cmd(game_dir_arg.as_deref(), &args),
         Some("build") => build(),
         Some("test") => test(),
         Some("launch") => launch(game_dir_arg.as_deref()),
@@ -80,6 +83,9 @@ fn usage() {
            doctor [--game-dir DIR]    Check toolchain, Ghidra, dependencies and the game folder\n\
            analyze [--deep] [DIR]     Parse PE/COFF modules and write reports\n\
            saves [--init] [--create]  Show/initialize GAME_DIR/saves.json\n           login                      Authenticate Microsoft/Xbox/Minecraft\n           logout                     Remove the active account locally\n           refresh                    Refresh Microsoft/Xbox/Minecraft tokens\n           session                    Validate/refresh the active Minecraft session\n           accounts [--current]       List accounts or show active account\n           accounts --use XUID        Select an account as active\n           report                     Show the current compatibility summary\n\
+           config [validate]          Show/validate Netherite.toml\n\
+           version [set V] [sync|release]  Show/set/sync/version-release metadata\n\
+           release [--output PATH]    Generate dist/release.json metadata\n\
            build                      Build native components / check dist\n\
            test                       Run the workspace test suite\n\
            launch [--game-dir DIR]    Run dist/netherite (or <game-dir>/netherite)\n"
@@ -277,6 +283,174 @@ fn auth_accounts(explicit: Option<&str>, args: &[String]) -> i32 {
             eprintln!("Não foi possível ler account.json: {error}");
             1
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// configuration / version
+// ---------------------------------------------------------------------------
+
+fn project_root() -> std::path::PathBuf {
+    // Walk up from cwd to find Netherite.toml.
+    let mut dir = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+    loop {
+        if dir.join("Netherite.toml").is_file() {
+            return dir;
+        }
+        if !dir.pop() {
+            return std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+        }
+    }
+}
+
+fn config_cmd(_game_dir: Option<&str>, args: &[String]) -> i32 {
+    let root = project_root();
+    if args.iter().any(|a| a == "validate" || a == "--validate") {
+        match config::load(&root) {
+            Ok(cfg) => {
+                println!("configuration valid");
+                println!("  project: {} {}", cfg.project.name, cfg.project.version);
+                println!("  build: {} ({})", cfg.build.profile, cfg.build.target);
+                println!("  gdk: {}", cfg.paths.gdk);
+                0
+            }
+            Err(e) => {
+                eprintln!("configuration invalid: {e}");
+                1
+            }
+        }
+    } else {
+        match config::load(&root) {
+            Ok(cfg) => {
+                println!("{}", toml::to_string_pretty(&cfg).unwrap_or_default());
+                0
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                1
+            }
+        }
+    }
+}
+
+fn version_cmd(_game_dir: Option<&str>, args: &[String]) -> i32 {
+    let root = project_root();
+    if let Some(v) = flag_value(args, "set") {
+        // Update Netherite.toml version.
+        let path = root.join("Netherite.toml");
+        let text = match std::fs::read_to_string(&path) {
+            Ok(t) => t,
+            Err(e) => {
+                eprintln!("{e}");
+                return 1;
+            }
+        };
+        let mut cfg: config::Config = match toml::from_str(&text) {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!("{e}");
+                return 1;
+            }
+        };
+        cfg.project.version = v.clone();
+        let out = match toml::to_string_pretty(&cfg) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("{e}");
+                return 1;
+            }
+        };
+        if std::fs::write(&path, out).is_err() {
+            eprintln!("failed to write {}", path.display());
+            return 1;
+        }
+        println!("version set to {v}");
+        if args.iter().any(|a| a == "--sync") {
+            if let Err(e) = config::sync_resource_pack_version(&root, &v) {
+                eprintln!("sync failed: {e}");
+                return 1;
+            }
+            println!("resource pack synced");
+        }
+        return 0;
+    }
+    if args.iter().any(|a| a == "release" || a == "--release") {
+        let git = git_commit();
+        let out = flag_value(args, "--output").or_else(|| flag_value(args, "-o"));
+        let out_path = out.as_deref().map(std::path::Path::new);
+        match config::write_release_metadata(&root, out_path, git.as_deref()) {
+            Ok(p) => {
+                println!("release metadata written: {}", p.display());
+                return 0;
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                return 1;
+            }
+        }
+    }
+    if args.iter().any(|a| a == "sync" || a == "--sync") {
+        let cfg = match config::load(&root) {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!("{e}");
+                return 1;
+            }
+        };
+        if let Err(e) = config::sync_resource_pack_version(&root, &cfg.project.version) {
+            eprintln!("{e}");
+            return 1;
+        }
+        println!("resource pack synced to {}", cfg.project.version);
+        return 0;
+    }
+    // show
+    match config::load(&root) {
+        Ok(cfg) => {
+            println!("{}", cfg.project.version);
+            0
+        }
+        Err(e) => {
+            eprintln!("{e}");
+            1
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// release metadata
+// ---------------------------------------------------------------------------
+
+fn release_cmd(_game_dir: Option<&str>, args: &[String]) -> i32 {
+    let root = project_root();
+    let git = git_commit();
+    let out = flag_value(args, "--output").or_else(|| flag_value(args, "-o"));
+    let out_path = out.as_deref().map(std::path::Path::new);
+    match config::write_release_metadata(&root, out_path, git.as_deref()) {
+        Ok(p) => {
+            println!("release metadata written: {}", p.display());
+            0
+        }
+        Err(e) => {
+            eprintln!("{e}");
+            1
+        }
+    }
+}
+
+fn git_commit() -> Option<String> {
+    let out = std::process::Command::new("git")
+        .args(["rev-parse", "--short", "HEAD"])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if s.is_empty() {
+        None
+    } else {
+        Some(s)
     }
 }
 
@@ -1430,9 +1604,12 @@ fn build() -> i32 {
     } else {
         println!("  native/CMakeLists.txt not present — skipping native build");
     }
-    println!("  checking workspace...");
+    let profile = config::load(&project_root())
+        .map(|c| c.build.profile)
+        .unwrap_or_else(|_| "dev".to_string());
+    println!("  checking workspace (profile {})...", profile);
     let status = Command::new("cargo")
-        .args(["build", "--workspace"])
+        .args(["build", "--workspace", "--profile", &profile])
         .status();
     if !matches!(status, Ok(s) if s.success()) {
         ok = false;

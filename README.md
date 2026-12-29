@@ -155,6 +155,13 @@ cargo run -p netherite -- refresh
 cargo run -p netherite -- session
 cargo run -p netherite -- logout
 
+# Configuração e versão
+cargo run -p netherite -- config
+cargo run -p netherite -- config validate
+cargo run -p netherite -- version
+cargo run -p netherite -- version set 1.0.0 --sync
+cargo run -p netherite -- release
+
 # Build e testes
 cargo run -p netherite -- build
 cargo run -p netherite -- test
@@ -182,6 +189,10 @@ netherite saves --create
 ```
 
 Os caminhos relativos são ancorados na pasta do arquivo de configuração; `~` expande para `$HOME`. Consulte [ADR 0005 — Saves config](docs/adr/0005-saves-config.md).
+
+## Configuração do projeto
+
+A configuração centralizada fica em `Netherite.toml` (raiz do repositório). Consulte [docs/configuration.md](docs/configuration.md) para todos os campos, overrides por ambiente (`NETHERITE_VER`, `CLIENT_ID`, `TENANT_ID`, `BUILD_PROFILE`, `GDK_DIR`, etc.) e comandos de versão/release.
 
 ## Autenticação Microsoft / Xbox
 

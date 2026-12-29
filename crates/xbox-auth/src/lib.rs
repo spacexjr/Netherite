@@ -1007,10 +1007,43 @@ pub fn profile_from_pairs(pairs: &BTreeMap<String, String>) -> Result<XboxProfil
     })
 }
 pub fn configured_client_id() -> String {
-    std::env::var("NETHERITE_XBOX_CLIENT_ID")
+    if let Ok(v) = std::env::var("NETHERITE_XBOX_CLIENT_ID")
         .or_else(|_| std::env::var("XBOX_CLIENT_ID"))
-        .unwrap_or_else(|_| DEFAULT_CLIENT_ID.into())
+        .or_else(|_| std::env::var("CLIENT_ID"))
+    {
+        if !v.trim().is_empty() {
+            return v;
+        }
+    }
+    let from_cfg = config::load_default()
+        .map(|c| c.xbox.client_id)
+        .unwrap_or_default();
+    if from_cfg.trim().is_empty() {
+        DEFAULT_CLIENT_ID.into()
+    } else {
+        from_cfg
+    }
 }
+
+pub fn configured_tenant_id() -> String {
+    if let Ok(v) = std::env::var("NETHERITE_XBOX_TENANT_ID")
+        .or_else(|_| std::env::var("XBOX_TENANT_ID"))
+        .or_else(|_| std::env::var("TENANT_ID"))
+    {
+        if !v.trim().is_empty() {
+            return v;
+        }
+    }
+    let from_cfg = config::load_default()
+        .map(|c| c.xbox.tenant_id)
+        .unwrap_or_default();
+    if from_cfg.trim().is_empty() {
+        DEFAULT_DIRECTORY_TENANT_ID.into()
+    } else {
+        from_cfg
+    }
+}
+
 pub fn configured_authority() -> String {
     std::env::var("NETHERITE_XBOX_AUTHORITY")
         .or_else(|_| std::env::var("XBOX_AUTHORITY"))

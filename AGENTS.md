@@ -296,6 +296,13 @@ cargo run -p netherite -- analyze --deep ./Minecraft26.63GDK
 # Estado de compatibilidade
 cargo run -p netherite -- report
 
+# Configuração / versão / release
+cargo run -p netherite -- config
+cargo run -p netherite -- config validate
+cargo run -p netherite -- version
+cargo run -p netherite -- version set 1.0.0 --sync
+cargo run -p netherite -- release
+
 # Build dos módulos + ELF final (quando disponível)
 cargo run -p netherite -- build
 

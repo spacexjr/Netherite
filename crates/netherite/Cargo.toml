@@ -22,8 +22,10 @@ win32-runtime.workspace = true
 gdk-runtime = { path = "../gdk-runtime" }
 api-database = { path = "../api-database" }
 
+config = { path = "../config", package = "netherite-config" }
 xbox-auth = { path = "../xbox-auth" }
 audio = { path = "../audio" }
 graphics = { path = "../graphics" }
 input = { path = "../input" }
 libc = "0.2"
+toml = "1"

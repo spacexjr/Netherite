@@ -1,0 +1,20 @@
+[project]
+name = "Netherite"
+version = "1.0.0"
+codename = "netherite"
+
+[build]
+profile = "dev"
+target = "x86_64-unknown-linux-gnu"
+
+[xbox]
+client_id = "8702ad77-3ea5-473d-89b3-32c87434f38a"
+tenant_id = "60a74a78-9e2a-4551-a59f-b1f32f82e98d"
+
+[paths]
+gdk = "Minecraft26.63GDK"
+output = "target"
+resource_pack = "assets/NetheriteRP"
+
+[assets]
+start_screen = "assets/NetheriteRP/ui/start_screen.json"
