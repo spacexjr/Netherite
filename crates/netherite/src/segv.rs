@@ -179,8 +179,11 @@ extern "C" fn report(signal: i32, info: *mut c_void, ucontext: *mut c_void) {
         // call returns immediately instead of crashing. provenance: debugging aid.
         // Also redirect rip inside our own hash-map data region (0x15233d000..)
         // which is not real code. Avoid touching V8 JIT (rwx) regions.
+        // Null/low call (rip<0x10000): redirect to a ret-filled page so the
+        // call returns immediately instead of crashing. provenance: debugging aid.
+        // Also redirect rip inside our own hash-map data region (0x15233d000..)
+        // which is not real code. Avoid touching V8 JIT (rwx) regions.
         let in_our_data = rip >= 0x15233d000 && rip < 0x152340000;
-        // SIGILL in non-PE (JIT) code: redirect to ret page to skip.
         let sigill = signal == SIGILL;
         if rip < 0x10000 || in_our_data || sigill {
             static RETP: AtomicU64 = AtomicU64::new(0);
