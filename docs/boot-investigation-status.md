@@ -188,3 +188,11 @@ meses de depuração adicional, dependendo da complexidade de cada camada.
   `DXGI::CreateSwapChain` not yet reached.
 - Changes are diagnostic whack-a-mole in `run.rs`/`segv.rs`; no tests weakened.
   Build green, 267 win32-runtime tests pass.
+
+## Atualização 2026-12-30 — JIT/V8 loop
+
+- Corrigido PE-vs-JIT no handler de segv (writability check). Falhas em regiões rwxp agora são tratadas como JIT e corrigidas (patch para ret).
+- Removido patch corrompedor em 0x14036aec0 (corrompia deslocamento de call).
+- Adicionados patches em 0x14036aec1 (cmpl->nop) e 0x14036aec8 (jne->jmp).
+- Bloqueio atual: código JIT (V8/cohtml) chama ponteiro de função nulo (rip=0). O handler redireciona para página de ret, mas o chamador entra em loop infinito porque a inicialização esperada nunca ocorre. Whack-a-mole não converge para CreateSwapChain.
+- Próximo passo real: identificar qual ponteiro de função é nulo e onde deveria ser inicializado (provavelmente em XGameRuntimeInitialize ou init do cohtml), em vez de mascarar chamadas.
