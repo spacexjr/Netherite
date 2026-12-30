@@ -1719,11 +1719,26 @@ struct GenericInstance {
 static GEN_3E24_INSTANCE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 static GEN_3E24_VTABLE_PTR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 
+unsafe extern "win64" fn gen_3e24_xclosed_caption_get_properties(
+    _this: *mut c_void,
+    props: *mut c_void,
+) -> i32 {
+    eprintln!("[netherite] GDK IXAccessibilityImpl::XClosedCaptionGetProperties called — returning default props");
+    if props.is_null() {
+        return E_POINTER;
+    }
+    // Zero-fill the XClosedCaptionProperties struct (default = off/transparent).
+    // provenance: reconstructed — evidence: analysis/xgameruntime/xaccessibility.idl.
+    unsafe { std::ptr::write_bytes(props as *mut u8, 0, 64) };
+    S_OK
+}
+
 fn build_gen_3e24_vtable() -> *const c_void {
     let mut v: Vec<usize> = vec![generic_slot_default as *const () as usize; 14];
     v[0] = generic_qi as *const () as usize;
     v[1] = generic_add_ref as *const () as usize;
     v[2] = generic_release as *const () as usize;
+    v[3] = gen_3e24_xclosed_caption_get_properties as *const () as usize; // slot 0x18
     Box::leak(v.into_boxed_slice()).as_ptr() as *const c_void
 }
 

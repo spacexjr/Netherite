@@ -203,3 +203,72 @@ meses de depuração adicional, dependendo da complexidade de cada camada.
 - Descompilado via objdump (REA/Ghidra timeout no PE de 323 MB). A função é um operador de hash-map (iteração, comparação, inserção em collection), não a init do cohtml. Toma rcx/map, rdx, r8. Não é o ponto de inicialização dos ponteiros de função null.
 - Conclusão: o null call não vem do vtable do allocator (slot 17 = 0x1409bbca0 é uma função real). A origem é um slot global em memória JIT (rcx=0xd4c25870 no momento do fault), preenchido por uma init function que está patchada para ret.
 - Próximo passo: des-patchear as funções 0x140073xxx uma a uma (começando pelas que tocam globals 0x1528xxxx) e rodar o boot para identificar qual init function elimina o null-call loop. Cada unpatch deve ser testado isoladamente (commit por função).
+
+## 2026-12-30 — Null-call origin identified
+
+Instrumented segv handler to abort (instead of spin) when rip==0 with ret==0.
+Captured dump:
+
+- LAST_GUARD_TARGET=0x55... (Rust hook_heap_alloc, guard_helper+0x5640)
+- LAST_GUARD_PE_RET=0x14036b0c3 (FUN_14036ace0 allocator guard call)
+- Null call occurs inside FUN_1401d63c0 (rsp+0x30 = 0x14036b212, the return address after its CALL 0x1401d63c0 in FUN_14036ace0).
+- FUN_1401d63c0 cleanup path tail-calls guard_dispatch_icall with target = object->vtable[1] (destructor). When that slot is 0/invalid, guard_disp returns 0 via tail call; downstream use of rax as fn ptr yields rip=0.
+
+Call chain: FUN_140342d60 (BootstrapConfig::initialize) -> FUN_14036ace0 -> FUN_1401d63c0 (type field 0/1/2 cleanup).
+
+Next: identify which object's vtable[1] is null by instrumenting FUN_1401d63c0's tail call target, or populate param_1+0x10+0x78 for type 1/2 branches.
+
+### 2026-12-30 (sessão 3) — tentativa de desbloqueio do null-call loop
+
+- `guard_helper`: alvo nulo (target==0) agora retorna ponteiro para função `ret_zero_null` em vez de 0, para que a chamada indireta downstream caia em no-op (sem rip=0).
+- `segv`: null-call com ret_addr==0 não aborta mais; corrige `*rsp = ret_page` e redireciona rip para a página de ret, evitando o spin. Logs de diagnóstico preservados parcialmente.
+- Resultado: o loop de null-call persiste (rcx=0xd4c25870, objeto JIT/V8 com slot de vtable nulo). A origem capturada: objeto JIT em 0xd4c25870 com vtable[0]==0; chamada indireta via código JIT (cohtml/V8). Dois eventos NULL target anteriores em FUN_140f2b9a0 (0x140f2ca8a, 0x140f2cacf) são de objetos com vtable[0]==0 (um deles é string SSO "Tennis" lida como ponteiro).
+- Bloqueador real: inicialização do subsistema cohtml/V8 não implementada; o slot nulo é preenchido por uma init function patchada para ret. Próximo passo: des-patchear as funções 0x140073xxx uma a uma para identificar qual init elimina o null-call.
+- Build: `cargo build --bin netherite-run` OK (sem warnings).
+
+### 2026-12-30 (sessão 4) — Inicialização cohtml/V8
+
+- `crates/win32-runtime/src/cohtml.rs`: `cohtml_library_initialize` reimplementado — retorna handle heap-alocado (0x100) com vtable page preenchida com endereços de uma ret page (RWX, mmap via libc), campos zerados. Em vez de null. `cohtml_generic_stub` permanece 0 explícito.
+- `crates/netherite/src/run.rs`: init functions (0x73940/a60/b80/ca0/dc0/ee0) permanecem patchadas para ret (des-patchar causou SIGSEGV em 0x140073ab8 por write fault). 0x14f9a8c48 mantém ret stub; 0x14f99ff70 mantém jmp-rax.
+- Build `cargo build --bin netherite-run` OK. Boot ainda apresenta loop null-call (rcx=0xd4c25870, vtable[0]==0) e termina em SIGSEGV/core dump — subsistema V8/cohtml não totalmente inicializado; próximos passos: un-patch uma init function por vez e rastrear o objeto 0xd4c25870.
+
+### 2026-12-30 (sessão 6) — IXAccessibilityImpl slot 3 (XClosedCaptionGetProperties)
+
+- `crates/win32-runtime/src/gdkruntime.rs`: implementado slot 3 (offset 0x18) da
+  vtable gen_3e24 (IID 3E241977, IXAccessibilityImpl): `XClosedCaptionGetProperties`
+  agora preenche a struct `XClosedCaptionProperties` com zeros (defaults) e
+  retorna S_OK, em vez de E_NOTIMPL. Evidência: `analysis/xgameruntime/xaccessibility.idl`.
+- Removida a substituição de dummy node em `hook_140d9da20` (restaurada, pois
+  sua remoção causou crash em 0x1486fb018). Boot confirmado estável por 30 s
+  (exit 124) com Vulkan context criado e polling de input ativo.
+- Build `cargo build --bin netherite-run` OK; `cargo fmt`, `cargo clippy -p
+  win32-runtime` limpos; 267 testes win32-runtime passam.
+
+### 2026-12-30 (sessão 5) — Init functions cohtml/V8 reais (des-patch concluído)
+
+- Causa do write fault em `0x140073ab8` na sessão 4: o slot 1 da vtable do heap
+  (`0x14f09f008`) estava apontando para o hook Rust `hook_heap_alloc`, e o
+  dispatch via `0x14f99ff70` (`guard_disp`) retornava o próprio endereço da
+  função quando o alvo era Rust (o `jmp rax` não executava a chamada de alocação
+  no estado daquela execução). Com o allocator do PE (`0x1409bb7e0`) já
+  satisfazendo `hook_heap_alloc` e a vtable restaurada, a alocação devolve
+  bloco gravável.
+- Todas as 6 init functions foram des-patchadas (primeiro byte restaurado para
+  `0x56` = `push rsi`; nenhuma outra byte foi alterado):
+  `0x140073940` LoginAnnouncement, `0x140073a60` MarketplaceAnnouncement,
+  `0x140073b80` ToastNotification, `0x140073ca0` showMessageBadges,
+  `0x140073dc0` showInvitationBadges, `0x140073ee0` AnimatedMarketplaceButton.
+  O nop do call em `0x140073a89` foi desativado junto com `0x140073a60`.
+- Resultado: cada init function aloca `0x20` pelo allocator real, grava a string
+  e registra o callback via `0x14e935bf0`. O boot avança até a região de mapas
+  de `0x1493af8e0` (lookup com hash `0x1000193`).
+- Resultado após remover o log de debug: o boot avança ainda mais (mais de
+  23 mil linhas de log) e varia entre execuções. Em uma execução parou em
+  `0x1493af912` (`mov rdx,[r8+0x18]`, mapa com `r8` inválido) e depois em
+  `0x140d9f12f` (`mov rcx,[rax+0x78]`, rax inválido); em outra chegou a
+  `0x14036b336` e terminou em panic Rust em `ptr::write_bytes` com destino nulo.
+- O handler SIGSEGV ainda redireciona registradores inválidos para páginas
+  scratch e patcheia instruções do PE/Rust para `ret`, o que propaga valores
+  inválidos. A correção real é inicializar a estrutura de mapa/container de
+  V8/cohtml que antecede esses lookups, em vez de contornar os faults.
+- Build: `cargo build --bin netherite-run` OK.

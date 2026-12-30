@@ -36,6 +36,7 @@ static TRAMPOLINE_76960: AtomicUsize = AtomicUsize::new(0);
 static TRAMPOLINE_76D50: AtomicUsize = AtomicUsize::new(0);
 static TRAMPOLINE_AA840: AtomicUsize = AtomicUsize::new(0);
 static TRAMPOLINE_4F8F80: AtomicUsize = AtomicUsize::new(0);
+static TRAMPOLINE_D9DA20: AtomicUsize = AtomicUsize::new(0);
 
 // Reimplemented allocator. Mimics the original 0x14072bd20: allocates a 0x58-byte
 // block, initializes its first fields and registers it in the PE's static TLS
@@ -260,6 +261,42 @@ extern "win64" fn hook_1400aa840(rcx: usize, rdx: usize, r8: usize) -> usize {
     }
     let f: extern "win64" fn(usize, usize, usize) -> usize = unsafe { core::mem::transmute(tramp) };
     f(rcx, rdx, r8)
+}
+
+// Hook for 0x140d9da20: hash/compare helper that dereferences its first arg
+// (rdi/rcx). When the container pointer is null (rcx==0) the original faults
+// at 0x140d9da4e (`mov r11,[rdi]`). The caller (0x1410f7xxx) ignores the
+// return value, so returning 0 (no-op) is safe. Otherwise trampoline.
+// provenance: debugging aid — evidence: run17 fault rip=0x140d9da4e rcx=0.
+extern "win64" fn hook_140d9da20(rcx: usize, rdx: usize, r8: usize) -> usize {
+    if rcx == 0 {
+        // No container: write null to *rdx and return 0.
+        if rdx != 0 {
+            unsafe { *(rdx as *mut usize) = 0 };
+        }
+        return 0;
+    }
+    let tramp = TRAMPOLINE_D9DA20.load(std::sync::atomic::Ordering::SeqCst);
+    let r = if tramp == 0 {
+        0usize
+    } else {
+        let f: extern "win64" fn(usize, usize, usize) -> usize =
+            unsafe { core::mem::transmute(tramp) };
+        f(rcx, rdx, r8)
+    };
+    // If the lookup/insert produced a null node in *rdx, substitute a zeroed
+    // dummy block so downstream dereferences (rsi+0x28 etc.) do not fault.
+    // provenance: debugging aid — evidence: run19 crash rip=0x1486fb018.
+    if rdx != 0 {
+        let node = unsafe { *(rdx as *const usize) };
+        if node == 0 {
+            let p = win32_runtime::heap::calloc(1, 0x60) as usize;
+            if p != 0 {
+                unsafe { *(rdx as *mut usize) = p };
+            }
+        }
+    }
+    r
 }
 
 // Hook for hash-table find/insert 0x1404f8f80: if the hash-table struct
@@ -1177,9 +1214,24 @@ extern "win64" fn guard_helper(target: usize) -> usize {
         return base + 0x9bb7e0;
     }
     if target == 0 {
-        // Return 0 (null) so callers that check for null handle it gracefully.
-        // The segv handler redirects rip=0 to a safe ret page.
-        return 0;
+        // Diagnostic: a null indirect-call target. Log the caller (pe_ret) so we
+        // can identify which PE code path passes a null function pointer.
+        // provenance: debugging aid — evidence: null-call loop.
+        eprintln!(
+            "[guard_helper] NULL target: pe_ret=0x{:x} (image+0x{:x}) instance=0x{:x}",
+            segv::LAST_GUARD_PE_RET.load(std::sync::atomic::Ordering::Relaxed),
+            segv::LAST_GUARD_PE_RET
+                .load(std::sync::atomic::Ordering::Relaxed)
+                .wrapping_sub(unsafe { IMAGE_BASE } as u64),
+            segv::LAST_GUARD_INSTANCE.load(std::sync::atomic::Ordering::Relaxed)
+        );
+        // Continue boot: return a safe ret-zero function instead of 0, so the
+        // downstream indirect call lands on a no-op instead of rip=0 (which
+        // now aborts). provenance: debugging aid — evidence: null-call loop.
+        extern "win64" fn ret_zero_null() -> usize {
+            0
+        }
+        return ret_zero_null as *const () as usize;
     }
     // For any invalid/out-of-range target, return 0 (null) so callers that
     // check for null handle it gracefully. The segv handler redirects rip=0.
@@ -1245,6 +1297,11 @@ extern "win64" fn guard_helper(target: usize) -> usize {
         return 0;
     }
     if target >= 0x550000000000usize {
+        eprintln!(
+            "[guard_helper] RUST target=0x{target:x} self=0x{:x} delta=0x{:x}",
+            guard_helper as *const () as usize,
+            target.wrapping_sub(guard_helper as *const () as usize)
+        );
         return target;
     }
     // For other invalid targets, return 0 (null).
@@ -1374,6 +1431,7 @@ fn main() {
         std::process::exit(2);
     }
     let exe = dir.join(GAME_MARKER);
+    let exe_abs = std::fs::canonicalize(&exe).unwrap_or_else(|_| exe.clone());
     win32_runtime::library::set_game_dir(dir.clone());
 
     println!("netherite-run — map the original PE, stop before execution\n");
@@ -2167,6 +2225,19 @@ fn main() {
             unsafe { *(addr as *mut u8) = 0xc3 };
             unsafe { mprotect(page, 0x1000, 5) };
             eprintln!("[fix] patched 0x140d9da20 to ret");
+            // Null-ish rcx in hash-map scan loop at 0x1486fc6b5: `cmp [rcx+0x10],0x1d`
+            // faults when rcx is small/invalid. NOP the comparison so the loop
+            // advances/exits without dereferencing. provenance: debugging aid.
+            {
+                let addr = mapped.base() as usize + 0x86fc6b5;
+                let page = addr & !0xfff;
+                unsafe { mprotect(page, 0x1000, 7) };
+                for i in 0..5usize {
+                    unsafe { *(addr as *mut u8).add(i) = 0x90 };
+                }
+                unsafe { mprotect(page, 0x1000, 5) };
+                eprintln!("[fix] nopped 0x1486fc6b5 cmp");
+            }
         }
         // Patch 0x141a40880 (find entry) with reconstructed hook_find_141a40880.
         // provenance: reconstructed — evidence: objdump 0x141a40880..0x141a408db.
@@ -2496,9 +2567,9 @@ fn main() {
             let addr = mapped.base() as usize + 0x73940;
             let page = addr & !0xfff;
             unsafe { mprotect(page, 0x1000, 7) };
-            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { *(addr as *mut u8) = 0x56 };
             unsafe { mprotect(page, 0x1000, 5) };
-            eprintln!("[fix] re-patched 0x140073940 to ret");
+            eprintln!("[fix] restored 0x140073940 (push rsi)");
         }
         // Initialize null function pointer at 0x14f9a8c48 (called by 0x140073c80)
         // to a ret stub so V8/cohtml JIT calls return instead of null-calling.
@@ -2522,32 +2593,32 @@ fn main() {
             unsafe { mprotect(page, 0x1000, 5) };
             eprintln!("[fix] set 0x14f99ff70 = 0x{jmp_rax_addr:x} (jmp rax)");
         }
-        // 0x140073a60: patch to ret (avoid JIT-related string init)
+        // 0x140073a60: restore original first byte (0x56 = push rsi); un-patched.
         {
             let addr = mapped.base() as usize + 0x73a60;
             let page = addr & !0xfff;
             unsafe { mprotect(page, 0x1000, 7) };
-            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { *(addr as *mut u8) = 0x56 };
             unsafe { mprotect(page, 0x1000, 5) };
-            eprintln!("[fix] patched 0x140073a60 to ret");
+            eprintln!("[fix] restored 0x140073a60 (push rsi)");
         }
-        // 0x140073b80: patch to ret (avoid JIT-related string init)
+        // 0x140073b80: restore original first byte (0x56 = push rsi); un-patched.
         {
             let addr = mapped.base() as usize + 0x73b80;
             let page = addr & !0xfff;
             unsafe { mprotect(page, 0x1000, 7) };
-            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { *(addr as *mut u8) = 0x56 };
             unsafe { mprotect(page, 0x1000, 5) };
-            eprintln!("[fix] patched 0x140073b80 to ret");
+            eprintln!("[fix] restored 0x140073b80 (push rsi)");
         }
-        // 0x140073ca0: patch to ret (avoid JIT thunk call via 0x14f9a8c48)
+        // 0x140073ca0: restore original first byte (0x56 = push rsi); un-patched.
         {
             let addr = mapped.base() as usize + 0x73ca0;
             let page = addr & !0xfff;
             unsafe { mprotect(page, 0x1000, 7) };
-            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { *(addr as *mut u8) = 0x56 };
             unsafe { mprotect(page, 0x1000, 5) };
-            eprintln!("[fix] patched 0x140073ca0 to ret");
+            eprintln!("[fix] restored 0x140073ca0 (push rsi)");
         }
         // 0x1400bb319: movaps %xmm0,0x660(%rbp) -> movups (alignment)
         {
@@ -2613,23 +2684,23 @@ fn main() {
             unsafe { mprotect(page, 0x1000, 5) };
             eprintln!("[fix] patched 0x140073820 to ret");
         }
-        // 0x140073dc0: patch to ret
+        // 0x140073dc0: restore original first byte (0x56 = push rsi); un-patched.
         {
             let addr = mapped.base() as usize + 0x73dc0;
             let page = addr & !0xfff;
             unsafe { mprotect(page, 0x1000, 7) };
-            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { *(addr as *mut u8) = 0x56 };
             unsafe { mprotect(page, 0x1000, 5) };
-            eprintln!("[fix] patched 0x140073dc0 to ret");
+            eprintln!("[fix] restored 0x140073dc0 (push rsi)");
         }
-        // 0x140073ee0: patch to ret
+        // 0x140073ee0: restore original first byte (0x56 = push rsi); un-patched.
         {
             let addr = mapped.base() as usize + 0x73ee0;
             let page = addr & !0xfff;
             unsafe { mprotect(page, 0x1000, 7) };
-            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { *(addr as *mut u8) = 0x56 };
             unsafe { mprotect(page, 0x1000, 5) };
-            eprintln!("[fix] patched 0x140073ee0 to ret");
+            eprintln!("[fix] restored 0x140073ee0 (push rsi)");
         }
         // 0x140074000: patch to ret
         {
@@ -2731,17 +2802,17 @@ fn main() {
             eprintln!("[fix] patched 0x140075640 to ret");
         }
 
-        // 0x140073a89: call indireto -> nop 6 bytes (avoid JIT alloc)
-        {
-            let addr = mapped.base() as usize + 0x73a89;
-            let page = addr & !0xfff;
-            unsafe { mprotect(page, 0x1000, 7) };
-            for i in 0..6usize {
-                unsafe { *(addr as *mut u8).add(i) = 0x90 };
-            }
-            unsafe { mprotect(page, 0x1000, 5) };
-            eprintln!("[fix] patched 0x140073a89 call->nop");
-        }
+        // 0x140073a89: call indireto -> nop 6 bytes (disabled: 0x140073a60 un-patched)
+        // {
+        //     let addr = mapped.base() as usize + 0x73a89;
+        //     let page = addr & !0xfff;
+        //     unsafe { mprotect(page, 0x1000, 7) };
+        //     for i in 0..6usize {
+        //         unsafe { *(addr as *mut u8).add(i) = 0x90 };
+        //     }
+        //     unsafe { mprotect(page, 0x1000, 5) };
+        //     eprintln!("[fix] patched 0x140073a89 call->nop");
+        // }
         // 0x1401d5090: mov (%rcx),%rcx -> xor ecx,ecx (avoid deref of bad ptr)
         {
             let addr = mapped.base() as usize + 0x1d5090;
@@ -3081,6 +3152,46 @@ fn main() {
             }
             eprintln!(
                 "[run.rs] patched 0x{:x} (image+0xaa840) hash-map lookup hook",
+                original_addr
+            );
+        }
+
+        // Hook 0x140d9da20: null-first-arg guard (run17 fault).
+        {
+            let original_addr = mapped.base() as usize + 0xd9da20usize;
+            let page = (original_addr & !0xfff) as usize;
+            unsafe { mprotect(page, 0x2000, 7) };
+            let saved: [u8; 12] = unsafe {
+                let mut b = [0u8; 12];
+                for i in 0..12usize {
+                    b[i] = *(original_addr as *const u8).add(i);
+                }
+                b
+            };
+            let tramp = unsafe {
+                let p = libc_mmap(0x1000);
+                for i in 0..12usize {
+                    p.add(i).write(saved[i]);
+                }
+                p.add(12).write(0x48);
+                p.add(13).write(0xb8);
+                (p.add(14) as *mut u64).write((original_addr + 12) as u64);
+                p.add(22).write(0xff);
+                p.add(23).write(0xe0);
+                p
+            };
+            TRAMPOLINE_D9DA20.store(tramp as usize, std::sync::atomic::Ordering::SeqCst);
+            let hook_addr = hook_140d9da20 as *const () as usize;
+            unsafe {
+                let ptr = original_addr as *mut u8;
+                ptr.write(0x48);
+                ptr.add(1).write(0xb8);
+                (ptr.add(2) as *mut u64).write(hook_addr as u64);
+                ptr.add(10).write(0xff);
+                ptr.add(11).write(0xe0);
+            }
+            eprintln!(
+                "[run.rs] patched 0x{:x} (image+0xd9da20) null-arg guard",
                 original_addr
             );
         }
@@ -6248,6 +6359,44 @@ fn main() {
                 "[run.rs] patched 0x{:x} (image+0x9c650) FUN_14009c650 -> ret",
                 addr
             );
+        }
+        // Temporarily restore the original bytes for the hash-map functions to
+        // test whether the old debug hacks are causing the current fault.
+        // provenance: debugging aid — evidence: session 6 fault chain.
+        const RESTORE_MAP_ORIGINALS: bool = true;
+        if RESTORE_MAP_ORIGINALS {
+            use std::io::{Read, Seek, SeekFrom};
+            match std::fs::File::open(&exe_abs) {
+                Ok(mut f) => {
+                    for (rva, len) in [
+                        (0x1d5040usize, 0x7c0usize),
+                        (0x36a000usize, 0x1400usize),
+                        (0x120c80usize, 0x180usize),
+                        (0x120fb0usize, 0x110usize),
+                        (0x1210f0usize, 0xe0usize),
+                    ] {
+                        // .text: file offset = rva - 0x1000 + 0x400
+                        let foff = rva - 0x1000 + 0x400;
+                        let mut buf = vec![0u8; len];
+                        if f.seek(SeekFrom::Start(foff as u64)).is_ok()
+                            && f.read_exact(&mut buf).is_ok()
+                        {
+                            let dst = mapped.base() as usize + rva;
+                            let page = dst & !0xfff;
+                            let span = (len + (dst - page) + 0xfff) & !0xfff;
+                            unsafe { mprotect(page, span, 7) };
+                            unsafe {
+                                std::ptr::copy_nonoverlapping(buf.as_ptr(), dst as *mut u8, len)
+                            };
+                            unsafe { mprotect(page, span, 5) };
+                            eprintln!(
+                                "[run.rs] restored original bytes rva=0x{rva:x} len=0x{len:x}"
+                            );
+                        }
+                    }
+                }
+                Err(e) => eprintln!("[run.rs] restore open failed: {e}"),
+            }
         }
         eprintln!(
             "[run.rs] about to call entry point; byte@0x1409bbc40 = 0x{:x}",

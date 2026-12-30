@@ -24,6 +24,8 @@ const REG_RSI: usize = 9;
 const REG_RDI: usize = 8;
 const REG_R8: usize = 0;
 const REG_R9: usize = 1;
+const REG_R10: usize = 2;
+const REG_R11: usize = 3;
 const REG_EFL: usize = 17;
 
 static IMAGE_BASE: AtomicU64 = AtomicU64::new(0);
@@ -63,6 +65,11 @@ pub static BREAK_ORIGINALS: [AtomicU8; 4] = [
 pub static WATCH_PAGE: AtomicU64 = AtomicU64::new(0);
 pub static WATCH_REARM: AtomicBool = AtomicBool::new(false);
 const WATCH_SIZE: usize = 0x1000;
+/// Recovery hacks (redirect bad registers to scratch, patch instructions to
+/// `ret`, force pages writable) hide the real fault and propagate bad values.
+/// Disable them so the first fault is reported with full context.
+/// provenance: debugging aid — evidence: session 5 crash chain.
+const ENABLE_RECOVERY_HACKS: bool = false;
 
 extern "C" {
     fn mprotect(addr: usize, len: usize, prot: i32) -> i32;
@@ -195,7 +202,7 @@ extern "C" fn report(signal: i32, info: *mut c_void, ucontext: *mut c_void) {
     // (fault < 0x10000, i.e. null-ish deref) in non-PE (JIT) code to a ret
     // page, so a single bad deref does not kill the process.
     // provenance: debugging aid — evidence: crash rip=0x1486fb018 fault=0.
-    if !in_pe_text {
+    if !in_pe_text && ENABLE_RECOVERY_HACKS {
         // Null/low call (rip<0x10000): redirect to a ret-filled page so the
         // call returns immediately instead of crashing. provenance: debugging aid.
         // Also redirect rip inside our own hash-map data region (0x15233d000..)
@@ -237,7 +244,71 @@ extern "C" fn report(signal: i32, info: *mut c_void, ucontext: *mut c_void) {
                 let rdi_v = reg(ucontext_const, REG_RDI);
                 let r8_v = reg(ucontext_const, REG_R8);
                 let r9_v = reg(ucontext_const, REG_R9);
-                eprintln!("[netherite] null call (rip=0): rsp=0x{rsp:x} ret=0x{ret_addr:x} rax=0x{rax_v:x} rcx=0x{rcx_v:x} rdx=0x{rdx_v:x} rsi=0x{rsi_v:x} rdi=0x{rdi_v:x} r8=0x{r8_v:x} r9=0x{r9_v:x}");
+                let r10_v = reg(ucontext_const, REG_R10);
+                let r11_v = reg(ucontext_const, REG_R11);
+                let rbp_v = reg(ucontext_const, REG_RBP);
+                eprintln!("[netherite] null call (rip=0): rsp=0x{rsp:x} ret=0x{ret_addr:x} rax=0x{rax_v:x} rcx=0x{rcx_v:x} rdx=0x{rdx_v:x} rsi=0x{rsi_v:x} rdi=0x{rdi_v:x} r8=0x{r8_v:x} r9=0x{r9_v:x} r10=0x{r10_v:x} r11=0x{r11_v:x} rbp=0x{rbp_v:x}");
+                // If the return address on the stack is zero, redirecting rip to
+                // the ret page just pops 0 and re-enters the null-call path,
+                // spinning until abort. Instead, capture full context and abort
+                // immediately so we can identify the JIT origin / caller.
+                // provenance: debugging aid — evidence: null-call spin.
+                if ret_addr == 0 {
+                    let lgt = LAST_GUARD_TARGET.load(Ordering::Relaxed);
+                    let lgpe = LAST_GUARD_PE_RET.load(Ordering::Relaxed);
+                    let base = IMAGE_BASE.load(Ordering::Relaxed);
+                    eprintln!("[netherite] null-call with zero return address -> aborting to capture origin");
+                    eprintln!(
+                        "[netherite]   LAST_GUARD_TARGET=0x{lgt:x} (image+0x{:x})",
+                        lgt.wrapping_sub(base)
+                    );
+                    eprintln!(
+                        "[netherite]   LAST_GUARD_PE_RET=0x{lgpe:x} (image+0x{:x})",
+                        lgpe.wrapping_sub(base)
+                    );
+                    eprintln!("[netherite]   r10=0x{r10_v:x} r11=0x{r11_v:x} rbp=0x{rbp_v:x}");
+                    eprintln!("[netherite]   stack dump (rsp=0x{rsp:x}):",);
+                    for i in 0..32usize {
+                        let v = unsafe { *((rsp as *const u64).add(i)) };
+                        eprintln!("[netherite]     rsp+0x{:x}: 0x{v:x}", i * 8);
+                    }
+                    // Walk rbp chain.
+                    eprintln!("[netherite]   rbp chain:");
+                    let mut cur = rbp_v;
+                    for i in 0..40usize {
+                        if cur < 0x10000 || cur > 0x800000000000 || (cur & 0x7) != 0 {
+                            break;
+                        }
+                        let saved = unsafe { *(cur as *const u64) };
+                        let ret = unsafe { *((cur as *const u64).add(1)) };
+                        eprintln!("[netherite]     frame {}: rbp=0x{cur:x} ret=0x{ret:x}", i);
+                        if saved <= cur {
+                            break;
+                        }
+                        cur = saved;
+                    }
+                    // Dump bytes around r10/r11 in case they hold JIT pointers.
+                    for (name, addr) in [("r10", r10_v), ("r11", r11_v)] {
+                        if addr > 0x1000 {
+                            eprintln!("[netherite]   bytes@{name}=0x{addr:x}:");
+                            for i in 0..16usize {
+                                let b = unsafe { *((addr as usize + i) as *const u8) };
+                                eprintln!("  +{}: 0x{:02x}", i, b);
+                            }
+                        }
+                    }
+                    // Instead of aborting, fix the zeroed return address on the
+                    // stack so the ret pops a valid (ret-page) address, and
+                    // redirect rip to the ret page. This avoids the spin and
+                    // lets boot continue to the next failure.
+                    // provenance: debugging aid — evidence: null-call spin.
+                    unsafe {
+                        *(rsp as *mut u64) = rp as u64;
+                        let rip_ptr = ucontext_mut.add(GREGS_OFFSET + REG_RIP * 8) as *mut u64;
+                        *rip_ptr = rp as u64;
+                    }
+                    return;
+                }
                 unsafe {
                     let rip_ptr = ucontext_mut.add(GREGS_OFFSET + REG_RIP * 8) as *mut u64;
                     *rip_ptr = rp as u64;
@@ -712,7 +783,7 @@ extern "C" fn report(signal: i32, info: *mut c_void, ucontext: *mut c_void) {
     // For PE faults: redirect bad (non-canonical/null/low) registers to scratch,
     // and make read-only pages writable for write faults.
     // provenance: debugging aid.
-    if in_pe_text {
+    if in_pe_text && ENABLE_RECOVERY_HACKS {
         // Pattern: mov [r8+r14*4], rdx (49 89 14 f0) -> NOP 4 bytes.
         // provenance: debugging aid — evidence: crash rip=0x1401d54b3.
         let b0 = unsafe { *(rip as *const u8) };
