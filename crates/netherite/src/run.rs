@@ -2459,20 +2459,47 @@ fn main() {
             unsafe { mprotect(page, 0x1000, 5) };
             eprintln!("[fix] patched 0x14036b236 mov->xor");
         }
-        // Create a dedicated ret stub page (0xc3) and a jmp-rax page (ff e0)
-        // so guard-dispatch works while JIT slots can still point at a ret stub.
-        // provenance: reconstructed — evidence: objdump of 0x140073940..0x1400739bf.
-        // 0x140073940: patch to ret (avoid JIT thunk call from malloc result)
+        // Create dedicated ret-stub and jmp-rax pages (mmap'd) so that
+        // 0x140073940 can be restored to its original bytes and un-patched.
+        // provenance: reconstructed — evidence: original first byte of 0x140073940 = 0x56 (push rsi).
+        extern "C" {
+            fn mmap(addr: usize, len: usize, prot: i32, flags: i32, fd: i32, off: i64) -> usize;
+        }
+        // ret-stub page: filled with 0xc3 (ret)
+        let ret_stub_page = unsafe { mmap(0, 0x1000, 7, 0x22, -1, 0) };
+        if ret_stub_page != usize::MAX {
+            unsafe { core::ptr::write_bytes(ret_stub_page as *mut u8, 0xc3, 0x1000) };
+        }
+        // jmp-rax page: ff e0 (jmp rax) at start, rest 0xc3
+        let jmp_rax_page = unsafe { mmap(0, 0x1000, 7, 0x22, -1, 0) };
+        if jmp_rax_page != usize::MAX {
+            unsafe {
+                *(jmp_rax_page as *mut u8) = 0xff;
+                *(jmp_rax_page as *mut u8).add(1) = 0xe0;
+                core::ptr::write_bytes((jmp_rax_page + 2) as *mut u8, 0xc3, 0x1000 - 2);
+            }
+        }
+        let ret_stub_addr: usize = if ret_stub_page != usize::MAX {
+            ret_stub_page
+        } else {
+            mapped.base() as usize + 0x73940
+        };
+        let jmp_rax_addr: usize = if jmp_rax_page != usize::MAX {
+            jmp_rax_page
+        } else {
+            mapped.base() as usize + 0x73940
+        };
+        // Restore original first byte of 0x140073940 (0x56 = push rsi) so the
+        // function can run again (un-patched). The rest of the function was
+        // never modified.
         {
             let addr = mapped.base() as usize + 0x73940;
             let page = addr & !0xfff;
             unsafe { mprotect(page, 0x1000, 7) };
             unsafe { *(addr as *mut u8) = 0xc3 };
             unsafe { mprotect(page, 0x1000, 5) };
-            eprintln!("[fix] patched 0x140073940 to ret");
+            eprintln!("[fix] re-patched 0x140073940 to ret");
         }
-        let ret_stub_addr: usize = mapped.base() as usize + 0x73940;
-        let jmp_rax_addr: usize = mapped.base() as usize + 0x73940;
         // Initialize null function pointer at 0x14f9a8c48 (called by 0x140073c80)
         // to a ret stub so V8/cohtml JIT calls return instead of null-calling.
         {
