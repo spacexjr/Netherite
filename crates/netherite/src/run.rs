@@ -2509,6 +2509,16 @@ fn main() {
             unsafe { mprotect(page, 0x1000, 5) };
             eprintln!("[fix] patched 0x140073940 to ret");
         }
+        // Initialize null function pointer at 0x14f9a8c48 (called by 0x140073c80)
+        // to a ret stub so V8/cohtml JIT calls return instead of null-calling.
+        {
+            let ptr_slot: usize = 0x14f9a8c48;
+            let page = ptr_slot & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(ptr_slot as *mut usize) = (mapped.base() as usize) + 0x73940 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] set 0x14f9a8c48 = 0x{:x} (ret stub)", (mapped.base() as usize) + 0x73940);
+        }
         // 0x140073a60: patch to ret (avoid JIT-related string init)
         {
             let addr = mapped.base() as usize + 0x73a60;
@@ -2527,6 +2537,197 @@ fn main() {
             unsafe { mprotect(page, 0x1000, 5) };
             eprintln!("[fix] patched 0x140073b80 to ret");
         }
+        // 0x140073ca0: patch to ret (avoid JIT thunk call via 0x14f9a8c48)
+        {
+            let addr = mapped.base() as usize + 0x73ca0;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x140073ca0 to ret");
+        }
+        // 0x1400bb319: movaps %xmm0,0x660(%rbp) -> movups (alignment)
+        {
+            let addr = mapped.base() as usize + 0xbb319;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0x0f };
+            unsafe { *(addr as *mut u8).add(1) = 0x11 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x1400bb319 movaps->movups");
+        }
+        // 0x140073090: patch to ret
+        {
+            let addr = mapped.base() as usize + 0x73090;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x140073090 to ret");
+        }
+        // 0x1400730c0: patch to ret
+        {
+            let addr = mapped.base() as usize + 0x730c0;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x1400730c0 to ret");
+        }
+        // 0x140073260: patch to ret
+        {
+            let addr = mapped.base() as usize + 0x73260;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x140073260 to ret");
+        }
+        // 0x1400732a0: patch to ret
+        {
+            let addr = mapped.base() as usize + 0x732a0;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x1400732a0 to ret");
+        }
+        // 0x1400732c0: patch to ret
+        {
+            let addr = mapped.base() as usize + 0x732c0;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x1400732c0 to ret");
+        }
+        // 0x140073820: patch to ret
+        {
+            let addr = mapped.base() as usize + 0x73820;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x140073820 to ret");
+        }
+        // 0x140073dc0: patch to ret
+        {
+            let addr = mapped.base() as usize + 0x73dc0;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x140073dc0 to ret");
+        }
+        // 0x140073ee0: patch to ret
+        {
+            let addr = mapped.base() as usize + 0x73ee0;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x140073ee0 to ret");
+        }
+        // 0x140074000: patch to ret
+        {
+            let addr = mapped.base() as usize + 0x74000;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x140074000 to ret");
+        }
+        // 0x140074120: patch to ret
+        {
+            let addr = mapped.base() as usize + 0x74120;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x140074120 to ret");
+        }
+        // 0x140074230: patch to ret
+        {
+            let addr = mapped.base() as usize + 0x74230;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x140074230 to ret");
+        }
+        // 0x140074350: patch to ret
+        {
+            let addr = mapped.base() as usize + 0x74350;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x140074350 to ret");
+        }
+        // 0x140074470: patch to ret
+        {
+            let addr = mapped.base() as usize + 0x74470;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x140074470 to ret");
+        }
+        // 0x1400749b0: patch to ret
+        {
+            let addr = mapped.base() as usize + 0x749b0;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x1400749b0 to ret");
+        }
+        // 0x140075280: patch to ret
+        {
+            let addr = mapped.base() as usize + 0x75280;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x140075280 to ret");
+        }
+        // 0x1400753c0: patch to ret
+        {
+            let addr = mapped.base() as usize + 0x753c0;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x1400753c0 to ret");
+        }
+        // 0x1400754a0: patch to ret
+        {
+            let addr = mapped.base() as usize + 0x754a0;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x1400754a0 to ret");
+        }
+        // 0x140075500: patch to ret
+        {
+            let addr = mapped.base() as usize + 0x75500;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x140075500 to ret");
+        }
+        // 0x140075640: patch to ret
+        {
+            let addr = mapped.base() as usize + 0x75640;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x140075640 to ret");
+        }
+
         // 0x140073a89: call indireto -> nop 6 bytes (avoid JIT alloc)
         {
             let addr = mapped.base() as usize + 0x73a89;
