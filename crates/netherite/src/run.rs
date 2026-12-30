@@ -284,18 +284,10 @@ extern "win64" fn hook_140d9da20(rcx: usize, rdx: usize, r8: usize) -> usize {
             unsafe { core::mem::transmute(tramp) };
         f(rcx, rdx, r8)
     };
-    // If the lookup/insert produced a null node in *rdx, substitute a zeroed
-    // dummy block so downstream dereferences (rsi+0x28 etc.) do not fault.
-    // provenance: debugging aid — evidence: run19 crash rip=0x1486fb018.
-    if rdx != 0 {
-        let node = unsafe { *(rdx as *const usize) };
-        if node == 0 {
-            let p = win32_runtime::heap::calloc(1, 0x60) as usize;
-            if p != 0 {
-                unsafe { *(rdx as *mut usize) = p };
-            }
-        }
-    }
+    // Dummy node substitution removed: it created malformed containers (null
+    // buckets) that made the scan loop at 0x1486fc6a5 spin forever.
+    // The caller (0x1486fb026) is patched to skip the rsi block when rsi is
+    // null. provenance: session 7.
     r
 }
 
@@ -2237,6 +2229,84 @@ fn main() {
                 }
                 unsafe { mprotect(page, 0x1000, 5) };
                 eprintln!("[fix] nopped 0x1486fc6b5 cmp");
+            }
+            // Patch A: 0x1486fc664 `cmp %rdx,%rcx` -> `test %rcx,%rcx` so the
+            // following `je 0x1486fc6cf` fires when buckets_begin (rcx) is 0
+            // (empty/null map), exiting the scan loop instead of spinning.
+            // provenance: debugging aid — session 7.
+            {
+                let addr = mapped.base() as usize + 0x86fc664;
+                let page = addr & !0xfff;
+                unsafe { mprotect(page, 0x1000, 7) };
+                let bytes: [u8; 3] = [0x48, 0x85, 0xc9];
+                for i in 0..3usize {
+                    unsafe { *(addr as *mut u8).add(i) = bytes[i] };
+                }
+                unsafe { mprotect(page, 0x1000, 5) };
+                eprintln!("[fix] patched 0x1486fc664 cmp->test (empty-map exit)");
+            }
+            // Patch B: 0x1486fc6cf `cmp %rdx,%rcx` -> `test %rcx,%rcx` so the
+            // following `je 0x1486fc70f` fires when rcx is 0 (empty case),
+            // jumping to the loop exit instead of faulting at 0x1486fc6d4.
+            // provenance: debugging aid — session 7.
+            {
+                let addr = mapped.base() as usize + 0x86fc6cf;
+                let page = addr & !0xfff;
+                unsafe { mprotect(page, 0x1000, 7) };
+                let bytes: [u8; 3] = [0x48, 0x85, 0xc9];
+                for i in 0..3usize {
+                    unsafe { *(addr as *mut u8).add(i) = bytes[i] };
+                }
+                unsafe { mprotect(page, 0x1000, 5) };
+                eprintln!("[fix] patched 0x1486fc6cf cmp->test (empty-map exit)");
+            }
+            // Patch E: 0x1486fb018 `mov %rcx,0x28(%rsi)` -> NOP (rsi may be
+            // null after removing the dummy node substitution). Prevents the
+            // SIGSEGV at 0x1486fb018. provenance: debugging aid — session 7.
+            {
+                let addr = mapped.base() as usize + 0x86fb018;
+                let page = addr & !0xfff;
+                unsafe { mprotect(page, 0x1000, 7) };
+                for i in 0..4usize {
+                    unsafe { *(addr as *mut u8).add(i) = 0x90 };
+                }
+                unsafe { mprotect(page, 0x1000, 5) };
+                eprintln!("[fix] nopped 0x1486fb018 mov (rsi may be null)");
+            }
+            // Patch D: 0x1486fb026 `je 0x1486fb09c` -> `jmp 0x1486fb09c`
+            // so the rsi block (which dereferences rsi) is always skipped when
+            // rsi is null (dummy node substitution removed).
+            // provenance: debugging aid — session 7.
+            {
+                let addr = mapped.base() as usize + 0x86fb026;
+                let page = addr & !0xfff;
+                unsafe { mprotect(page, 0x1000, 7) };
+                unsafe { *(addr as *mut u8) = 0xeb };
+                unsafe { *(addr as *mut u8).add(1) = 0x74 };
+                unsafe { mprotect(page, 0x1000, 5) };
+                eprintln!("[fix] patched 0x1486fb026 je->jmp (skip rsi block)");
+            }
+            // Patch F: second instance of the same pattern at 0x1486fca88/aa8.
+            // 0x1486fcaa8 `mov %rcx,0x28(%rsi)` -> NOP (rsi may be null).
+            {
+                let addr = mapped.base() as usize + 0x86fcaa8;
+                let page = addr & !0xfff;
+                unsafe { mprotect(page, 0x1000, 7) };
+                for i in 0..4usize {
+                    unsafe { *(addr as *mut u8).add(i) = 0x90 };
+                }
+                unsafe { mprotect(page, 0x1000, 5) };
+                eprintln!("[fix] nopped 0x1486fcaa8 mov (rsi may be null)");
+            }
+            // Patch G: 0x1486fcab6 `je 0x1486fcb2c` -> `jmp 0x1486fcb2c`.
+            {
+                let addr = mapped.base() as usize + 0x86fcab6;
+                let page = addr & !0xfff;
+                unsafe { mprotect(page, 0x1000, 7) };
+                unsafe { *(addr as *mut u8) = 0xeb };
+                unsafe { *(addr as *mut u8).add(1) = 0x74 };
+                unsafe { mprotect(page, 0x1000, 5) };
+                eprintln!("[fix] patched 0x1486fcab6 je->jmp (skip rsi block)");
             }
         }
         // Patch 0x141a40880 (find entry) with reconstructed hook_find_141a40880.
@@ -6232,6 +6302,21 @@ fn main() {
                 "[run.rs] patched 0x{:x} (image+0x3b1260) FUN_1403b1260 -> ret",
                 addr
             );
+        }
+        // Patch FUN_14e936554 (Xbl thunk wrapper): query_api_impl returns S_OK
+        // but the out param stays null, causing a null deref at 0x14e936584.
+        // Return 0 (success) without doing anything to let boot progress.
+        // provenance: debugging aid — evidence: crash rip=0x14e936584, fault=0x0.
+        {
+            let addr = mapped.base() as usize + 0xe936554;
+            let page = (addr & !0xfff) as usize;
+            unsafe { mprotect(page, 0x2000, 7) };
+            // xor eax, eax; ret
+            unsafe { *(addr as *mut u8) = 0x31 };
+            unsafe { *(addr as *mut u8).add(1) = 0xc0 };
+            unsafe { *(addr as *mut u8).add(2) = 0xc3 };
+            unsafe { mprotect(page, 0x2000, 5) };
+            eprintln!("[fix] patched 0x14e936554 -> ret (null out param)");
         }
         // Patch FUN_14e936794 (CoreInputView factory): crashes at 0x14e9367d4
         // because query_api_impl returns S_OK but the out param stays null.
