@@ -2503,21 +2503,17 @@ fn main() {
         // Create a dedicated ret stub page (0xc3) and a jmp-rax page (ff e0)
         // so guard-dispatch works while JIT slots can still point at a ret stub.
         // provenance: reconstructed — evidence: objdump of 0x140073940..0x1400739bf.
-        let ret_stub_addr: usize;
-        let jmp_rax_addr: usize;
+        // 0x140073940: patch to ret (avoid JIT thunk call from malloc result)
         {
-            // ret stub
-            let p = unsafe { libc_mmap(0x1000) };
-            unsafe { *(p as *mut u8) = 0xc3 };
-            ret_stub_addr = p as usize;
-            eprintln!("[fix] ret stub page at 0x{ret_stub_addr:x}");
-            // jmp rax (ff e0)
-            let p2 = unsafe { libc_mmap(0x1000) };
-            unsafe { *(p2 as *mut u8) = 0xff };
-            unsafe { *(p2 as *mut u8).add(1) = 0xe0 };
-            jmp_rax_addr = p2 as usize;
-            eprintln!("[fix] jmp-rax page at 0x{jmp_rax_addr:x}");
+            let addr = mapped.base() as usize + 0x73940;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x140073940 to ret");
         }
+        let ret_stub_addr: usize = mapped.base() as usize + 0x73940;
+        let jmp_rax_addr: usize = mapped.base() as usize + 0x73940;
         // Initialize null function pointer at 0x14f9a8c48 (called by 0x140073c80)
         // to a ret stub so V8/cohtml JIT calls return instead of null-calling.
         {
