@@ -238,24 +238,6 @@ extern "C" fn report(signal: i32, info: *mut c_void, ucontext: *mut c_void) {
                 let r8_v = reg(ucontext_const, REG_R8);
                 let r9_v = reg(ucontext_const, REG_R9);
                 eprintln!("[netherite] null call (rip=0): rsp=0x{rsp:x} ret=0x{ret_addr:x} rax=0x{rax_v:x} rcx=0x{rcx_v:x} rdx=0x{rdx_v:x} rsi=0x{rsi_v:x} rdi=0x{rdi_v:x} r8=0x{r8_v:x} r9=0x{r9_v:x}");
-                // If rax points to writable memory containing 0 (null slot),
-                // fill it with the ret stub address so the call succeeds on retry.
-                if rax_v > 0x1000 && rax_v < 0x7fffffffffff {
-                    let slot_val = unsafe { *(rax_v as *const u64) };
-                    if slot_val == 0 {
-                        // Make the page writable, fill, restore.
-                        let page = (rax_v as usize) & !0xfff;
-                        unsafe { mprotect(page, 0x1000, 7) };
-                        unsafe { *(rax_v as *mut u64) = rp as u64 };
-                        unsafe { mprotect(page, 0x1000, 5) };
-                        eprintln!(
-                            "[netherite] filled null slot at 0x{rax_v:x} with ret stub 0x{rp:x}"
-                        );
-                        // Retry: set rip to ret_addr so the call re-executes.
-                        // Actually, the call already happened. We need to skip it.
-                        // For now, redirect to ret page as before.
-                    }
-                }
                 unsafe {
                     let rip_ptr = ucontext_mut.add(GREGS_OFFSET + REG_RIP * 8) as *mut u64;
                     *rip_ptr = rp as u64;
