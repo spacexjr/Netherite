@@ -229,7 +229,7 @@ extern "C" fn report(signal: i32, info: *mut c_void, ucontext: *mut c_void) {
                 }
             }
             if rp != 0 {
-                eprintln!("[netherite] null call (rip=0): redirecting to ret page 0x{rp:x}");
+                eprintln!("[netherite] null call (rip=0): redirecting to ret page 0x{rp:x} rsp=0x{rsp:x} [rsp]=0x{:x} rbp=0x{rbp:x} [rbp+8]=0x{:x}", unsafe { *(rsp as *const u64) }, unsafe { *((rbp as usize + 8) as *const u64) });
                 unsafe {
                     let rip_ptr = ucontext_mut.add(GREGS_OFFSET + REG_RIP * 8) as *mut u64;
                     *rip_ptr = rp as u64;
