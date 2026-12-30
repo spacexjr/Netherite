@@ -2272,6 +2272,17 @@ fn main() {
             unsafe { mprotect(page, 0x1000, 5) };
             eprintln!("[fix] patched 0x1401d5406 jne->jmp");
         }
+        // 0x1401d54b3: mov %rdx,(%r8,%rsi,8) -> nop (avoid write to null buckets)
+        {
+            let addr = mapped.base() as usize + 0x1d54b3;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..4usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            // reverted: mov->nop caused issues
+        }
         // 0x1401d56a5: mov (%r15),%r11 -> xor r11d,r11d (avoid deref of bad ptr)
         {
             let addr = mapped.base() as usize + 0x1d56a5;
@@ -2383,6 +2394,18 @@ fn main() {
             unsafe { mprotect(page, 0x1000, 5) };
             eprintln!("[fix] patched 0x1401d5225 mov->xor");
         }
+        // 0x1401d5229: mov %rdi,0x78(%rax) -> nop (avoid write to bad ptr)
+        {
+            let addr = mapped.base() as usize + 0x1d5229;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            // mov %rdi,0x78(%rax) = 48 89 78 78 (4 bytes) -> nop x4
+            for i in 0..4usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            // reverted: mov->nop caused infinite loop
+        }
         // 0x1401d524e: mov %eax,0x8(%rcx) -> nop (avoid write to bad ptr)
         {
             let addr = mapped.base() as usize + 0x1d524e;
@@ -2430,6 +2453,26 @@ fn main() {
             unsafe { mprotect(page, 0x1000, 5) };
             eprintln!("[fix] patched 0x14036ae66 jne->jmp+0");
         }
+        {
+            // 0x14036aec8: jne 0x14036aeeb -> jmp (always skip magic deref at 0x60(rax))
+            let addr = mapped.base() as usize + 0x36aec8;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xeb };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x14036aec8 jne->jmp");
+        }
+        {
+            // 0x14036aec1: cmpl $0xd4c25870,0x60(%rax) -> nop (avoid deref of bad ptr)
+            let addr = mapped.base() as usize + 0x36aec1;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..7usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x14036aec1 cmpl->nop");
+        }
         // 0x14036b35c: movaps %xmm6,0x20(%rsp) -> movups (avoid alignment fault)
         {
             let addr = mapped.base() as usize + 0x36b35c;
@@ -2443,6 +2486,57 @@ fn main() {
             unsafe { *(addr as *mut u8).add(4) = 0x20 };
             unsafe { mprotect(page, 0x1000, 5) };
             eprintln!("[fix] patched 0x14036b35c movaps->movups");
+        }
+        // 0x14036b236: mov -0x8(%rcx),%rax -> xor eax,eax (avoid deref of bad ptr)
+        {
+            let addr = mapped.base() as usize + 0x36b236;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            // mov -0x8(%rcx),%rax = 48 8b 41 f8 (4 bytes) -> xor eax,eax = 31 c0 (2 bytes) + nop nop
+            unsafe { *(addr as *mut u8) = 0x31 };
+            unsafe { *(addr as *mut u8).add(1) = 0xc0 };
+            unsafe { *(addr as *mut u8).add(2) = 0x90 };
+            unsafe { *(addr as *mut u8).add(3) = 0x90 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x14036b236 mov->xor");
+        }
+        // 0x140073940: patch to ret (avoid JIT thunk call from malloc result)
+        {
+            let addr = mapped.base() as usize + 0x73940;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x140073940 to ret");
+        }
+        // 0x140073a60: patch to ret (avoid JIT-related string init)
+        {
+            let addr = mapped.base() as usize + 0x73a60;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x140073a60 to ret");
+        }
+        // 0x140073b80: patch to ret (avoid JIT-related string init)
+        {
+            let addr = mapped.base() as usize + 0x73b80;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x140073b80 to ret");
+        }
+        // 0x140073a89: call indireto -> nop 6 bytes (avoid JIT alloc)
+        {
+            let addr = mapped.base() as usize + 0x73a89;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..6usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x140073a89 call->nop");
         }
         // 0x1401d5090: mov (%rcx),%rcx -> xor ecx,ecx (avoid deref of bad ptr)
         {

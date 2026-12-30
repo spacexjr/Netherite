@@ -152,7 +152,28 @@ extern "C" fn report(signal: i32, info: *mut c_void, ucontext: *mut c_void) {
     // provenance: debugging aid — evidence: anonymous PE mapping.
     let mut in_pe_module = false;
     if base != 0 && rip >= base && rip < base + 0x8400000 {
-        in_pe_module = true;
+        // Only treat as PE if the containing region is NOT writable (PE .text is r-x).
+        // V8/cohtml JIT regions are rwxp and must be handled as JIT.
+        let mut writable = false;
+        if let Ok(maps) = std::fs::read_to_string("/proc/self/maps") {
+            for line in maps.lines() {
+                let parts: Vec<&str> = line.split_whitespace().collect();
+                if parts.len() < 2 {
+                    continue;
+                }
+                let range = parts[0];
+                let mut r = range.split('-');
+                let lo = u64::from_str_radix(r.next().unwrap_or("0"), 16).unwrap_or(0);
+                let hi = u64::from_str_radix(r.next().unwrap_or("0"), 16).unwrap_or(0);
+                if rip >= lo && rip < hi {
+                    writable = parts[1].contains('w');
+                    break;
+                }
+            }
+        }
+        if !writable {
+            in_pe_module = true;
+        }
     } else if let Ok(maps) = std::fs::read_to_string("/proc/self/maps") {
         for line in maps.lines() {
             let parts: Vec<&str> = line.split_whitespace().collect();
@@ -512,17 +533,25 @@ extern "C" fn report(signal: i32, info: *mut c_void, ucontext: *mut c_void) {
                 }
             }
         }
-        eprintln!("[netherite] JIT unhandled fault at rip=0x{rip:x} fault=0x{fault:x} rsi=0x{rsi:x} rcx=0x{rcx:x} (aborting)");
-        eprintln!("[netherite] bytes around rip (rip-0x30..rip+0x30):");
-        for off in (-0x30i64..0x30).step_by(16) {
-            let a = (rip as i64 + off) as usize;
-            let mut line = format!("  0x{a:x}: ");
-            for i in 0..16usize {
-                let b = unsafe { *((a + i) as *const u8) };
-                line.push_str(&format!("{b:02x} "));
+        // Patch the faulting JIT instruction to ret (0xc3) and continue.
+        // provenance: debugging aid — evidence: JIT crash rip=0x7ffff7f9b000.
+        static JIT_PATCH_COUNT: AtomicU64 = AtomicU64::new(0);
+        let n = JIT_PATCH_COUNT.load(Ordering::Relaxed);
+        if n < 100 {
+            JIT_PATCH_COUNT.store(n + 1, Ordering::Relaxed);
+            unsafe {
+                let page = (rip as usize) & !0xfff;
+                extern "C" { fn mprotect(addr: usize, len: usize, prot: i32) -> i32; }
+                mprotect(page, 0x1000, 7);
+                *(rip as *mut u8) = 0xc3;
+                mprotect(page, 0x1000, 5);
             }
-            eprintln!("{line}");
+            eprintln!("[netherite] JIT patched rip=0x{rip:x} to ret (#{} )", n + 1);
+            return;
         }
+        eprintln!("[netherite] JIT unhandled fault at rip=0x{rip:x} fault=0x{fault:x} rsi=0x{rsi:x} rcx=0x{rcx:x} (aborting)");
+        eprintln!("[netherite] JIT caller: [rsp]=0x{:x} [rbp+8]=0x{:x} [rbp]=0x{:x}", unsafe { *(rsp as *const usize) }, unsafe { *((rbp as usize + 8) as *const usize) }, unsafe { *(rbp as *const usize) });
+        // Skip byte dump for JIT regions (may be unreadable).
     }
 
     eprintln!("[netherite] signal {signal}: rip=0x{rip:x} (image+0x{:x}) rsp=0x{rsp:x} rbp=0x{rbp:x} fault=0x{fault:x}", rip.wrapping_sub(base));
