@@ -1177,34 +1177,14 @@ extern "win64" fn guard_helper(target: usize) -> usize {
         return base + 0x9bb7e0;
     }
     if target == 0 {
-        // Return a pointer to a `ret` instruction instead of 0 to avoid
-        // null-deref / executing zeros in callers that don't check.
-        static RET_PAGE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let rp = RET_PAGE.load(std::sync::atomic::Ordering::SeqCst);
-        let rp = if rp == 0 {
-            let p = libc_mmap(0x1000);
-            unsafe { core::ptr::write_bytes(p, 0xc3, 0x1000) };
-            RET_PAGE.store(p as usize, std::sync::atomic::Ordering::SeqCst);
-            p as usize
-        } else {
-            rp
-        };
-        return rp;
+        // Return 0 (null) so callers that check for null handle it gracefully.
+        // The segv handler redirects rip=0 to a safe ret page.
+        return 0;
     }
-    // For any invalid/out-of-range target, return a ret-instruction page
-    // instead of 0 so callers don't crash on a null call. Diagnostic aid.
+    // For any invalid/out-of-range target, return 0 (null) so callers that
+    // check for null handle it gracefully. The segv handler redirects rip=0.
     if base == 0 || target < base || target < base + 0x1000 {
-        static RP: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let rp = RP.load(std::sync::atomic::Ordering::SeqCst);
-        let rp = if rp == 0 {
-            let p = libc_mmap(0x1000);
-            unsafe { core::ptr::write_bytes(p, 0xc3, 0x1000) };
-            RP.store(p as usize, std::sync::atomic::Ordering::SeqCst);
-            p as usize
-        } else {
-            rp
-        };
-        return rp;
+        return 0;
     }
     let rva = (target - base) as u32;
     // CFG table: VA 0x14f89d140, count 0x40b87, 4-byte RVAs (GuardFlags 0x10500,
@@ -1262,34 +1242,13 @@ extern "win64" fn guard_helper(target: usize) -> usize {
     // into invalid memory (crash at 0x80000000004).
     // provenance: crash rip=0x80000000004, guard returned garbage target.
     if target >= 0x800000000000usize {
-        static RP3: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let rp = RP3.load(std::sync::atomic::Ordering::SeqCst);
-        let rp = if rp == 0 {
-            let p = libc_mmap(0x1000);
-            unsafe { core::ptr::write_bytes(p, 0xc3, 0x1000) };
-            RP3.store(p as usize, std::sync::atomic::Ordering::SeqCst);
-            p as usize
-        } else {
-            rp
-        };
-        return rp;
+        return 0;
     }
     if target >= 0x550000000000usize {
         return target;
     }
-    // For other invalid targets, return a ret page (skip the call without
-    // null-deref).
-    static RP4: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let rp = RP4.load(std::sync::atomic::Ordering::SeqCst);
-    let rp = if rp == 0 {
-        let p = libc_mmap(0x1000);
-        unsafe { core::ptr::write_bytes(p, 0xc3, 0x1000) };
-        RP4.store(p as usize, std::sync::atomic::Ordering::SeqCst);
-        p as usize
-    } else {
-        rp
-    };
-    rp
+    // For other invalid targets, return 0 (null).
+    0
 }
 
 // Pure-assembly guard dispatcher. We must NOT call a Rust helper here: guard_disp
