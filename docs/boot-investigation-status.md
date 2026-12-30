@@ -272,3 +272,24 @@ Next: identify which object's vtable[1] is null by instrumenting FUN_1401d63c0's
   inválidos. A correção real é inicializar a estrutura de mapa/container de
   V8/cohtml que antecede esses lookups, em vez de contornar os faults.
 - Build: `cargo build --bin netherite-run` OK.
+
+## Sessão 7 (2026-12-30) — patches A–G + novos crashes
+
+- Removida a substituição de nó dummy em `hook_140d9da20` (causava
+  containers malformados e spin infinito em `0x1486fc6a5`).
+- Patches A/B: `0x1486fc664`/`0x1486fc6cf` `cmp`→`test` (saída de mapa vazio).
+- Patches D/E/F/G: `0x1486fb026`/`0x1486fcab6` `je`→`jmp` e
+  `0x1486fb018`/`0x1486fcaa8` `mov`→NOP (rsi pode ser null).
+- Patch `0x14e936554` → `xor eax,eax; ret` (out param nulo).
+- `RESTORE_MAP_ORIGINALS=true` restaurou `0x1d5040`, `0x36a000`, `0x120c80`,
+  `0x1210f0` (0x120fb0 preservado como ret). Resultado: crash em
+  `0x140120fbb` (rcx=0), depois em `0x140120ec4` (rax=0, rbx=0x20),
+  `0x140120dda` (bucket inválido) e `0x103ec7380` (dispatch em vtable
+  inválida).
+- `cohtml.rs` fake-handle (ret-page vtable) mantido local, não commitado
+  (conflita com regra de no-stub).
+- Commit `cede0c7` pushed (run.rs + scripts Ghidra).
+- Conclusão: contornar faults individuais não converge; bloqueador real é a
+  inicialização do subsistema cohtml/V8 (hash maps/containers/vtables não
+  inicializados). Próximo passo: implementar corretamente as estruturas de
+  mapa/container ou inicializar os globals esperados antes do boot.
