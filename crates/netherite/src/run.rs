@@ -2517,7 +2517,10 @@ fn main() {
             unsafe { mprotect(page, 0x1000, 7) };
             unsafe { *(ptr_slot as *mut usize) = (mapped.base() as usize) + 0x73940 };
             unsafe { mprotect(page, 0x1000, 5) };
-            eprintln!("[fix] set 0x14f9a8c48 = 0x{:x} (ret stub)", (mapped.base() as usize) + 0x73940);
+            eprintln!(
+                "[fix] set 0x14f9a8c48 = 0x{:x} (ret stub)",
+                (mapped.base() as usize) + 0x73940
+            );
         }
         // Initialize null function pointer at 0x14f99ff70 (called at 0x14009d781)
         {
@@ -2526,7 +2529,10 @@ fn main() {
             unsafe { mprotect(page, 0x1000, 7) };
             unsafe { *(ptr_slot as *mut usize) = (mapped.base() as usize) + 0x73940 };
             unsafe { mprotect(page, 0x1000, 5) };
-            eprintln!("[fix] set 0x14f99ff70 = 0x{:x} (ret stub)", (mapped.base() as usize) + 0x73940);
+            eprintln!(
+                "[fix] set 0x14f99ff70 = 0x{:x} (ret stub)",
+                (mapped.base() as usize) + 0x73940
+            );
         }
         // 0x140073a60: patch to ret (avoid JIT-related string init)
         {

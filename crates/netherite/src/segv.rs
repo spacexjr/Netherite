@@ -229,7 +229,15 @@ extern "C" fn report(signal: i32, info: *mut c_void, ucontext: *mut c_void) {
                 }
             }
             if rp != 0 {
-                eprintln!("[netherite] null call (rip=0): redirecting to ret page 0x{rp:x} rsp=0x{rsp:x} [rsp]=0x{:x} rbp=0x{rbp:x} [rbp+8]=0x{:x}", unsafe { *(rsp as *const u64) }, unsafe { *((rbp as usize + 8) as *const u64) });
+                let ret_addr = unsafe { *(rsp as *const u64) };
+                let rax_v = reg(ucontext_const, REG_RAX);
+                let rcx_v = reg(ucontext_const, REG_RCX);
+                let rdx_v = reg(ucontext_const, REG_RDX);
+                let rsi_v = reg(ucontext_const, REG_RSI);
+                let rdi_v = reg(ucontext_const, REG_RDI);
+                let r8_v = reg(ucontext_const, REG_R8);
+                let r9_v = reg(ucontext_const, REG_R9);
+                eprintln!("[netherite] null call (rip=0): rsp=0x{rsp:x} ret=0x{ret_addr:x} rax=0x{rax_v:x} rcx=0x{rcx_v:x} rdx=0x{rdx_v:x} rsi=0x{rsi_v:x} rdi=0x{rdi_v:x} r8=0x{r8_v:x} r9=0x{r9_v:x}");
                 unsafe {
                     let rip_ptr = ucontext_mut.add(GREGS_OFFSET + REG_RIP * 8) as *mut u64;
                     *rip_ptr = rp as u64;
@@ -541,7 +549,9 @@ extern "C" fn report(signal: i32, info: *mut c_void, ucontext: *mut c_void) {
             JIT_PATCH_COUNT.store(n + 1, Ordering::Relaxed);
             unsafe {
                 let page = (rip as usize) & !0xfff;
-                extern "C" { fn mprotect(addr: usize, len: usize, prot: i32) -> i32; }
+                extern "C" {
+                    fn mprotect(addr: usize, len: usize, prot: i32) -> i32;
+                }
                 mprotect(page, 0x1000, 7);
                 *(rip as *mut u8) = 0xc3;
                 mprotect(page, 0x1000, 5);
@@ -550,7 +560,12 @@ extern "C" fn report(signal: i32, info: *mut c_void, ucontext: *mut c_void) {
             return;
         }
         eprintln!("[netherite] JIT unhandled fault at rip=0x{rip:x} fault=0x{fault:x} rsi=0x{rsi:x} rcx=0x{rcx:x} (aborting)");
-        eprintln!("[netherite] JIT caller: [rsp]=0x{:x} [rbp+8]=0x{:x} [rbp]=0x{:x}", unsafe { *(rsp as *const usize) }, unsafe { *((rbp as usize + 8) as *const usize) }, unsafe { *(rbp as *const usize) });
+        eprintln!(
+            "[netherite] JIT caller: [rsp]=0x{:x} [rbp+8]=0x{:x} [rbp]=0x{:x}",
+            unsafe { *(rsp as *const usize) },
+            unsafe { *((rbp as usize + 8) as *const usize) },
+            unsafe { *(rbp as *const usize) }
+        );
         // Skip byte dump for JIT regions (may be unreadable).
     }
 
