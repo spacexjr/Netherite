@@ -2729,6 +2729,15 @@ fn main() {
             unsafe { mprotect(page, 0x1000, 5) };
             eprintln!("[fix] nopped 0x140083172..0x8317c");
         }
+        // 0x1405f6120: mask entire function to ret (crash at 0x5f61e0, rcx=null)
+        {
+            let addr = mapped.base() as usize + 0x5f6120;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] masked 0x1405f6120 to ret");
+        }
         // restore 0x140083260 interior byte (was corrupted by earlier mask)
         {
             let addr = mapped.base() as usize + 0x83260;
