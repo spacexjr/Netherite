@@ -906,6 +906,9 @@ extern "win64" fn hook_140f28670(rcx: usize) -> usize {
 // (allocates 0x1250-byte block, stores at tls+0x128, copies 0x640 bytes from
 // 0x14eed01c0 into block+0xbf8).
 extern "win64" fn hook_14e967d20() -> u8 {
+    // Wire-up: initialize the TLS slot for the cohtml/V8 subsystem.
+    // provenance: reconstructed — evidence: cohtml_init_tls_slot().
+    let _ = win32_runtime::cohtml::cohtml_init_tls_slot();
     eprintln!("[hook] 0x14e967d20 called");
     let tls_slots = win32_runtime::tls::slots_ptr() as usize;
     eprintln!("[hook] 0x14e967d20: tls_slots=0x{tls_slots:x}");
@@ -2995,7 +2998,7 @@ fn main() {
             unsafe { core::ptr::write_unaligned((addr + 2) as *mut u64, hook_fn as u64) };
             unsafe { *(addr as *mut u8).add(10) = 0xc3 };
             unsafe { mprotect(page, 0x1000, 5) };
-            eprintln!("[fix] hooked 0x14036a050 -> return 0");
+            eprintln!("[fix] hooked 0x14036a050 -> return block");
         }
         // Fill null vtable slots 18, 19 at 0x14f09f000 (allocator vtable).
         // These are null in the PE; calling them crashes (rip=0).
