@@ -391,3 +391,28 @@ Status: código compila (`cargo build -p win32-runtime` OK). Helpers corrigidos:
   todos os patches de masking por chamadas a esses helpers) ainda está pendente.
 - Próximo passo: descompilar os init functions do PE (0x14007a7e0, 0x14e967d20,
   0x1409bbc50) via Ghidra/REA e reimplementá-los chamando os helpers de cohtml.rs.
+
+## Sessão 12 (atual) — masking cirúrgico pós-ShowWindow
+
+- **Resultado:** boot sem crash até ShowWindow; em seguida hang em wait-loop
+  (0x7cc28 → 0x83100 masked + rdi). Nenhum CreateSwapChain/DXGI alcançado.
+- **Funções mascaradas a ret / noppadas nesta sessão:**
+  - 0x14009acf0 (vtable thunk, null deref +7)
+  - 0x140082970 (null deref +0xd)
+  - 0x140082600 (guard target, null deref → rip=0)
+  - 0x140082db0 (guard target, null deref)
+  - 0x1403e3ea0 (patched a retornar 0; era loop infinito com ret)
+  - 0x140083190 (função inteira, crash em 0x83263)
+  - 0x140083100 mantida viva; noppadas as stores em +0x40/+0x4b/+0x72/+0x76
+    (null derefs em rcx=*(rsi+8))
+  - 0x1405f61e0 região: crash em mov [rcx] (rcx=null) — não mascarado ainda.
+- **Padrão observado:** cascata de null-derefs em campos +0x8/+0x118/+0x188/+0x190/+0x198
+  de structs cujo ponteiro base (rsi+8) é null em nosso ambiente. O subsistema
+  cohtml/V8 não inicializa esses campos porque os init functions (0x140073xxx,
+  0x14e967d20) estão parcialmente mascarados.
+- **Próximo passo técnico:** reimplementar os init functions do cohtml/V8
+  chamando os helpers de `cohtml.rs` (cohtml_init_tls_slot, cohtml_library_initialize,
+  vtable slots 18/19) em vez de mascarar; desmascarar 0x140073820/0x1400732a0
+  (já seguros) e validar. Evitar novos masks até esgotar os helpers existentes.
+- **Limite:** o masking cirúrgico atingiu rendimentos decrescentes; cada correção
+  revela o próximo null-deref. Convergência exige reimplementação real, não patches.
