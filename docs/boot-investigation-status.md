@@ -318,6 +318,22 @@ Next: identify which object's vtable[1] is null by instrumenting FUN_1401d63c0's
 
 ---
 
+## Sessão 9 (2026-12-31) — Reimplementação real do subsistema cohtml
+
+- Reimplementado `0x14036a050` (hash-map lookup) em Rust: retorna bloco
+  válido com +0x60 = 0xd4c25870 e +0x68 = ponteiro válido, preenchido com
+  ret addresses. O patch de bytes agora usa `mov rax; jmp rax` (12 bytes)
+  em vez de `mov rax; ret` (11 bytes) — o `ret` não interceptava chamadas.
+- Patch `0x14036adda` (mov rax,-0x8(r15)) → 4 NOPs.
+- `ENABLE_RECOVERY_HACKS` já está `false` (confirmado).
+- Boot progride: null-call em 0x14036a050 resolvido; crash mudou para
+  JIT (0x7fa94d06c000). O PE está inicializando mais.
+- `hook_14e967d20` agora chama `cohtml_init_tls_slot()` (wire-up).
+- Helpers em `cohtml.rs` (cohtml_init_tls_slot, cohtml_hashmap_container_new,
+  vtable slots 18/19) compilam e estão parcialmente wired-up.
+- Próximo: rastrear o crash em JIT (0x7fa94d06c000) até a função de init
+  que deixou o ponteiro null.
+
 ## Sessão atual (2026-12-30) — whack-a-mole contínuo
 
 ### Progresso
