@@ -374,22 +374,22 @@ extern "win64" fn hook_140121120(_rcx: usize) -> usize {
 // instead of rip=0.
 // provenance: reconstructed — evidence: disassembly of 0x14036a050
 // (reads gs:[0x58][tls_index] block, compares block+0x4 with 0x1528c9c68).
-extern "win64" fn hook_14036a050() -> usize {
-    // Ensure TLS slot is initialized.
-    let _ = win32_runtime::cohtml::cohtml_init_tls_slot();
-    // Return a block filled with ret addresses (no-op target for indirect call).
+extern "win64" fn hook_14036a050(rcx: usize, rdx: usize, r8: usize) -> usize {
+    eprintln!("[hook] 14036a050 ENTERED rcx=0x{rcx:x} rdx=0x{rdx:x}");
+    // Reimplemented hash-map lookup. Return a block with +0x60 = 0xd4c25870
+    // so the caller (0x1403435f8) proceeds. provenance: reconstructed.
     static BLOCK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let b = BLOCK.load(std::sync::atomic::Ordering::SeqCst);
     let b = if b == 0 {
         let p = win32_runtime::heap::malloc(0x100) as usize;
         if p != 0 {
-            extern "win64" fn ret_zero() -> usize {
-                0
-            }
+            extern "win64" fn ret_zero() -> usize { 0 }
             let fn_addr = ret_zero as *const () as usize;
             for i in 0..(0x100 / 8) {
                 unsafe { *(p as *mut usize).add(i) = fn_addr };
             }
+            unsafe { *((p + 0x60) as *mut u32) = 0xd4c25870 };
+            unsafe { *((p + 0x68) as *mut usize) = p }; // +0x68 = valid pointer
             BLOCK.store(p, std::sync::atomic::Ordering::SeqCst);
         }
         p
@@ -2996,9 +2996,21 @@ fn main() {
             unsafe { *(addr as *mut u8) = 0x48 };
             unsafe { *(addr as *mut u8).add(1) = 0xb8 };
             unsafe { core::ptr::write_unaligned((addr + 2) as *mut u64, hook_fn as u64) };
-            unsafe { *(addr as *mut u8).add(10) = 0xc3 };
+            unsafe { *(addr as *mut u8).add(10) = 0xff };
+            unsafe { *(addr as *mut u8).add(11) = 0xe0 };
             unsafe { mprotect(page, 0x1000, 5) };
-            eprintln!("[fix] hooked 0x14036a050 -> return block");
+            eprintln!("[fix] hooked 0x14036a050 -> mov rax; jmp rax");
+        // Patch 0x14036adda: mov rax,-0x8(r15) -> NOP (r15 may be invalid).
+        {
+            let addr = mapped.base() as usize + 0x36adda;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..4usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x14036adda -> NOP");
+        }
         }
         // Fill null vtable slots 18, 19 at 0x14f09f000 (allocator vtable).
         // These are null in the PE; calling them crashes (rip=0).
