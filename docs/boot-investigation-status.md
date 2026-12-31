@@ -334,3 +334,44 @@ A abordagem de byte-patching individual tem limite fundamental: cada patch masca
 2. Implementar TLS slot initialization corretamente (gs:[0x58] → tls slots).
 3. Implementar hash-map container com buckets e node storage.
 4. Preencher vtable slots nulos (18, 19 em 0x14f09f000) com ret stubs ou implementações reais.
+
+---
+
+## 2026-12-31 — Reconstrução real do subsistema cohtml (TLS + hash-map + vtable slots)
+
+Implementado em `crates/win32-runtime/src/cohtml.rs` (módulo `cohtml`), como código
+reconstruído (não patching):
+
+- `cohtml_init_tls_slot()` — inicializa um bloco TLS de 0xd00 bytes no slot
+  apontado por `gs:[0x58]` (via `teb`/`tls`), zero-filled, com +0xcb0 = 0.
+  provenance: reconstructed — evidence: `hook_tls_helper_9bbc50`,
+  `hook_14e967d20` (TLS block 0x1300, template copy 0x640).
+- `cohtml_hashmap_container_new()` — aloca um container de hash-map com vtable
+  (página de `ret`), refcount 0x100000001, 8 buckets inicializados com
+  `usize::MAX` (sentinel "not found"), node storage zerado, load factor 0.875.
+  provenance: reconstructed — evidence: `hook_140120ac0`, `hook_140077490`.
+- `cohtml_alloc_vtable_slot18` / `cohtml_alloc_vtable_slot19` — implementações
+  seguras (no-op retornando 0) para os slots 18/19 do vtable do allocator em
+  `0x14f09f000`, que são null no PE original.
+  provenance: reconstructed — evidence: vtable 0x14f09f000, slots 18-19 = 0.
+
+Status: código compila (`cargo build -p win32-runtime` OK). Helpers corrigidos:
+- `cohtml_init_tls_slot()` agora usa tls_index de `0x1528767c8` (confirmado
+  por disassembly de 0x1409bbc50).
+- `hook_14036a050` reimplementado para retornar bloco preenchido com ret
+  addresses em vez de 0 (evita rip=0 no caller).
+- Vtable slots 18,19 em 0x14f09f000 preenchidos com noop.
+- Boot chega a "Vulkan context ready (640x480)" mas ainda aborta em null-call.
+- Próximo passo: implementar wire-up real dos helpers (chamar durante execução
+  do PE) e descompilar init functions (0x14007a7e0, 0x14e967d20, 0x1409bbc50)
+  via Ghidra para reimplementar corretamente.
+
+## 2026-12-30 (continuação) — segv handler fix + boot retest
+
+- Corrigido panic no segv handler quando rip=0 (não tenta ler bytes em endereço 0).
+- Boot retest: ainda crasha com `rip=0x0` (null-call). A reconstrução real do
+  subsistema cohtml/V8 (TLS slots, hash-map containers, vtables) não avançou o
+  boot ainda. Os helpers existem em `cohtml.rs` mas o wire-up completo (substituir
+  todos os patches de masking por chamadas a esses helpers) ainda está pendente.
+- Próximo passo: descompilar os init functions do PE (0x14007a7e0, 0x14e967d20,
+  0x1409bbc50) via Ghidra/REA e reimplementá-los chamando os helpers de cohtml.rs.

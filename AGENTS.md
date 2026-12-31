@@ -17,6 +17,7 @@
 7. **Não declarar concluído sem teste real.** "Compilou" ≠ "funciona" ≠ "compatível".
 8. **Diferenciar sempre**: código *recuperado*, *reconstruído* e *reimplementado*. Nunca chamar reconstrução de "recompilação".
 9. **Tudo de desenvolvimento vive na raiz deste repo.** Não criar outra raiz. Temporários em `tmp/`, artefatos em `build/` e `dist/`.
+9a. **Nunca apagar análises ou projetos Ghidra existentes** (em `analysis/ghidra/`, `analysis/reports/`, `analysis/functions/`, etc.) sem autorização explícita do usuário. Análises anteriores são evidência e não podem ser destruídas por conveniência ou para "recomeçar limpo". Se precisar de um projeto novo, crie em outro nome ou em `tmp/`. Antes de qualquer `rm -rf` em `analysis/`, pare e pergunte.
 10. **Documentar descobertas e bloqueios** em `docs/` e `analysis/` no mesmo commit em que surgirem.
 
 ---

@@ -369,8 +369,34 @@ extern "win64" fn hook_140121120(_rcx: usize) -> usize {
     hook_noop as *const () as usize
 }
 // Hook for 0x14036a050: TLS/global lookup that calls null fn ptr.
+// Reimplemented: initialize the TLS slot (if null) and return a block
+// filled with ret addresses so the caller's indirect call is a no-op
+// instead of rip=0.
+// provenance: reconstructed — evidence: disassembly of 0x14036a050
+// (reads gs:[0x58][tls_index] block, compares block+0x4 with 0x1528c9c68).
 extern "win64" fn hook_14036a050() -> usize {
-    0
+    // Ensure TLS slot is initialized.
+    let _ = win32_runtime::cohtml::cohtml_init_tls_slot();
+    // Return a block filled with ret addresses (no-op target for indirect call).
+    static BLOCK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let b = BLOCK.load(std::sync::atomic::Ordering::SeqCst);
+    let b = if b == 0 {
+        let p = win32_runtime::heap::malloc(0x100) as usize;
+        if p != 0 {
+            extern "win64" fn ret_zero() -> usize {
+                0
+            }
+            let fn_addr = ret_zero as *const () as usize;
+            for i in 0..(0x100 / 8) {
+                unsafe { *(p as *mut usize).add(i) = fn_addr };
+            }
+            BLOCK.store(p, std::sync::atomic::Ordering::SeqCst);
+        }
+        p
+    } else {
+        b
+    };
+    b
 }
 
 // Hook for hash function at 0x1404f8a80: crashes at 0x1404f8aec because
@@ -395,7 +421,7 @@ extern "win64" fn hook_tls_helper_9bbc50(_rcx: usize, dl: u8) -> u8 {
     if teb == 0 {
         return 0;
     }
-    let tls_index = unsafe { *(0x152875bc8usize as *const u32) } as usize;
+    let tls_index = unsafe { *(0x1528767c8usize as *const u32) } as usize;
     let tls_array = unsafe { *((teb as usize + 0x58) as *const u64) } as *mut usize;
     if tls_array.is_null() {
         return 0;
@@ -2628,11 +2654,7 @@ fn main() {
             // Save original 12 bytes for trampoline.
             let tramp_page = unsafe { libc_mmap(0x1000) };
             unsafe {
-                core::ptr::copy_nonoverlapping(
-                    target_addr as *const u8,
-                    tramp_page,
-                    12,
-                );
+                core::ptr::copy_nonoverlapping(target_addr as *const u8, tramp_page, 12);
                 // jmp back to target+12
                 let back = target_addr + 12;
                 tramp_page.add(12).write(0x48);
@@ -2974,6 +2996,23 @@ fn main() {
             unsafe { *(addr as *mut u8).add(10) = 0xc3 };
             unsafe { mprotect(page, 0x1000, 5) };
             eprintln!("[fix] hooked 0x14036a050 -> return 0");
+        }
+        // Fill null vtable slots 18, 19 at 0x14f09f000 (allocator vtable).
+        // These are null in the PE; calling them crashes (rip=0).
+        // provenance: reconstructed — evidence: vtable at 0x14f09f000, slots 18-19 = 0.
+        {
+            let addr = mapped.base() as usize + 0xf09f000 + 18 * 8;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            let slot18 = win32_runtime::cohtml::cohtml_alloc_vtable_slot18 as *const () as usize;
+            let slot19 = win32_runtime::cohtml::cohtml_alloc_vtable_slot19 as *const () as usize;
+            unsafe { *(addr as *mut usize) = slot18 };
+            unsafe { *(addr as *mut usize).add(1) = slot19 };
+            eprintln!(
+                "[fix] filled vtable 0x14f09f000 slots 18,19 with reconstructed cohtml impls"
+            );
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] filled vtable 0x14f09f000 slots 18,19 with noop");
         }
         // Patch remaining 0x140344xxx orl instructions
         for &off in &[0x344a25usize, 0x344b05usize, 0x344cacusize] {
@@ -6008,21 +6047,41 @@ fn main() {
             static VT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
             let vt = VT.load(std::sync::atomic::Ordering::SeqCst);
             let vt = if vt == 0 {
-                let rp = unsafe { libc::mmap(std::ptr::null_mut(), 0x1000,
-                    libc::PROT_READ | libc::PROT_WRITE | libc::PROT_EXEC,
-                    libc::MAP_PRIVATE | libc::MAP_ANONYMOUS, -1, 0) };
+                let rp = unsafe {
+                    libc::mmap(
+                        std::ptr::null_mut(),
+                        0x1000,
+                        libc::PROT_READ | libc::PROT_WRITE | libc::PROT_EXEC,
+                        libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
+                        -1,
+                        0,
+                    )
+                };
                 unsafe { std::ptr::write_bytes(rp as *mut u8, 0xc3, 0x1000) };
                 let ret_addr = rp as usize;
-                let vp = unsafe { libc::mmap(std::ptr::null_mut(), 0x1000,
-                    libc::PROT_READ | libc::PROT_WRITE,
-                    libc::MAP_PRIVATE | libc::MAP_ANONYMOUS, -1, 0) };
+                let vp = unsafe {
+                    libc::mmap(
+                        std::ptr::null_mut(),
+                        0x1000,
+                        libc::PROT_READ | libc::PROT_WRITE,
+                        libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
+                        -1,
+                        0,
+                    )
+                };
                 let n = 0x1000 / std::mem::size_of::<usize>();
-                for i in 0..n { unsafe { *(vp as *mut usize).add(i) = ret_addr } }
+                for i in 0..n {
+                    unsafe { *(vp as *mut usize).add(i) = ret_addr }
+                }
                 VT.store(vp as usize, std::sync::atomic::Ordering::SeqCst);
                 vp as usize
-            } else { vt };
+            } else {
+                vt
+            };
             let nwords = alloc_size / std::mem::size_of::<usize>();
-            for i in 0..nwords { unsafe { *(p as *mut usize).add(i) = vt } }
+            for i in 0..nwords {
+                unsafe { *(p as *mut usize).add(i) = vt }
+            }
             p as usize
         }
         // Naked wrapper that preserves rdi across the body (the original
@@ -6179,12 +6238,11 @@ fn main() {
                 *(target as *mut u8).add(1) = 0x31;
                 *(target as *mut u8).add(2) = 0xc9;
                 // je at 0x121157 -> jmp
-                *( (target + 7) as *mut u8) = 0xeb;
+                *((target + 7) as *mut u8) = 0xeb;
             }
             unsafe { mprotect(page, 0x1000, 5) };
             eprintln!("[fix] patched 0x140121150 mov r9,[r9] -> xor r9,r9; je->jmp");
         }
-
 
         // Patch primary heap vtable (0x14f09f000): slot1 (alloc) and slot2 (free) -> Rust heap.
         let vtable_addr: usize = 0x14f09f000;

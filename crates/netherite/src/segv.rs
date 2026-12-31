@@ -725,7 +725,7 @@ extern "C" fn report(signal: i32, info: *mut c_void, ucontext: *mut c_void) {
             break;
         }
         let saved = unsafe { *(cur_rbp as *const u64) };
-                                let ret = unsafe { (cur_rbp as *const u64).add(1).read_unaligned() };
+        let ret = unsafe { (cur_rbp as *const u64).add(1).read_unaligned() };
         eprintln!(
             "[netherite]     frame {}: rbp=0x{cur_rbp:x} ret=0x{ret:x} (image+0x{:x})",
             i,
@@ -789,9 +789,7 @@ extern "C" fn report(signal: i32, info: *mut c_void, ucontext: *mut c_void) {
     // normally instead of skipping an instruction and corrupting state.
     // provenance: debugging aid.
     if signal == SIGTRAP {
-        let rip_val = unsafe {
-            *(ucontext_mut.add(GREGS_OFFSET + REG_RIP * 8) as *const u64)
-        };
+        let rip_val = unsafe { *(ucontext_mut.add(GREGS_OFFSET + REG_RIP * 8) as *const u64) };
         let byte_at_rip = if rip_val > 0x1000 {
             unsafe { *(rip_val as *const u8) }
         } else {
@@ -804,7 +802,9 @@ extern "C" fn report(signal: i32, info: *mut c_void, ucontext: *mut c_void) {
             let before = *efl_ptr;
             *efl_ptr &= !0x100u64;
             let after = *efl_ptr;
-            eprintln!("[segv] TF clear: efl before=0x{before:x} after=0x{after:x} rip_val=0x{rip_val:x}");
+            eprintln!(
+                "[segv] TF clear: efl before=0x{before:x} after=0x{after:x} rip_val=0x{rip_val:x}"
+            );
         }
         // Only advance RIP for a genuine int3 (0xcc). For a ret (0xc3) or
         // any other byte, let the CPU execute the instruction normally.
@@ -954,11 +954,12 @@ extern "C" fn report(signal: i32, info: *mut c_void, ucontext: *mut c_void) {
     }
     let rp = RET_PAGE_ADDR.load(Ordering::Relaxed);
     // Dump bytes at RIP for diagnosis.
-    eprintln!("[netherite] bytes@rip:");
-    eprintln!("[netherite] bytes@rip:");
-    for i in 0..16usize {
-        let b = unsafe { *((rip as usize + i) as *const u8) };
-        eprintln!("  +{}: 0x{:02x}", i, b);
+    if rip != 0 {
+        eprintln!("[netherite] bytes@rip:");
+        for i in 0..16usize {
+            let b = unsafe { *((rip as usize + i) as *const u8) };
+            eprintln!("  +{}: 0x{:02x}", i, b);
+        }
     }
     eprintln!("[netherite] aborting (signal={signal}) rip=0x{rip:x} fault=0x{fault:x} module: {module_info}");
     std::process::abort();
