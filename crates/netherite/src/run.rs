@@ -896,16 +896,11 @@ extern "win64" fn hook_14e967d20() -> u8 {
     // Wire-up: initialize the TLS slot for the cohtml/V8 subsystem.
     // provenance: reconstructed — evidence: cohtml_init_tls_slot().
     let _ = win32_runtime::cohtml::cohtml_init_tls_slot();
-    eprintln!("[hook] 0x14e967d20 called");
     let tls_slots = win32_runtime::tls::slots_ptr() as usize;
-    eprintln!("[hook] 0x14e967d20: tls_slots=0x{tls_slots:x}");
     if tls_slots != 0 {
         let tls_data = unsafe { (tls_slots as *const usize).read() };
-        eprintln!("[hook] 0x14e967d20: tls_data=0x{tls_data:x}");
         if tls_data != 0 {
             let slot = (tls_data as usize) + 0x128;
-            let existing = unsafe { *(slot as *const usize) };
-            eprintln!("[hook] 0x14e967d20: slot=0x{slot:x} existing=0x{existing:x}");
             // Always (re)initialize: the slot's template value (0x15230ad38) is
             // not the "already initialized" marker (0x15230a140), so the original
             // proceeds to allocate; replicate by overwriting with a valid block.
@@ -923,7 +918,6 @@ extern "win64" fn hook_14e967d20() -> u8 {
                 std::ptr::copy_nonoverlapping(template, (block as *mut u8).add(0xbf8), 0x640);
                 *(slot as *mut usize) = block as usize;
             }
-            eprintln!("[hook] 0x14e967d20 allocated block=0x{:x}", block as usize);
         }
     }
     1
