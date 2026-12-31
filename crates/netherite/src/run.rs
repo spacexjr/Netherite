@@ -3172,7 +3172,7 @@ fn main() {
             unsafe { mprotect(page, 0x1000, 5) };
             eprintln!("[fix] patched 0x1400bb319 movaps->movups");
         }
-        // 0x140073090: patch to ret
+        // 0x140073090: patch to ret (restoring crashed; keep masked)
         {
             let addr = mapped.base() as usize + 0x73090;
             let page = addr & !0xfff;
@@ -3181,7 +3181,7 @@ fn main() {
             unsafe { mprotect(page, 0x1000, 5) };
             eprintln!("[fix] patched 0x140073090 to ret");
         }
-        // 0x1400730c0: patch to ret
+        // 0x1400730c0: patch to ret (kept masked)
         {
             let addr = mapped.base() as usize + 0x730c0;
             let page = addr & !0xfff;
@@ -3190,7 +3190,7 @@ fn main() {
             unsafe { mprotect(page, 0x1000, 5) };
             eprintln!("[fix] patched 0x1400730c0 to ret");
         }
-        // 0x140073260: patch to ret
+        // 0x140073260: patch to ret (restoring crashed; keep masked)
         {
             let addr = mapped.base() as usize + 0x73260;
             let page = addr & !0xfff;
@@ -3199,14 +3199,14 @@ fn main() {
             unsafe { mprotect(page, 0x1000, 5) };
             eprintln!("[fix] patched 0x140073260 to ret");
         }
-        // 0x1400732a0: patch to ret
+        // 0x1400732a0: restore original first byte (0x56 = push rsi); un-patched.
         {
             let addr = mapped.base() as usize + 0x732a0;
             let page = addr & !0xfff;
             unsafe { mprotect(page, 0x1000, 7) };
-            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { *(addr as *mut u8) = 0x56 };
             unsafe { mprotect(page, 0x1000, 5) };
-            eprintln!("[fix] patched 0x1400732a0 to ret");
+            eprintln!("[fix] restored 0x1400732a0 (push rsi)");
         }
         // 0x1400732c0: patch to ret
         {
@@ -3217,14 +3217,14 @@ fn main() {
             unsafe { mprotect(page, 0x1000, 5) };
             eprintln!("[fix] patched 0x1400732c0 to ret");
         }
-        // 0x140073820: patch to ret
+        // 0x140073820: restore original first byte (0x56 = push rsi); un-patched.
         {
             let addr = mapped.base() as usize + 0x73820;
             let page = addr & !0xfff;
             unsafe { mprotect(page, 0x1000, 7) };
-            unsafe { *(addr as *mut u8) = 0xc3 };
+            unsafe { *(addr as *mut u8) = 0x56 };
             unsafe { mprotect(page, 0x1000, 5) };
-            eprintln!("[fix] patched 0x140073820 to ret");
+            eprintln!("[fix] restored 0x140073820 (push rsi)");
         }
         // 0x140073dc0: restore original first byte (0x56 = push rsi); un-patched.
         {
