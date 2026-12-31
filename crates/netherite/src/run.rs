@@ -374,29 +374,16 @@ extern "win64" fn hook_140121120(_rcx: usize) -> usize {
 // instead of rip=0.
 // provenance: reconstructed — evidence: disassembly of 0x14036a050
 // (reads gs:[0x58][tls_index] block, compares block+0x4 with 0x1528c9c68).
-extern "win64" fn hook_14036a050(rcx: usize, rdx: usize, r8: usize) -> usize {
-    eprintln!("[hook] 14036a050 ENTERED rcx=0x{rcx:x} rdx=0x{rdx:x}");
-    // Reimplemented hash-map lookup. Return a block with +0x60 = 0xd4c25870
-    // so the caller (0x1403435f8) proceeds. provenance: reconstructed.
-    static BLOCK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let b = BLOCK.load(std::sync::atomic::Ordering::SeqCst);
-    let b = if b == 0 {
-        let p = win32_runtime::heap::malloc(0x100) as usize;
-        if p != 0 {
-            extern "win64" fn ret_zero() -> usize { 0 }
-            let fn_addr = ret_zero as *const () as usize;
-            for i in 0..(0x100 / 8) {
-                unsafe { *(p as *mut usize).add(i) = fn_addr };
-            }
-            unsafe { *((p + 0x60) as *mut u32) = 0xd4c25870 };
-            unsafe { *((p + 0x68) as *mut usize) = p }; // +0x68 = valid pointer
-            BLOCK.store(p, std::sync::atomic::Ordering::SeqCst);
-        }
-        p
-    } else {
-        b
-    };
-    b
+extern "win64" fn hook_14036a050(_rcx: usize, _rdx: usize, _r8: usize) -> usize {
+    // eprintln removed (params now underscored).
+    // Reimplemented hash-map lookup (0x14036a050). Returns the "miss" sentinel
+    // address 0x1528c9be8 so the caller takes the fallback-string path
+    // (0x14034361b) instead of dereferencing a null node. The TLS slot is
+    // initialised first so the internal cmp [rdx+0x4] cannot fault if the
+    // original code path is re-entered. provenance: reconstructed —
+    // evidence: disassembly of 0x14036a050 (objdump).
+    let _ = win32_runtime::cohtml::cohtml_init_tls_slot();
+    0x1528c9be8usize
 }
 
 // Hook for hash function at 0x1404f8a80: crashes at 0x1404f8aec because
@@ -3010,6 +2997,29 @@ fn main() {
             }
             unsafe { mprotect(page, 0x1000, 5) };
             eprintln!("[fix] patched 0x14036adda -> NOP");
+        }
+        // Patch 0x14036ae1d: movb $0,(%r15,%rbx,1) -> 5 NOPs.
+        {
+            let addr = mapped.base() as usize + 0x36ae1d;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..5usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x14036ae1d -> NOP");
+        }
+        // Patch 0x14036adc2: call 0x14eec7370 (5 bytes) -> 5 NOPs.
+        // This alloc call may return invalid pointer; skip it.
+        {
+            let addr = mapped.base() as usize + 0x36adc2;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..5usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x14036adc2 -> NOP");
         }
         }
         // Fill null vtable slots 18, 19 at 0x14f09f000 (allocator vtable).
