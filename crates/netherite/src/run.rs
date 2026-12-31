@@ -37,6 +37,7 @@ static TRAMPOLINE_76D50: AtomicUsize = AtomicUsize::new(0);
 static TRAMPOLINE_AA840: AtomicUsize = AtomicUsize::new(0);
 static TRAMPOLINE_4F8F80: AtomicUsize = AtomicUsize::new(0);
 static TRAMPOLINE_D9DA20: AtomicUsize = AtomicUsize::new(0);
+static TRAMPOLINE_1D63C0: AtomicUsize = AtomicUsize::new(0);
 
 // Reimplemented allocator. Mimics the original 0x14072bd20: allocates a 0x58-byte
 // block, initializes its first fields and registers it in the PE's static TLS
@@ -133,6 +134,39 @@ extern "win64" fn hook_1409bbf90(rcx: usize, rdx: usize) -> usize {
 // return the data pointer (block+0x10). Vtable points at a ret-filled page so
 // any method call on the block becomes a no-op.
 // provenance: reconstructed — evidence: objdump 0x140120ac0..0x140120ba4.
+// Hook for hash-map cleanup at 0x140120fb0: skip entirely (return 0).
+// The original crashes on inconsistent hash-map state. Skipping is safe
+// because the caller ignores the return value.
+// provenance: debugging aid — evidence: crash rip=0x140120fb0.
+extern "win64" fn hook_140120fb0() -> usize {
+    // Just return 0. The hook is called via jmp (not call), so RSP is
+    // unchanged from function entry. If RSP points to the return address,
+    // ret will pop it correctly.
+    // provenance: debugging aid.
+    0
+}
+
+// Hook for 0x1401d63c0: when type==0 and rax=*(rcx+0x10) is null, return 0
+// instead of crashing at mov [rax+0x60], ecx. Otherwise trampoline.
+// provenance: debugging aid — evidence: crash rip=0x1401d63e5.
+extern "win64" fn hook_1401d63c0(rcx: usize, rdx: usize) -> usize {
+    if rcx == 0 {
+        return 0;
+    }
+    let type_ = unsafe { *((rcx as *const u8).add(0x1c) as *const u32) };
+    let rax = unsafe { *((rcx as *const u8).add(0x10) as *const usize) };
+    if type_ == 0 && rax == 0 {
+        eprintln!("[hook] 1401d63c0: type=0 rax=0 -> returning 0 (rcx=0x{rcx:x})");
+        return 0;
+    }
+    let tramp = TRAMPOLINE_1D63C0.load(std::sync::atomic::Ordering::SeqCst);
+    if tramp == 0 {
+        return 0;
+    }
+    let f: extern "win64" fn(usize, usize) -> usize = unsafe { core::mem::transmute(tramp) };
+    f(rcx, rdx)
+}
+
 extern "win64" fn hook_140120ac0() -> usize {
     static VT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let vt = VT.load(std::sync::atomic::Ordering::SeqCst);
@@ -324,6 +358,19 @@ extern "win64" fn hook_1404f8f80(rcx: usize, rdx: usize, r8: usize) -> usize {
 // provenance: debugging aid — evidence: crash rip=0x1404f8ea0, caller at 0x1404cc95a.
 extern "win64" fn hook_1404f8e60(_rcx: usize, _rdx: i32) -> usize {
     1
+}
+
+// Hook for 0x140121120: hash-map helper. Return a no-op function pointer.
+// provenance: debugging aid — evidence: crash rip=0x140121120 rcx=garbage.
+extern "win64" fn hook_noop() -> usize {
+    0
+}
+extern "win64" fn hook_140121120(_rcx: usize) -> usize {
+    hook_noop as *const () as usize
+}
+// Hook for 0x14036a050: TLS/global lookup that calls null fn ptr.
+extern "win64" fn hook_14036a050() -> usize {
+    0
 }
 
 // Hook for hash function at 0x1404f8a80: crashes at 0x1404f8aec because
@@ -2573,6 +2620,373 @@ fn main() {
             unsafe { mprotect(page, 0x1000, 5) };
             eprintln!("[fix] patched 0x14036aec1 cmpl->nop");
         }
+        // Hook 0x1401d63c0: avoid crash when type==0 and rax=*(rcx+0x10) is null.
+        {
+            let target_addr = mapped.base() as usize + 0x1d63c0;
+            let page_start = (target_addr & !0xfff) as usize;
+            unsafe { mprotect(page_start, 0x2000, 7) };
+            // Save original 12 bytes for trampoline.
+            let tramp_page = unsafe { libc_mmap(0x1000) };
+            unsafe {
+                core::ptr::copy_nonoverlapping(
+                    target_addr as *const u8,
+                    tramp_page,
+                    12,
+                );
+                // jmp back to target+12
+                let back = target_addr + 12;
+                tramp_page.add(12).write(0x48);
+                tramp_page.add(13).write(0xb8);
+                (tramp_page.add(14) as *mut u64).write(back as u64);
+                tramp_page.add(22).write(0xff);
+                tramp_page.add(23).write(0xe0);
+            }
+            TRAMPOLINE_1D63C0.store(tramp_page as usize, std::sync::atomic::Ordering::SeqCst);
+            let hook_addr = hook_1401d63c0 as *const () as usize;
+            unsafe {
+                let ptr = target_addr as *mut u8;
+                ptr.write(0x48);
+                ptr.add(1).write(0xb8);
+                (ptr.add(2) as *mut u64).write(hook_addr as u64);
+                ptr.add(10).write(0xff);
+                ptr.add(11).write(0xe0);
+            }
+            eprintln!("[fix] hooked 0x1401d63c0");
+        }
+        // Patch 0x1403436a7: orl $0x40000, 0x18(%rax) -> nop (rax=*(rbp+0x180) may be null)
+        {
+            let addr = mapped.base() as usize + 0x3436a7;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..7usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] NOPed 0x1403436a7 orl->nop");
+        }
+        // Patch 0x14036ba69: cmp ecx, 0x8(%r8) -> nop (r8=*(rdx+0x10) may be null)
+        {
+            let addr = mapped.base() as usize + 0x36ba69;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..4usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            // NOP the following je (2 bytes at 0x36ba6d)
+            let addr2 = mapped.base() as usize + 0x36ba6d;
+            unsafe { *(addr2 as *mut u8) = 0x90 };
+            unsafe { *(addr2 as *mut u8).add(1) = 0x90 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] NOPed 0x14036ba69 cmp+je");
+        }
+        // Patch 0x140343865: orl $0x40000, 0x18(%rax) -> nop (rax=*(rcx+0x10) may be null)
+        {
+            let addr = mapped.base() as usize + 0x343865;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..7usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] NOPed 0x140343865 orl->nop");
+        }
+        // Patch 0x1401d6eda: or eax, 0x18(%rdx) -> nop (rdx may be invalid)
+        {
+            let addr = mapped.base() as usize + 0x1d6eda;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..3usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] NOPed 0x1401d6eda or->nop");
+        }
+        // Patch 0x14034393e: orl $0x40000, 0x18(%rax) -> nop (rax=*(rbp+0x180) may be null)
+        {
+            let addr = mapped.base() as usize + 0x34393e;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..7usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] NOPed 0x14034393e orl->nop");
+        }
+        // Patch 0x140343aec: orl $0x40000, 0x18(%rax) -> nop (rax=*(rcx+0x10) may be null)
+        {
+            let addr = mapped.base() as usize + 0x343aec;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..7usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] NOPed 0x140343aec orl->nop");
+        }
+        // Patch 0x140343bbe: orl $0x40000, 0x18(%rax) -> nop (rax=*(rbp+0x180) may be null)
+        {
+            let addr = mapped.base() as usize + 0x343bbe;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..7usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] NOPed 0x140343bbe orl->nop");
+        }
+        // Patch 0x140343d6c: orl $0x40000, 0x18(%rax) -> nop (rax=*(rcx+0x10) may be null)
+        {
+            let addr = mapped.base() as usize + 0x343d6c;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..7usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] NOPed 0x140343d6c orl->nop");
+        }
+        // Patch 0x140343e3e: orl $0x40000, 0x18(%rax) -> nop (rax=*(rbp+0x180) may be null)
+        {
+            let addr = mapped.base() as usize + 0x343e3e;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..7usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] NOPed 0x140343e3e orl->nop");
+        }
+        // Patch 0x140343fec: orl $0x40000, 0x18(%rax) -> nop (rax=*(rcx+0x10) may be null)
+        {
+            let addr = mapped.base() as usize + 0x343fec;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..7usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] NOPed 0x140343fec orl->nop");
+        }
+        // Patch 0x1403440be: orl $0x40000, 0x18(%rax) -> nop (rax=*(rbp+0x180) may be null)
+        {
+            let addr = mapped.base() as usize + 0x3440be;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..7usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] NOPed 0x1403440be orl->nop");
+        }
+        // Patch 0x14034426c: orl $0x40000, 0x18(%rax) -> nop (rax=*(rcx+0x10) may be null)
+        {
+            let addr = mapped.base() as usize + 0x34426c;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..7usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] NOPed 0x14034426c orl->nop");
+        }
+        // Patch 0x14034433e: orl $0x40000, 0x18(%rax) -> nop (rax=*(rbp+0x180) may be null)
+        {
+            let addr = mapped.base() as usize + 0x34433e;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..7usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] NOPed 0x14034433e orl->nop");
+        }
+        // Patch 0x1403444ec: orl $0x40000, 0x18(%rax) -> nop (rax=*(rcx+0x10) may be null)
+        {
+            let addr = mapped.base() as usize + 0x3444ec;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..7usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] NOPed 0x1403444ec orl->nop");
+        }
+        // Patch 0x1403445be: orl $0x40000, 0x18(%rax) -> nop (rax=*(rbp+0x180) may be null)
+        {
+            let addr = mapped.base() as usize + 0x3445be;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..7usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] NOPed 0x1403445be orl->nop");
+        }
+        // Patch 0x140344789: orl $0x40000, 0x18(%rax) -> nop (rax=*(rcx+0x10) may be null)
+        {
+            let addr = mapped.base() as usize + 0x344789;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..7usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] NOPed 0x140344789 orl->nop");
+        }
+        // Patch 0x14034485e: orl $0x40000, 0x18(%rax) -> nop (rax=*(rbp+0x180) may be null)
+        {
+            let addr = mapped.base() as usize + 0x34485e;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..7usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] NOPed 0x14034485e orl->nop");
+        }
+        // Patch 0x1401eca94: mov rcx,[rax]; mov rax,[rcx]; mov rax,[rax+0x30]
+        // -> xor rcx,rcx; xor rax,rax; nops (rax=*(rdi+0x30) may be null)
+        {
+            let addr = mapped.base() as usize + 0x1eca94;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            let patch: [u8; 10] = [0x48, 0x31, 0xc9, 0x48, 0x31, 0xc0, 0x90, 0x90, 0x90, 0x90];
+            for i in 0..10usize {
+                unsafe { *(addr as *mut u8).add(i) = patch[i] };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x1401eca94 mov rcx,[rax]->xor");
+        }
+        // Patch 0x1412d3f19: cmp edx,[rax+8] -> nop (rax=*(r8+0x10) may be null)
+        {
+            let addr = mapped.base() as usize + 0x12d3f19;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..3usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] NOPed 0x1412d3f19 cmp->[rax+8] nop");
+        }
+        // Patch 0x14111e859: cmp [r8+8],ecx -> nop (r8=*(rdx+0x10) may be null)
+        {
+            let addr = mapped.base() as usize + 0x111e859;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..4usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] NOPed 0x14111e859 cmp->[r8+8] nop");
+        }
+        // Patch 0x14111ecaa: or [r8+0x18],eax -> nop (r8 may be null)
+        {
+            let addr = mapped.base() as usize + 0x111ecaa;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..4usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] NOPed 0x14111ecaa or->[r8+0x18] nop");
+        }
+        // Patch 0x14120f8a9: cmp [rax+8],edx -> nop (rax=*(r8+0x10) may be null)
+        {
+            let addr = mapped.base() as usize + 0x120f8a9;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..3usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] NOPed 0x14120f8a9 cmp->[rax+8] nop");
+        }
+        // Patch 0x14121051a: orl $0x40000,0x18(%rax) -> nop (rax may be null)
+        {
+            let addr = mapped.base() as usize + 0x121051a;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..7usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] NOPed 0x14121051a orl->nop");
+        }
+        // Patch 0x141210759: cmp [r8+8],ecx -> nop (r8=*(rdx+0x10) may be null)
+        {
+            let addr = mapped.base() as usize + 0x1210759;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..4usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] NOPed 0x141210759 cmp->[r8+8] nop");
+        }
+        // Patch 0x14120ba99: cmp [rax+8],edx -> nop (rax=*(r8+0x10) may be null)
+        {
+            let addr = mapped.base() as usize + 0x120ba99;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..4usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] NOPed 0x14120ba99 cmp->[rax+8] nop");
+        }
+        // Patch the leftover je offset byte at 0x14120baa0
+        {
+            let addr = mapped.base() as usize + 0x120baa0;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0x90 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] NOPed 0x14120baa0 leftover byte");
+        }
+        // Hook 0x140121120: hash-map helper that dereferences rcx (may be garbage).
+        // Return 0 always (failure) to avoid crash.
+        {
+            let addr = mapped.base() as usize + 0x121120;
+            let hook_fn = hook_140121120 as *const () as usize;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            // mov rax, imm64 (48 b8)
+            unsafe { *(addr as *mut u8) = 0x48 };
+            unsafe { *(addr as *mut u8).add(1) = 0xb8 };
+            unsafe { core::ptr::write_unaligned((addr + 2) as *mut u64, hook_fn as u64) };
+            // ret (c3)
+            unsafe { *(addr as *mut u8).add(10) = 0xc3 };
+            for i in 11..12usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] hooked 0x140121120 -> return 0");
+        }
+        // Hook 0x14036a050: TLS/global lookup. Return 0.
+        {
+            let addr = mapped.base() as usize + 0x36a050;
+            let hook_fn = hook_14036a050 as *const () as usize;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0x48 };
+            unsafe { *(addr as *mut u8).add(1) = 0xb8 };
+            unsafe { core::ptr::write_unaligned((addr + 2) as *mut u64, hook_fn as u64) };
+            unsafe { *(addr as *mut u8).add(10) = 0xc3 };
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] hooked 0x14036a050 -> return 0");
+        }
+        // Patch remaining 0x140344xxx orl instructions
+        for &off in &[0x344a25usize, 0x344b05usize, 0x344cacusize] {
+            let addr = mapped.base() as usize + off;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..7usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] NOPed 0x{:x} orl->nop", off);
+        }
+
         // 0x14036b35c: movaps %xmm6,0x20(%rsp) -> movups (avoid alignment fault)
         {
             let addr = mapped.base() as usize + 0x36b35c;
@@ -5588,7 +6002,27 @@ fn main() {
             if p.is_null() {
                 return 0;
             }
-            unsafe { std::ptr::write_bytes(p, 0, alloc_size) };
+            // Fill with a ret-vtable so any vtable slot read before init is a
+            // safe no-op instead of a null/garbage deref. Fields overwritten by
+            // callers afterwards. provenance: debugging aid — session 7.
+            static VT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            let vt = VT.load(std::sync::atomic::Ordering::SeqCst);
+            let vt = if vt == 0 {
+                let rp = unsafe { libc::mmap(std::ptr::null_mut(), 0x1000,
+                    libc::PROT_READ | libc::PROT_WRITE | libc::PROT_EXEC,
+                    libc::MAP_PRIVATE | libc::MAP_ANONYMOUS, -1, 0) };
+                unsafe { std::ptr::write_bytes(rp as *mut u8, 0xc3, 0x1000) };
+                let ret_addr = rp as usize;
+                let vp = unsafe { libc::mmap(std::ptr::null_mut(), 0x1000,
+                    libc::PROT_READ | libc::PROT_WRITE,
+                    libc::MAP_PRIVATE | libc::MAP_ANONYMOUS, -1, 0) };
+                let n = 0x1000 / std::mem::size_of::<usize>();
+                for i in 0..n { unsafe { *(vp as *mut usize).add(i) = ret_addr } }
+                VT.store(vp as usize, std::sync::atomic::Ordering::SeqCst);
+                vp as usize
+            } else { vt };
+            let nwords = alloc_size / std::mem::size_of::<usize>();
+            for i in 0..nwords { unsafe { *(p as *mut usize).add(i) = vt } }
             p as usize
         }
         // Naked wrapper that preserves rdi across the body (the original
@@ -5708,29 +6142,49 @@ fn main() {
             eprintln!("[run.rs] patched 0x{:x} (image+0x1a486d0) to ret", addr);
         }
 
-        // Patch 0x140120fb0 (hash-map node/bucket cleanup) to ret: avoids crash
-        // on inconsistent state; leaks memory but keeps boot progressing.
-        let target_fb0 = mapped.base() + 0x120fb0;
-        let page_fb0 = (target_fb0 & !0xfff) as usize;
-        unsafe { mprotect(page_fb0, 0x2000, 7) };
-        let mp = unsafe { mprotect(page_fb0, 0x2000, 7) };
-        unsafe { (target_fb0 as *mut u8).write(0xc3) };
-        let rb = unsafe { *(target_fb0 as *const u8) };
-        let target_fb0b = target_fb0 + 0xb;
-        unsafe { (target_fb0b as *mut u8).write(0xc3) };
-        eprintln!(
-            "[run.rs] patched 0x{:x} (image+0x120fb0) to ret: mprotect={} readback=0x{:x}",
-            target_fb0, mp, rb
-        );
-
-        // Patch 0x140120c80 (init/resize) and 0x1401210f0 (find) to ret.
-        for (name, rva) in [("c80", 0x120c80usize), ("10f0", 0x1210f0usize)] {
-            let t = (mapped.base() as usize) + rva;
-            let pg = t & !0xfff;
-            unsafe { mprotect(pg, 0x2000, 7) };
-            unsafe { (t as *mut u8).write(0xc3) };
-            eprintln!("[run.rs] patched image+0x{:x} ({}) to ret", rva, name);
+        // Restore 0x140120c80 (hash-map rehash) to original so rehash runs.
+        // provenance: debugging aid — evidence: crash rip=0x140120dda.
+        {
+            let addr = mapped.base() as usize + 0x120c80;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe { *(addr as *mut u8) = 0x56 }; // original: push rsi
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] restored 0x140120c80 (rehash enabled)");
         }
+        // Patch `mov rdi,[rcx]` (48 8b 39) at 0x140120fbb -> `xor rdi,rdi`
+        // (48 31 ff) so a null rcx doesn't crash; the following `test rdi,rdi`
+        // + `je` then takes the null path. provenance: debugging aid.
+        {
+            let target = mapped.base() as usize + 0x120fbb;
+            let page = target & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe {
+                *(target as *mut u8) = 0x48;
+                *(target as *mut u8).add(1) = 0x31;
+                *(target as *mut u8).add(2) = 0xff;
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x140120fbb mov rdi,[rcx] -> xor rdi,rdi");
+        }
+        // Patch `mov r9,[r9]` (4d 8b 09) at 0x140121150 -> `xor r9,r9`
+        // (4d 31 c9) and the following `je` (74) -> `jmp` (eb) so the
+        // function takes the epilogue (return) path. provenance: debugging aid.
+        {
+            let target = mapped.base() as usize + 0x121150;
+            let page = target & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            unsafe {
+                *(target as *mut u8) = 0x4d;
+                *(target as *mut u8).add(1) = 0x31;
+                *(target as *mut u8).add(2) = 0xc9;
+                // je at 0x121157 -> jmp
+                *( (target + 7) as *mut u8) = 0xeb;
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] patched 0x140121150 mov r9,[r9] -> xor r9,r9; je->jmp");
+        }
+
 
         // Patch primary heap vtable (0x14f09f000): slot1 (alloc) and slot2 (free) -> Rust heap.
         let vtable_addr: usize = 0x14f09f000;
@@ -6386,8 +6840,8 @@ fn main() {
             }
             unsafe { mprotect(page, 0x1000, 1) }; // read-only watch
         }
-        segv::WATCH_PAGE.store(0x14f09f000, std::sync::atomic::Ordering::Relaxed);
-        eprintln!("[run.rs] watch page set to 0x14f09f000");
+        segv::WATCH_PAGE.store(0, std::sync::atomic::Ordering::Relaxed);
+        eprintln!("[run.rs] watch page DISABLED");
         // Patch jne->jmp at 0x14009c6a6 to skip the deref of invalid rdi.
         {
             let addr = mapped.base() as usize + 0x9c6a6;
@@ -6448,7 +6902,7 @@ fn main() {
         // Temporarily restore the original bytes for the hash-map functions to
         // test whether the old debug hacks are causing the current fault.
         // provenance: debugging aid — evidence: session 6 fault chain.
-        const RESTORE_MAP_ORIGINALS: bool = true;
+        const RESTORE_MAP_ORIGINALS: bool = false;
         if RESTORE_MAP_ORIGINALS {
             use std::io::{Read, Seek, SeekFrom};
             match std::fs::File::open(&exe_abs) {
@@ -6456,8 +6910,6 @@ fn main() {
                     for (rva, len) in [
                         (0x1d5040usize, 0x7c0usize),
                         (0x36a000usize, 0x1400usize),
-                        (0x120c80usize, 0x180usize),
-                        (0x120fb0usize, 0x110usize),
                         (0x1210f0usize, 0xe0usize),
                     ] {
                         // .text: file offset = rva - 0x1000 + 0x400
@@ -6482,6 +6934,19 @@ fn main() {
                 }
                 Err(e) => eprintln!("[run.rs] restore open failed: {e}"),
             }
+        }
+        // Patch 0x140120ec4 `mov %rax,-0x8(%rbx)` -> NOP: prevents the
+        // SIGSEGV when the allocator returns 0/small (rbx ends up 0x20 and
+        // [0x18] is unmapped). Debugging aid — session 7.
+        {
+            let addr = mapped.base() as usize + 0x120ec4;
+            let page = addr & !0xfff;
+            unsafe { mprotect(page, 0x1000, 7) };
+            for i in 0..4usize {
+                unsafe { *(addr as *mut u8).add(i) = 0x90 };
+            }
+            unsafe { mprotect(page, 0x1000, 5) };
+            eprintln!("[fix] nopped 0x140120ec4 mov (alloc header store)");
         }
         eprintln!(
             "[run.rs] about to call entry point; byte@0x1409bbc40 = 0x{:x}",

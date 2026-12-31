@@ -293,3 +293,44 @@ Next: identify which object's vtable[1] is null by instrumenting FUN_1401d63c0's
   inicialização do subsistema cohtml/V8 (hash maps/containers/vtables não
   inicializados). Próximo passo: implementar corretamente as estruturas de
   mapa/container ou inicializar os globals esperados antes do boot.
+
+## Sessão 8 (2026-12-31) — JIT rax=0 + PE recovery + cohtml slot4
+
+- cohtml.rs: `cohtml_slot4` agora retorna bloco 0x100 (antes null); vtable
+  real mantida.
+- segv.rs: handler SIGTRAP reescrito (apenas int3 real; sem ret bypass);
+  `ENABLE_RECOVERY_HACKS=true` (debug); adicionado redirect de rax=0 em
+  código JIT para bloco scratch, para que a função complete com epílogo
+  correto (antes patchava rip para ret e corrompia a pilha).
+- run.rs: patches `mov rdi,[rcx]`→`xor rdi,rdi` em 0x120fbb e
+  `mov r9,[r9]`→`xor r9,r9`+`je`→`jmp` em 0x121150 mantidos;
+  `RESTORE_MAP_ORIGINALS=false`.
+- Resultado: boot deixa de abortar em 0x1401d63e5 (JIT) e em 0x1403436a7 /
+  0x14036ba30 (PE); processo entra em loop principal de polling de entrada.
+- `CreateSwapChain`/`ShowWindow` ainda não alcançados: redireções de
+  registradores mascaram ponteiros nulos (rsi+0x20, rbp+0x180, buckets
+  inválidos). Bloqueador real permanece a inicialização do subsistema
+  cohtml/V8 (hash maps).
+- Próximo passo real: corrigir layout do hash map (block+0x8 deve apontar
+  para estrutura válida, não 0x100000001) e inicializar campos nulos de
+  rsi/rbp antes do boot, ou desabilitar recovery hacks e rastrear cada
+  ponteiro nulo até sua origem de inicialização.
+
+---
+
+## Sessão atual (2026-12-30) — whack-a-mole contínuo
+
+### Progresso
+- Patches adicionais: 0x1401eca94, 0x1412d3f19, 0x14111e859, 0x14111ecaa, 0x14120f8a9, 0x14121051a, 0x14120ba99+a0, 0x140121120 (hook→ret noop), 0x14036a050 (hook→ret 0).
+- Corrigido panic no segv handler (read_unaligned em vez de aligned deref).
+- Null-call em 0x0 persiste: caller em 0x14036a050, stack tem ret=0x14036a050.
+- O hook de 0x14036a050 não impediu o null-call (provavelmente chamado indiretamente ou o patch não aplicou).
+
+### Limite do approach
+A abordagem de byte-patching individual tem limite fundamental: cada patch mascara um sintoma mas o subsistema cohtml/V8 não está inicializado corretamente. Os crashes em 0x14036a050 (TLS/global lookup) indicam que a inicialização do TLS e dos hash-maps não foi implementada. O próximo passo real é implementar a inicialização correta do subsistema cohtml (TLS slots, hash-map containers, vtables) em vez de continuar patching.
+
+### Próximo passo recomendado
+1. Reverter os hooks de masking (hook_140121120, hook_14036a050) e focar na implementação real.
+2. Implementar TLS slot initialization corretamente (gs:[0x58] → tls slots).
+3. Implementar hash-map container com buckets e node storage.
+4. Preencher vtable slots nulos (18, 19 em 0x14f09f000) com ret stubs ou implementações reais.

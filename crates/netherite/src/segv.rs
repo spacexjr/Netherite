@@ -29,6 +29,9 @@ const REG_R11: usize = 3;
 const REG_EFL: usize = 17;
 
 static IMAGE_BASE: AtomicU64 = AtomicU64::new(0);
+// When set, the SIGTRAP handler redirects RIP to this address instead of
+// returning to the trapping instruction. Used to bypass 0x140120fb0.
+pub static SIGTRAP_REDIRECT: AtomicU64 = AtomicU64::new(0);
 
 pub static LAST_GUARD_TARGET: AtomicU64 = AtomicU64::new(0);
 pub static LAST_GUARD_INSTANCE: AtomicU64 = AtomicU64::new(0);
@@ -269,7 +272,7 @@ extern "C" fn report(signal: i32, info: *mut c_void, ucontext: *mut c_void) {
                     eprintln!("[netherite]   r10=0x{r10_v:x} r11=0x{r11_v:x} rbp=0x{rbp_v:x}");
                     eprintln!("[netherite]   stack dump (rsp=0x{rsp:x}):",);
                     for i in 0..32usize {
-                        let v = unsafe { *((rsp as *const u64).add(i)) };
+                        let v = unsafe { (rsp as *const u64).add(i).read_unaligned() };
                         eprintln!("[netherite]     rsp+0x{:x}: 0x{v:x}", i * 8);
                     }
                     // Walk rbp chain.
@@ -280,7 +283,7 @@ extern "C" fn report(signal: i32, info: *mut c_void, ucontext: *mut c_void) {
                             break;
                         }
                         let saved = unsafe { *(cur as *const u64) };
-                        let ret = unsafe { *((cur as *const u64).add(1)) };
+                        let ret = unsafe { (cur as *const u64).add(1).read_unaligned() };
                         eprintln!("[netherite]     frame {}: rbp=0x{cur:x} ret=0x{ret:x}", i);
                         if saved <= cur {
                             break;
@@ -468,6 +471,40 @@ extern "C" fn report(signal: i32, info: *mut c_void, ucontext: *mut c_void) {
                 unsafe {
                     let rsi_ptr = ucontext_mut.add(GREGS_OFFSET + REG_RSI * 8) as *mut u64;
                     *rsi_ptr = sp as u64;
+                }
+                return;
+            }
+        }
+        // If rax is null in JIT code, redirect it to a scratch block so the
+        // function completes normally (with proper epilogue) instead of
+        // crashing or corrupting the stack via a mid-function ret patch.
+        // provenance: debugging aid — evidence: crash rip=0x1401d63e5 rax=0.
+        if rax == 0 {
+            static SCRATCH_RAX: AtomicU64 = AtomicU64::new(0);
+            let mut sp = SCRATCH_RAX.load(Ordering::Relaxed) as usize;
+            if sp == 0 {
+                extern "C" {
+                    fn mmap(
+                        addr: usize,
+                        len: usize,
+                        prot: i32,
+                        flags: i32,
+                        fd: i32,
+                        off: i64,
+                    ) -> usize;
+                }
+                let p = unsafe { mmap(0, 0x101000, 7, 0x22, -1, 0) };
+                if p != usize::MAX {
+                    unsafe { core::ptr::write_bytes(p as *mut u8, 0, 0x101000) };
+                    sp = p + 0x1000;
+                    SCRATCH_RAX.store(sp as u64, Ordering::Relaxed);
+                }
+            }
+            if sp != 0 {
+                eprintln!("[netherite] JIT rax=0 -> redirect to scratch 0x{sp:x} (rip=0x{rip:x})");
+                unsafe {
+                    let rax_ptr = ucontext_mut.add(GREGS_OFFSET + REG_RAX * 8) as *mut u64;
+                    *rax_ptr = sp as u64;
                 }
                 return;
             }
@@ -662,7 +699,7 @@ extern "C" fn report(signal: i32, info: *mut c_void, ucontext: *mut c_void) {
     );
     if (rbp & 0x7) == 0 && rbp >= 0x10000 && rbp <= 0x800000000000 {
         let rbp_saved = unsafe { *(rbp as *const u64) };
-        let rbp_ret = unsafe { *((rbp as *const u64).add(1)) };
+        let rbp_ret = unsafe { (rbp as *const u64).add(1).read_unaligned() };
         eprintln!(
             "[netherite]   [rbp]=0x{rbp_saved:x} [rbp+8]=0x{rbp_ret:x} (image+0x{:x})",
             rbp_ret.wrapping_sub(base)
@@ -688,7 +725,7 @@ extern "C" fn report(signal: i32, info: *mut c_void, ucontext: *mut c_void) {
             break;
         }
         let saved = unsafe { *(cur_rbp as *const u64) };
-        let ret = unsafe { *((cur_rbp as *const u64).add(1)) };
+                                let ret = unsafe { (cur_rbp as *const u64).add(1).read_unaligned() };
         eprintln!(
             "[netherite]     frame {}: rbp=0x{cur_rbp:x} ret=0x{ret:x} (image+0x{:x})",
             i,
@@ -701,7 +738,7 @@ extern "C" fn report(signal: i32, info: *mut c_void, ucontext: *mut c_void) {
     }
     eprintln!("[netherite]   stack dump (rsp=0x{rsp:x}):",);
     for i in 0..16usize {
-        let v = unsafe { *((rsp as *const u64).add(i)) };
+        let v = unsafe { (rsp as *const u64).add(i).read_unaligned() };
         eprintln!(
             "[netherite]     rsp+0x{:x}: 0x{v:x} (image+0x{:x})",
             i * 8,
@@ -747,18 +784,36 @@ extern "C" fn report(signal: i32, info: *mut c_void, ucontext: *mut c_void) {
         }
     }
     // If this is a SIGTRAP on an int3 (0xcc) instruction, skip it by
-    // advancing RIP by one byte and resume execution. This keeps the boot
-    // moving past debug breaks embedded after _invoke_watson calls.
+    // advancing RIP by one byte. Only act on a genuine int3; a SIGTRAP on
+    // any other byte (e.g. a ret 0xc3) is left alone so execution proceeds
+    // normally instead of skipping an instruction and corrupting state.
     // provenance: debugging aid.
     if signal == SIGTRAP {
-        // Advance RIP past the trap instruction (int3 = 1 byte) so execution
-        // resumes after the breakpoint instead of re-executing it.
-        // provenance: debugging aid.
+        let rip_val = unsafe {
+            *(ucontext_mut.add(GREGS_OFFSET + REG_RIP * 8) as *const u64)
+        };
+        let byte_at_rip = if rip_val > 0x1000 {
+            unsafe { *(rip_val as *const u8) }
+        } else {
+            0u8
+        };
+        eprintln!("[segv] SIGTRAP at 0x{rip_val:x} byte=0x{byte_at_rip:02x}");
+        // Always clear TF to stop single-step traps from recurring.
         unsafe {
-            let rax_ptr = ucontext_mut.add(GREGS_OFFSET + REG_RAX * 8) as *mut u64;
-            *rax_ptr = 0;
-            let rip_ptr = ucontext_mut.add(GREGS_OFFSET + REG_RIP * 8) as *mut u64;
-            *rip_ptr += 1;
+            let efl_ptr = ucontext_mut.add(GREGS_OFFSET + REG_EFL * 8) as *mut u64;
+            let before = *efl_ptr;
+            *efl_ptr &= !0x100u64;
+            let after = *efl_ptr;
+            eprintln!("[segv] TF clear: efl before=0x{before:x} after=0x{after:x} rip_val=0x{rip_val:x}");
+        }
+        // Only advance RIP for a genuine int3 (0xcc). For a ret (0xc3) or
+        // any other byte, let the CPU execute the instruction normally.
+        // provenance: debugging aid.
+        if byte_at_rip == 0xcc {
+            unsafe {
+                let rip_ptr = ucontext_mut.add(GREGS_OFFSET + REG_RIP * 8) as *mut u64;
+                *rip_ptr += 1;
+            }
         }
         return;
     }
@@ -780,6 +835,7 @@ extern "C" fn report(signal: i32, info: *mut c_void, ucontext: *mut c_void) {
             }
         }
     }
+
     // For PE faults: redirect bad (non-canonical/null/low) registers to scratch,
     // and make read-only pages writable for write faults.
     // provenance: debugging aid.
@@ -898,6 +954,7 @@ extern "C" fn report(signal: i32, info: *mut c_void, ucontext: *mut c_void) {
     }
     let rp = RET_PAGE_ADDR.load(Ordering::Relaxed);
     // Dump bytes at RIP for diagnosis.
+    eprintln!("[netherite] bytes@rip:");
     eprintln!("[netherite] bytes@rip:");
     for i in 0..16usize {
         let b = unsafe { *((rip as usize + i) as *const u8) };
